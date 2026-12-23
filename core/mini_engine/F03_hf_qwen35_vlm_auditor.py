@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ==============================================================================
-# PROJEK: STUDIO-STOCK-ENGINE - ENJIN VLM OCR & AUDIT KUALITI IMEJ (F03)
-# LOKASI: /home/braderdin/studio-stock-engine/core_mini_engine/F03_hf_qwen35_vlm_auditor.py
+# PROJEK: PLAYGROUND-CANVAS - ENJIN VLM OCR & AUDIT KUALITI IMEJ (F03)
+# LOKASI: /home/braderdin/playground-canvas/core/mini_engine/F03_hf_qwen35_vlm_auditor.py
 # MODEL : Qwen3.5-4B-UD-Q4_K_XL.gguf + Projektor mmproj-F16.gguf (braderdin007/mini-engine)
 # API   : /vlm_chat (Maksimum 15 panggilan serentak + Auto-Queue & Auto-Unload)
 #
@@ -36,12 +36,12 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 from PIL import Image, ImageFilter, ImageOps
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from core_mini_engine.F01_hf_mini_space_guard import get_mini_space_guard
-from core_mini_engine.F02_hf_qwen35_llm_engine import build_f30_usage_meta_q35
+from core.mini_engine.F01_hf_mini_space_guard import get_mini_space_guard
+from core.mini_engine.F02_hf_qwen35_llm_engine import build_f30_usage_meta_q35
 
 # [PENANDA FUNGSI: F03_01_TETAPAN_LALAI_VLM_QWEN35]
 VLM_MODEL_FILENAME = "Qwen3.5-4B-UD-Q4_K_XL.gguf"

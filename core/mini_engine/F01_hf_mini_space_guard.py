@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ==============================================================================
-# PROJEK: STUDIO-STOCK-ENGINE - PENGURUS SPACE MINI-ENGINE & 14 MODEL (F01)
-# LOKASI: /home/braderdin/studio-stock-engine/core_mini_engine/F01_hf_mini_space_guard.py
+# PROJEK: PLAYGROUND-CANVAS - PENGURUS SPACE MINI-ENGINE & 14 MODEL (F01)
+# LOKASI: /home/braderdin/playground-canvas/core/mini_engine/F01_hf_mini_space_guard.py
 # SPACE : braderdin007/mini-engine (16 vCPU + 98 GB RAM — ZeroGPU Disabled)
 # VAULT : braderdin007/qwen3.5-4b-vlm-gguf (14 Aset Bersepadu)
 #
@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ENV_LOCAL = PROJECT_ROOT / ".env.local"
 
 # [PENANDA FUNGSI: F01_01_KONFIGURASI_SPACE_DAN_INVENTORI_14_ASET]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ==============================================================================
-# PROJEK: STUDIO-STOCK-ENGINE - ENJIN TERAS LLM QWEN3.5-4B (F02)
-# LOKASI: /home/braderdin/studio-stock-engine/core_mini_engine/F02_hf_qwen35_llm_engine.py
+# PROJEK: PLAYGROUND-CANVAS - ENJIN TERAS LLM QWEN3.5-4B (F02)
+# LOKASI: /home/braderdin/playground-canvas/core/mini_engine/F02_hf_qwen35_llm_engine.py
 # MODEL : Qwen3.5-4B-UD-Q4_K_XL.gguf (2.91 GB) pada braderdin007/mini-engine
 # API   : /llm_chat (Maksimum 15 panggilan serentak + Auto-Queue & Auto-Unload)
 #
@@ -33,11 +33,11 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from core_mini_engine.F01_hf_mini_space_guard import get_mini_space_guard
+from core.mini_engine.F01_hf_mini_space_guard import get_mini_space_guard
 
 # [PENANDA FUNGSI: F02_01_TETAPAN_LALAI_DAN_PRESET_MOOD_QWEN35]
 LLM_MODEL_FILENAME = "Qwen3.5-4B-UD-Q4_K_XL.gguf"
