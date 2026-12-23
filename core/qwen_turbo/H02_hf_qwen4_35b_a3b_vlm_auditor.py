@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # ==============================================================================
-# PROJEK: STUDIO-STOCK-ENGINE - ENJIN VLM OCR & AUDIT KUALITI IMEJ QWEN4 (D16)
-# LOKASI: /home/braderdin/studio-stock-engine/core_qwen_turbo/D16_qwen4_35b_a3b_vlm_auditor.py
+# PROJEK: PLAYGROUND-CANVAS - ENJIN VLM OCR & AUDIT KUALITI IMEJ QWEN4 (H02)
+# LOKASI: /home/braderdin/playground-canvas/core/qwen_turbo/H02_hf_qwen4_35b_a3b_vlm_auditor.py
 # MODEL : Qwen4-35B-A3B-UD-Q4_K_M + mmproj-BF16 + Engram Q8_0 + Standalone MTP Q8_0 (-md)
 # SPACE : braderdin007/qwen-turbo-engine (16 vCPU, 96.86 GiB RAM, ZeroGPU disabled)
 # API   : /vlm_chat (10 slot selari, 262K total ctx / ~26K per slot, PNG/WEBP lossless)
 #
 # NOTA PENTING RUJUKAN 3 README RASMI & BENCHMARK LIVE (2026-12-23):
-# [1] PRESET SAMPLING: Diimport terus dari D15 (presence_penalty telah dilaras rendah
+# [1] PRESET SAMPLING: Diimport terus dari H01 (presence_penalty telah dilaras rendah
 #     0.0 - 0.5 mengikut amaran README rasmi bagi elak language mixing & halusinasi).
 # [2] RESOLUSI LOSSLESS: Gunakan PNG/WEBP (elak JPEG) untuk OCR tajam:
 #     - FAST_384 (384px)     : Imbasan pantas tanpa teks.
@@ -32,11 +32,11 @@ from typing import Any, Dict, List, Optional, Union
 
 from PIL import Image, ImageFilter, ImageOps
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from core_qwen_turbo.D15_qwen4_35b_a3b_llm_engine import (
+from core.qwen_turbo.H01_hf_qwen4_35b_a3b_llm_engine import (
     DEFAULT_N_CTX,
     DEFAULT_SPACE_ID,
     MAX_CONCURRENT_SERVER_SLOTS,
@@ -50,7 +50,7 @@ from core_qwen_turbo.D15_qwen4_35b_a3b_llm_engine import (
     summarize_timings,
 )
 
-# [PENANDA FUNGSI: D16_01_TETAPAN_LALAI_VLM_QWEN4]
+# [PENANDA FUNGSI: H02_01_TETAPAN_LALAI_VLM_QWEN4]
 VLM_MODEL_FILENAME = "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"
 VLM_MMPROJ_FILENAME = "UD-Q4_K_M/mmproj-BF16.gguf"
 VLM_API_ENDPOINT = "/vlm_chat"
@@ -67,7 +67,7 @@ IMAGE_DIM_PRESETS: Dict[str, int] = {
 }
 
 
-# [PENANDA FUNGSI: D16_02_PEMPROSESAN_IMEJ_VLM_PINTAR]
+# [PENANDA FUNGSI: H02_02_PEMPROSESAN_IMEJ_VLM_PINTAR]
 def _prepare_vlm_image_b64(
     image_source: Union[str, Path, bytes, Image.Image],
     *,
@@ -124,7 +124,7 @@ def _prepare_vlm_image_b64(
     }
 
 
-# [PENANDA FUNGSI: D16_03_KELAS_ENJIN_VLM_AUDITOR_QWEN4]
+# [PENANDA FUNGSI: H02_03_KELAS_ENJIN_VLM_AUDITOR_QWEN4]
 class Qwen4VLMAuditor:
     """Enjin VLM OCR & Audit Kualiti Stok berasaskan Qwen4-35B-A3B + mmproj-BF16."""
 
@@ -405,7 +405,7 @@ class Qwen4VLMAuditor:
 
     def get_settings_summary(self) -> Dict[str, Any]:
         return {
-            "module": "D16_qwen4_35b_a3b_vlm_auditor",
+            "module": "H02_hf_qwen4_35b_a3b_vlm_auditor",
             "space_id": self.space_id,
             "vlm_model_file": VLM_MODEL_FILENAME,
             "mmproj_file": VLM_MMPROJ_FILENAME,
@@ -421,7 +421,7 @@ class Qwen4VLMAuditor:
         }
 
 
-# [PENANDA FUNGSI: D16_04_SINGLETON_DAN_HELPER_IMPORT]
+# [PENANDA FUNGSI: H02_04_SINGLETON_DAN_HELPER_IMPORT]
 _DEFAULT_QWEN4_VLM: Optional[Qwen4VLMAuditor] = None
 
 
@@ -447,8 +447,8 @@ def qwen4_vlm_audit_image(
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="D16: Enjin VLM OCR & Audit Kualiti Qwen4-35B-A3B")
-    parser.add_argument("--dry-run", action="store_true", help="Papar ringkasan konfigurasi modul D16.")
+    parser = argparse.ArgumentParser(description="H02: Enjin VLM OCR & Audit Kualiti Qwen4-35B-A3B")
+    parser.add_argument("--dry-run", action="store_true", help="Papar ringkasan konfigurasi modul H02.")
     parser.add_argument("--image", type=str, default="", help="Laluan imej untuk ujian OCR pantas.")
     args = parser.parse_args()
     aud = get_qwen4_vlm_auditor()

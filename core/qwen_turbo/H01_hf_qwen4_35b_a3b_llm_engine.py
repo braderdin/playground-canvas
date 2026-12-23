@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ==============================================================================
-# PROJEK: STUDIO-STOCK-ENGINE - ENJIN TERAS LLM QWEN4-35B-A3B (D15)
-# LOKASI: /home/braderdin/studio-stock-engine/core_qwen_turbo/D15_qwen4_35b_a3b_llm_engine.py
+# PROJEK: PLAYGROUND-CANVAS - ENJIN TERAS LLM QWEN4-35B-A3B (H01)
+# LOKASI: /home/braderdin/playground-canvas/core/qwen_turbo/H01_hf_qwen4_35b_a3b_llm_engine.py
 # MODEL : Qwen4-35B-A3B-UD-Q4_K_M + Engram Q8_0 (--ple mmap) + Standalone MTP Q8_0 (-md)
 # SPACE : braderdin007/qwen-turbo-engine (16 vCPU, 96.86 GiB RAM, ZeroGPU disabled)
 # API   : /llm_chat (10 slot selari, 262K total ctx / ~26K per slot, auto-unload 1 jam)
@@ -33,9 +33,9 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-# [PENANDA FUNGSI: D15_01_TETAPAN_LALAI_DAN_PRESET_SAMPLING_QWEN4]
+# [PENANDA FUNGSI: H01_01_TETAPAN_LALAI_DAN_PRESET_SAMPLING_QWEN4]
 DEFAULT_SPACE_ID = os.getenv("QWEN_TURBO_SPACE_ID", "braderdin007/qwen-turbo-engine")
 LLM_MODEL_FILENAME = "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"
 LLM_API_ENDPOINT = "/llm_chat"
@@ -123,7 +123,7 @@ _THINK_BLOCK_RE = re.compile(r"<think>([\s\S]*?)(?:</think>|$)", flags=re.IGNORE
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", flags=re.IGNORECASE | re.MULTILINE)
 
 
-# [PENANDA FUNGSI: D15_02_KLIEN_SPACE_QWEN_TURBO_DAN_ENV]
+# [PENANDA FUNGSI: H01_02_KLIEN_SPACE_QWEN_TURBO_DAN_ENV]
 def _load_env_token() -> str:
     env_path = PROJECT_ROOT / ".env.local"
     if env_path.exists():
@@ -204,7 +204,7 @@ def get_qwen_turbo_client() -> QwenTurboSpaceClient:
     return _SHARED_SPACE_CLIENT
 
 
-# [PENANDA FUNGSI: D15_03_PEMBERSIH_TEKS_JSON_DAN_METRIK_MTP]
+# [PENANDA FUNGSI: H01_03_PEMBERSIH_TEKS_JSON_DAN_METRIK_MTP]
 def extract_thinking_and_clean_text(raw_text: str, server_reasoning: str = "") -> Dict[str, str]:
     """Memisahkan blok <think> dan reasoning_content pelayan daripada jawapan akhir."""
     txt = str(raw_text or "")
@@ -255,7 +255,7 @@ def build_usage_and_meta(
     endpoint: str,
     preset_code: str,
 ) -> Dict[str, Any]:
-    """Membina blok `usage` & `meta` gaya F30/F31 yang seragam untuk D15 & D16."""
+    """Membina blok `usage` & `meta` gaya F04/F05 yang seragam untuk H01 & H02."""
     u: Dict[str, Any] = usage if isinstance(usage, dict) else {}
     sp: Dict[str, Any] = speed if isinstance(speed, dict) else {}
     m: Dict[str, Any] = metrics if isinstance(metrics, dict) else {}
@@ -358,7 +358,7 @@ def resolve_sampling_config(
     }
 
 
-# [PENANDA FUNGSI: D15_04_KELAS_ENJIN_QWEN4_LLM]
+# [PENANDA FUNGSI: H01_04_KELAS_ENJIN_QWEN4_LLM]
 class Qwen4LLMEngine:
     """Enjin LLM Qwen4-35B-A3B-UD-Q4_K_M + Engram Q8_0 + MTP."""
 
@@ -641,7 +641,7 @@ class Qwen4LLMEngine:
 
     def get_settings_summary(self) -> Dict[str, Any]:
         return {
-            "module": "D15_qwen4_35b_a3b_llm_engine",
+            "module": "H01_hf_qwen4_35b_a3b_llm_engine",
             "space_id": self.space_id,
             "model_file": LLM_MODEL_FILENAME,
             "api_endpoint": LLM_API_ENDPOINT,
@@ -653,7 +653,7 @@ class Qwen4LLMEngine:
         }
 
 
-# [PENANDA FUNGSI: D15_05_SINGLETON_DAN_HELPER_IMPORT]
+# [PENANDA FUNGSI: H01_05_SINGLETON_DAN_HELPER_IMPORT]
 _DEFAULT_QWEN4_LLM: Optional[Qwen4LLMEngine] = None
 
 
@@ -683,8 +683,8 @@ def qwen4_llm_generate(
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="D15: Enjin LLM Qwen4-35B-A3B (qwen-turbo-engine)")
-    parser.add_argument("--dry-run", action="store_true", help="Papar ringkasan konfigurasi modul D15.")
+    parser = argparse.ArgumentParser(description="H01: Enjin LLM Qwen4-35B-A3B (qwen-turbo-engine)")
+    parser.add_argument("--dry-run", action="store_true", help="Papar ringkasan konfigurasi modul H01.")
     parser.add_argument("--health", action="store_true", help="Semak status hidup Space qwen-turbo-engine.")
     args = parser.parse_args()
     eng = get_qwen4_llm_engine()
