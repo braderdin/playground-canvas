@@ -1,5 +1,5 @@
 # ==============================================================================
-# PEMBERITAHUAN:
+# PEMBERITAHUAN (PROJEK: PLAYGROUND-CANVAS - F09):
 #   Modul klien Cohere Parse API v2 (`parse-v5.1`) melalui proksi sifar-CPU
 #   HF Space `braderdin007/mini-engine` (/cohere/parse).
 #   Menukar gambar dokumen (jadual, borang, resit, halaman laporan) kepada
@@ -46,7 +46,7 @@ def resolve_credentials() -> Tuple[str, str, str]:
     source = "env"
 
     if not token or not base_url:
-        env_file = Path(__file__).resolve().parent.parent / ".env.local"
+        env_file = Path(__file__).resolve().parents[2] / ".env.local"
         env_data = _load_env_file(env_file)
         if not base_url:
             base_url = (env_data.get("COHERE_HF_BASE_URL") or DEFAULT_HF_BASE_URL).strip().rstrip("/")
@@ -152,7 +152,7 @@ def parse_document(
     )
 
 
-# [PENANDA FUNGSI: Ujian Kendiri F35]
+# [PENANDA FUNGSI: Ujian Kendiri F09]
 def _build_synthetic_report_uri() -> str:
     try:
         from PIL import Image, ImageDraw
@@ -180,12 +180,12 @@ def _build_synthetic_report_uri() -> str:
 
 def _run_self_test() -> None:
     base_url, token, source = resolve_credentials()
-    print(f"[F35] Sumber kredensial : {source}")
+    print(f"[F09] Sumber kredensial : {source}")
 
     status = get_proxy_status(base_url=base_url, token=token)
     total_keys = status.get("total_keys", "?")
     redis_ok = status.get("redis_ping_ok", status.get("redis_ok", "?"))
-    print(f"[F35] Status HF Proxy   : {total_keys} kunci | Redis OK: {redis_ok}")
+    print(f"[F09] Status HF Proxy   : {total_keys} kunci | Redis OK: {redis_ok}")
 
     img_uri = _build_synthetic_report_uri()
     for mode in ("markdown", "blocks"):
@@ -197,11 +197,11 @@ def _run_self_test() -> None:
         if mode == "markdown":
             content = ((p0.get("markdown") or {}).get("content") or "").replace("\n", " ")
             has_table = "<table" in content.lower()
-            print(f"[F35] MARKDOWN          : table_html={has_table} | len={len(content)} | {finish} | key #{key_idx}")
+            print(f"[F09] MARKDOWN          : table_html={has_table} | len={len(content)} | {finish} | key #{key_idx}")
         else:
             blocks = p0.get("blocks") or []
             types = sorted({str(b.get("type", "?")) for b in blocks})
-            print(f"[F35] BLOCKS            : blocks={len(blocks)} | types={types} | {finish} | key #{key_idx}")
+            print(f"[F09] BLOCKS            : blocks={len(blocks)} | types={types} | {finish} | key #{key_idx}")
 
 
 if __name__ == "__main__":

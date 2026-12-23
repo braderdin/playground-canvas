@@ -1,7 +1,7 @@
 # ==============================================================================
-# PEMBERITAHUAN (RUJUKAN PROJEK MASA HADAPAN)
+# PEMBERITAHUAN (PROJEK: PLAYGROUND-CANVAS)
 # ==============================================================================
-# Modul       : F32_hf_cohere_aya_vision_32b_client.py
+# Modul       : F06_hf_cohere_aya_vision_32b_client.py
 # Model       : c4ai-aya-vision-32b (Cohere Aya Vision 32B)
 # Mod         : Teks + Vision (Imej) — Image Captioning, VQA, OCR & Terjemahan
 # Spesifikasi :
@@ -15,7 +15,7 @@
 #   - Pilihan detail   : "low" (256 tok), "high" (tile 512px), "auto" (default).
 # Sumber Kredensial :
 #   - os.environ (GitHub Secrets) -> COHERE_HF_BASE_URL & COHERE_HF_TOKEN
-#   - Fallback: /home/braderdin/studio-stock-engine/.env.local
+#   - Fallback: /home/braderdin/playground-canvas/.env.local
 # Nota Penting :
 #   - Pastikan patch skip `thinking` di `cohere_proxy/client.py` telah dimuat
 #     naik ke HF Space supaya tidak kena Cohere HTTP 400.
@@ -42,7 +42,7 @@ MAX_OUTPUT_CEILING = 4_096
 MAX_IMAGES_PER_REQ = 20
 MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024
 ALLOWED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
-DEFAULT_ENV_FILE = Path("/home/braderdin/studio-stock-engine/.env.local")
+DEFAULT_ENV_FILE = Path(__file__).resolve().parents[2] / ".env.local"
 
 
 # [PENANDA FUNGSI: Pembaca Kredensial .env.local / GitHub Secrets]
@@ -160,7 +160,7 @@ class AyaVisionClient:
             "Authorization": f"Bearer {self.token}",
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "studio-stock-engine-F32/1.0",
+            "User-Agent": "playground-canvas-F06/1.0",
         }
 
     def _post_json(self, path: str, payload: Dict[str, Any], timeout_sec: int) -> Dict[str, Any]:
@@ -291,8 +291,8 @@ def _make_demo_red_png() -> str:
 if __name__ == "__main__":
     client = get_aya_vision_client()
     st = client.get_status()
-    print(f"[F32] Sumber kredensial : {client.cred_source}")
-    print(f"[F32] Status HF Proxy   : {st.get('total_keys')} kunci | Redis OK: {st.get('redis_ping_ok')}")
+    print(f"[F06] Sumber kredensial : {client.cred_source}")
+    print(f"[F06] Status HF Proxy   : {st.get('total_keys')} kunci | Redis OK: {st.get('redis_ping_ok')}")
 
     cfg_vis = AyaVisionConfig(max_tokens=1000, temperature=0.0, image_detail="low")
     ans_vis = client.describe_image(
@@ -300,4 +300,4 @@ if __name__ == "__main__":
         prompt="What single main color is this image? Reply in 1 word.",
         config=cfg_vis,
     )
-    print(f"[F32] Ujian vision      : {ans_vis}")
+    print(f"[F06] Ujian vision      : {ans_vis}")

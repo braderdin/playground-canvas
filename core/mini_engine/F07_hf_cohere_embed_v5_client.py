@@ -1,7 +1,7 @@
 # ==============================================================================
-# PEMBERITAHUAN (RUJUKAN PROJEK MASA HADAPAN)
+# PEMBERITAHUAN (PROJEK: PLAYGROUND-CANVAS)
 # ==============================================================================
-# Modul       : F33_hf_cohere_embed_v5_client.py
+# Modul       : F07_hf_cohere_embed_v5_client.py
 # Model       : Cohere Embed v5
 #   - embed-v5.0-pro  : Kualiti carian tertinggi (~2.4B), sesuai untuk indexing
 #   - embed-v5.0-fast : Paling laju (~1B), sesuai untuk carian/query harian
@@ -15,7 +15,7 @@
 #   - Endpoint Proxy   : POST /cohere/embed (pusingan 41 kunci di HF Space)
 # Sumber Kredensial :
 #   - os.environ (GitHub Secrets) -> COHERE_HF_BASE_URL & COHERE_HF_TOKEN
-#   - Fallback: /home/braderdin/studio-stock-engine/.env.local
+#   - Fallback: /home/braderdin/playground-canvas/.env.local
 # Nota Penting :
 #   - JANGAN campur vektor model ini dengan Qwen3-Embedding-0.6B dalam satu
 #     indeks vektor yang sama.
@@ -43,7 +43,7 @@ ALLOWED_DIMS = (256, 512, 768, 1024, 1536, 2048)
 ALLOWED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 MAX_TEXTS_PER_CALL = 96
 MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024
-DEFAULT_ENV_FILE = Path("/home/braderdin/studio-stock-engine/.env.local")
+DEFAULT_ENV_FILE = Path(__file__).resolve().parents[2] / ".env.local"
 
 
 # [PENANDA FUNGSI: Pembaca Kredensial .env.local / GitHub Secrets]
@@ -126,7 +126,7 @@ class CohereEmbedV5Client:
             "Authorization": f"Bearer {self.token}",
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "studio-stock-engine-F33/1.0",
+            "User-Agent": "playground-canvas-F07/1.0",
         }
 
     def _post_json(self, path: str, payload: Dict[str, Any], timeout_sec: int) -> Dict[str, Any]:
@@ -251,16 +251,16 @@ def _make_demo_red_png() -> str:
 if __name__ == "__main__":
     client = get_embed_v5_client()
     st = client.get_status()
-    print(f"[F33] Sumber kredensial : {client.cred_source}")
-    print(f"[F33] Status HF Proxy   : {st.get('total_keys')} kunci | Redis OK: {st.get('redis_ping_ok')}")
+    print(f"[F07] Sumber kredensial : {client.cred_source}")
+    print(f"[F07] Status HF Proxy   : {st.get('total_keys')} kunci | Redis OK: {st.get('redis_ping_ok')}")
 
     cfg_pro = EmbedV5Config(model=MODEL_PRO, output_dimension=512)
     res_t = client.embed_texts(["red apple fruit", "buah epal merah"], config=cfg_pro)
     vecs = (res_t.get("embeddings") or {}).get("float") or []
     sim = cosine_similarity(vecs[0], vecs[1]) if len(vecs) >= 2 else 0.0
-    print(f"[F33] Pro TEKS          : {len(vecs)}x{len(vecs[0])} | sim(EN,BM)={sim:.4f} | key #{res_t.get('key_index')}")
+    print(f"[F07] Pro TEKS          : {len(vecs)}x{len(vecs[0])} | sim(EN,BM)={sim:.4f} | key #{res_t.get('key_index')}")
 
     cfg_fast = EmbedV5Config(model=MODEL_FAST, output_dimension=512)
     res_i = client.embed_images([_make_demo_red_png()], config=cfg_fast)
     ivecs = (res_i.get("embeddings") or {}).get("float") or []
-    print(f"[F33] Fast IMEJ         : {len(ivecs)}x{len(ivecs[0])} | key #{res_i.get('key_index')}")
+    print(f"[F07] Fast IMEJ         : {len(ivecs)}x{len(ivecs[0])} | key #{res_i.get('key_index')}")

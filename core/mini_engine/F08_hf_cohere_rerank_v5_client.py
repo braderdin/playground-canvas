@@ -1,5 +1,5 @@
 # ==============================================================================
-# PEMBERITAHUAN:
+# PEMBERITAHUAN (PROJEK: PLAYGROUND-CANVAS - F08):
 #   Modul klien Cohere Rerank API v2 (rerank-v5.0-pro & rerank-v5.0-fast)
 #   melalui proksi sifar-CPU HF Space `braderdin007/mini-engine` (/cohere/rerank).
 #   Pemprosesan backend menggunakan Bahasa Inggeris 100%; terjemahan BM frontend
@@ -43,7 +43,7 @@ def resolve_credentials() -> Tuple[str, str, str]:
     source = "env"
 
     if not token or not base_url:
-        env_file = Path(__file__).resolve().parent.parent / ".env.local"
+        env_file = Path(__file__).resolve().parents[2] / ".env.local"
         env_data = _load_env_file(env_file)
         if not base_url:
             base_url = (env_data.get("COHERE_HF_BASE_URL") or DEFAULT_HF_BASE_URL).strip().rstrip("/")
@@ -159,15 +159,15 @@ def rerank_documents(
     )
 
 
-# [PENANDA FUNGSI: Ujian Kendiri F34]
+# [PENANDA FUNGSI: Ujian Kendiri F08]
 def _run_self_test() -> None:
     base_url, token, source = resolve_credentials()
-    print(f"[F34] Sumber kredensial : {source}")
+    print(f"[F08] Sumber kredensial : {source}")
 
     status = get_proxy_status(base_url=base_url, token=token)
     total_keys = status.get("total_keys", "?")
     redis_ok = status.get("redis_ping_ok", status.get("redis_ok", "?"))
-    print(f"[F34] Status HF Proxy   : {total_keys} kunci | Redis OK: {redis_ok}")
+    print(f"[F08] Status HF Proxy   : {total_keys} kunci | Redis OK: {redis_ok}")
 
     query = "Which stock photo guideline explains commercial lighting for studio portraits?"
     docs = [
@@ -194,7 +194,7 @@ def _run_self_test() -> None:
         score = float(top.get("relevance_score", 0.0))
         spans = len(top.get("relevant_spans") or [])
         key_idx = res.get("key_index", "?")
-        print(f"[F34] {label} RERANK      : top_idx={top_idx} | score={score:.4f} | spans={spans} | key #{key_idx}")
+        print(f"[F08] {label} RERANK      : top_idx={top_idx} | score={score:.4f} | spans={spans} | key #{key_idx}")
 
 
 if __name__ == "__main__":

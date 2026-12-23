@@ -1,5 +1,5 @@
 # ==============================================================================
-# PEMBERITAHUAN:
+# PEMBERITAHUAN (PROJEK: PLAYGROUND-CANVAS - F10):
 #   Modul klien Cohere Transcribe 2 API v2 (`cohere-transcribe-2.0` &
 #   `cohere-transcribe-2.0-nano`) melalui proksi sifar-CPU HF Space
 #   `braderdin007/mini-engine` (/cohere/transcribe).
@@ -48,7 +48,7 @@ def resolve_credentials() -> Tuple[str, str, str]:
     source = "env"
 
     if not token or not base_url:
-        env_file = Path(__file__).resolve().parent.parent / ".env.local"
+        env_file = Path(__file__).resolve().parents[2] / ".env.local"
         env_data = _load_env_file(env_file)
         if not base_url:
             base_url = (env_data.get("COHERE_HF_BASE_URL") or DEFAULT_HF_BASE_URL).strip().rstrip("/")
@@ -169,7 +169,7 @@ def transcribe_audio(
     )
 
 
-# [PENANDA FUNGSI: Ujian Kendiri F36]
+# [PENANDA FUNGSI: Ujian Kendiri F10]
 def _make_silent_wav() -> bytes:
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:
@@ -182,12 +182,12 @@ def _make_silent_wav() -> bytes:
 
 def _run_self_test() -> None:
     base_url, token, source = resolve_credentials()
-    print(f"[F36] Sumber kredensial : {source}")
+    print(f"[F10] Sumber kredensial : {source}")
 
     status = get_proxy_status(base_url=base_url, token=token)
     total_keys = status.get("total_keys", "?")
     redis_ok = extract_redis_ok(status)
-    print(f"[F36] Status HF Proxy   : {total_keys} kunci | Redis OK: {redis_ok}")
+    print(f"[F10] Status HF Proxy   : {total_keys} kunci | Redis OK: {redis_ok}")
 
     wav_bytes = _make_silent_wav()
     for label, model_id in [("Pro ", MODEL_TRANSCRIBE_PRO), ("Nano", MODEL_TRANSCRIBE_NANO)]:
@@ -206,7 +206,7 @@ def _run_self_test() -> None:
         words = len(res.get("words") or [])
         txt = (res.get("text") or "").strip()
         key_idx = res.get("key_index", "?")
-        print(f"[F36] {label} TRANSCRIBE  : dur={dur}s | words={words} | text={txt!r} | key #{key_idx}")
+        print(f"[F10] {label} TRANSCRIBE  : dur={dur}s | words={words} | text={txt!r} | key #{key_idx}")
 
 
 if __name__ == "__main__":

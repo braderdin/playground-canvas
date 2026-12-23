@@ -1,7 +1,7 @@
 # ==============================================================================
-# PEMBERITAHUAN (RUJUKAN PROJEK MASA HADAPAN)
+# PEMBERITAHUAN (PROJEK: PLAYGROUND-CANVAS)
 # ==============================================================================
-# Modul       : F31_hf_cohere_command_a_plus_client.py
+# Modul       : F05_hf_cohere_command_a_plus_client.py
 # Model       : command-a-plus-05-2026 (Cohere Command A+ — 218B MoE)
 # Mod         : Teks + Vision (Imej) + Reasoning (thinking) + Tool Use + JSON
 # Spesifikasi :
@@ -15,7 +15,7 @@
 #   - Pilihan detail   : "low" (256 tok), "high" (tile 512px), "auto" (default).
 # Sumber Kredensial :
 #   - os.environ (GitHub Secrets) -> COHERE_HF_BASE_URL & COHERE_HF_TOKEN
-#   - Fallback: /home/braderdin/studio-stock-engine/.env.local
+#   - Fallback: /home/braderdin/playground-canvas/.env.local
 # Nota Penting :
 #   - Jangan cetak nilai token/kunci mentah ke log atau terminal.
 #   - `thinking.token_budget` akan di-auto-clamp <= `max_tokens`.
@@ -51,7 +51,7 @@ MAX_OUTPUT_CEILING = 64_000
 MAX_IMAGES_PER_REQ = 20
 MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024
 ALLOWED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
-DEFAULT_ENV_FILE = Path("/home/braderdin/studio-stock-engine/.env.local")
+DEFAULT_ENV_FILE = Path(__file__).resolve().parents[2] / ".env.local"
 
 
 # [PENANDA FUNGSI: Pembaca Kredensial .env.local / GitHub Secrets]
@@ -174,7 +174,7 @@ class CommandAPlusClient:
             "Authorization": f"Bearer {self.token}",
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "studio-stock-engine-F31/1.0",
+            "User-Agent": "playground-canvas-F05/1.0",
         }
 
     def _post_json(self, path: str, payload: Dict[str, Any], timeout_sec: int) -> Dict[str, Any]:
@@ -320,12 +320,12 @@ def _make_demo_red_png() -> str:
 if __name__ == "__main__":
     client = get_command_a_plus_client()
     st = client.get_status()
-    print(f"[F31] Sumber kredensial : {client.cred_source}")
-    print(f"[F31] Status HF Proxy   : {st.get('total_keys')} kunci | Redis OK: {st.get('redis_ping_ok')}")
+    print(f"[F05] Sumber kredensial : {client.cred_source}")
+    print(f"[F05] Status HF Proxy   : {st.get('total_keys')} kunci | Redis OK: {st.get('redis_ping_ok')}")
 
     cfg_txt = CommandAPlusConfig(max_tokens=1024, temperature=0.0, thinking_enabled=True, thinking_budget=256)
-    ans_txt = client.generate_text("Reply with exactly: F31_READY", config=cfg_txt)
-    print(f"[F31] Ujian teks        : {ans_txt}")
+    ans_txt = client.generate_text("Reply with exactly: F05_READY", config=cfg_txt)
+    print(f"[F05] Ujian teks        : {ans_txt}")
 
     cfg_vis = CommandAPlusConfig(max_tokens=1024, temperature=0.0, thinking_enabled=True, thinking_budget=256, image_detail="low")
     ans_vis = client.generate_text(
@@ -333,4 +333,4 @@ if __name__ == "__main__":
         images=[_make_demo_red_png()],
         config=cfg_vis,
     )
-    print(f"[F31] Ujian vision      : {ans_vis}")
+    print(f"[F05] Ujian vision      : {ans_vis}")

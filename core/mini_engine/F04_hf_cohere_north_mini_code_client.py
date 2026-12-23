@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
-# PEMBERITAHUAN PENTING (RUJUKAN MASA DEPAN - F30)
+# PEMBERITAHUAN PENTING (RUJUKAN MASA DEPAN - F04 — PROJEK: PLAYGROUND-CANVAS)
 # ------------------------------------------------------------------------------
-# Modul   : F30_hf_cohere_north_mini_code_client.py
+# Modul   : F04_hf_cohere_north_mini_code_client.py
 # Tujuan  : Klien Python modular berpusat untuk memanggil model Cohere API v2
 #           (`north-mini-code-1.0`) melalui proxy HF Space (`braderdin007/mini-engine`).
 #
@@ -11,7 +11,7 @@
 #        - COHERE_HF_BASE_URL
 #        - COHERE_HF_TOKEN
 #   2. Fail tempatan:
-#        - /home/braderdin/studio-stock-engine/.env.local
+#        - /home/braderdin/playground-canvas/.env.local
 #   (Tiada token atau URL mentah akan dicetak dalam log/mesej ralat.)
 #
 # Spesifikasi Asal Model (`north-mini-code-1.0`):
@@ -39,7 +39,7 @@
 #     Cline/Chatbox sudah menguruskan mampatan sendiri.
 #
 # Cara Import Ringkas di Projek Lain:
-#   from core_mini_engine.F30_hf_cohere_north_mini_code_client import (
+#   from core.mini_engine.F04_hf_cohere_north_mini_code_client import (
 #       CohereCallConfig,
 #       get_cohere_client,
 #   )
@@ -60,15 +60,15 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 
-# [PENANDA FUNGSI: F30_CONSTANTS]
-DEFAULT_ENV_LOCAL_PATH = Path("/home/braderdin/studio-stock-engine/.env.local")
+# [PENANDA FUNGSI: F04_CONSTANTS]
+DEFAULT_ENV_LOCAL_PATH = Path(__file__).resolve().parents[2] / ".env.local"
 DEFAULT_MODEL = "north-mini-code-1.0"
 MAX_CONTEXT_TOKENS = 262144  # 256K
 MAX_OUTPUT_TOKENS = 64000    # Had rasmi Cohere API v2 (64000)
 DEFAULT_TIMEOUT_SEC = 300    # Max 5 minit per panggilan
 
 
-# [PENANDA FUNGSI: F30_ENV_LOADER]
+# [PENANDA FUNGSI: F04_ENV_LOADER]
 def _parse_env_file(env_path: Path) -> Dict[str, str]:
     values: Dict[str, str] = {}
     if not env_path.exists():
@@ -127,7 +127,7 @@ def resolve_cohere_hf_credentials(
     return root_url, tok, source
 
 
-# [PENANDA FUNGSI: F30_CALL_CONFIG]
+# [PENANDA FUNGSI: F04_CALL_CONFIG]
 @dataclass
 class CohereCallConfig:
     """
@@ -158,7 +158,7 @@ class CohereCallConfig:
         return asdict(self)
 
 
-# [PENANDA FUNGSI: F30_CLIENT_CLASS]
+# [PENANDA FUNGSI: F04_CLIENT_CLASS]
 class CohereHFClient:
     def __init__(
         self,
@@ -215,7 +215,7 @@ class CohereHFClient:
                 pass
             raise RuntimeError(f"Cohere HF Proxy HTTP {e.code} ({path}): {err_body}") from e
 
-    # [PENANDA FUNGSI: F30_STATUS_AND_HELP]
+    # [PENANDA FUNGSI: F04_STATUS_AND_HELP]
     def get_status(self) -> Dict[str, Any]:
         """Semak jumlah kunci, Redis PING, cooldown aktif & config HF Space."""
         return self._http_json("GET", "/cohere/status", timeout_sec=30)
@@ -233,7 +233,7 @@ class CohereHFClient:
         """Senarai model OpenAI-compatible daripada /v1/models."""
         return self._http_json("GET", "/v1/models", timeout_sec=30)
 
-    # [PENANDA FUNGSI: F30_MAIN_CHAT_METHOD]
+    # [PENANDA FUNGSI: F04_MAIN_CHAT_METHOD]
     def chat(
         self,
         prompt: Optional[str] = None,
@@ -400,7 +400,7 @@ class CohereHFClient:
             "endpoint": path,
         }
 
-    # [PENANDA FUNGSI: F30_CONVENIENCE_HELPERS]
+    # [PENANDA FUNGSI: F04_CONVENIENCE_HELPERS]
     def generate_text(
         self,
         prompt: str,
@@ -442,7 +442,7 @@ class CohereHFClient:
         return json.loads(raw)
 
 
-# [PENANDA FUNGSI: F30_SINGLETON_FACTORY]
+# [PENANDA FUNGSI: F04_SINGLETON_FACTORY]
 _DEFAULT_CLIENT: Optional[CohereHFClient] = None
 
 
@@ -458,16 +458,16 @@ def get_cohere_client(
     return _DEFAULT_CLIENT
 
 
-# [PENANDA FUNGSI: F30_CLI_SELFTEST]
+# [PENANDA FUNGSI: F04_CLI_SELFTEST]
 if __name__ == "__main__":
     cli = get_cohere_client()
     st = cli.get_status()
-    print(f"[F30] Sumber kredensial : {cli.cred_source}")
-    print(f"[F30] Status HF Proxy   : {st.get('total_keys')} kunci | Redis OK: {st.get('redis_ping_ok')} | cooldown: {st.get('active_cooldown_indices')}")
+    print(f"[F04] Sumber kredensial : {cli.cred_source}")
+    print(f"[F04] Status HF Proxy   : {st.get('total_keys')} kunci | Redis OK: {st.get('redis_ping_ok')} | cooldown: {st.get('active_cooldown_indices')}")
     ans = cli.generate_text(
-        prompt="Reply with exactly: F30_READY",
+        prompt="Reply with exactly: F04_READY",
         system_prompt="Be concise.",
         max_tokens=1000,
         temperature=0.1,
     )
-    print(f"[F30] Ujian teks        : {ans}")
+    print(f"[F04] Ujian teks        : {ans}")
