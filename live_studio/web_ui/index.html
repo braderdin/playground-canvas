@@ -82,6 +82,7 @@
         <button id="clearChatBtn" class="btn small">Kosongkan</button>
       </div>
       <div id="chatMessages" class="chat-messages"></div>
+      <div id="refChipsBar" class="ref-chips-bar hidden"></div>
       <div id="attachedChip" class="attached-chip hidden"></div>
       <div class="chat-input-box">
         <textarea id="chatInput" rows="3" placeholder="Tulis arahan atau soalan… (Ctrl+Enter hantar)"></textarea>
@@ -131,6 +132,19 @@
         <button id="attachVlmBtn" class="btn">Simpan &amp; Hantar ke VLM</button>
       </div>
       <div id="exportInfo" class="export-info"></div>
+    </div>
+  </div>
+
+  <div id="codeModal" class="modal hidden">
+    <div class="modal-card" style="max-width:860px;">
+      <div class="modal-head">
+        <h3 id="codeModalTitle">Pratonton Fail</h3>
+        <div style="display:flex;gap:8px;">
+          <button id="toggleRefFromModalBtn" class="btn small primary">Rujuk dalam Chat</button>
+          <button id="closeCodeModalBtn" class="btn small">Tutup</button>
+        </div>
+      </div>
+      <pre id="codeModalBody" class="code-viewer"></pre>
     </div>
   </div>
 

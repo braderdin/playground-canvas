@@ -199,6 +199,16 @@ class LiveStudioHandler(BaseHTTPRequestHandler):
                 STORE.upsert_project(proj, entry)
             return self._send_json({"ok": True, "project": proj, "files": files})
 
+        if path == "/api/file":
+            proj = (qs.get("project") or [""])[0]
+            rel_path = (qs.get("path") or [""])[0]
+            proj_dir = _safe_project_path(proj)
+            if proj_dir is None:
+                return self._send_json({"ok": False, "error": "Projek tidak sah"}, status=404)
+            from K05_agent_tools import tool_read_file
+
+            return self._send_json(tool_read_file(proj_dir, rel_path, start_line=1, end_line=800))
+
         if path == "/api/messages":
             proj = (qs.get("project") or [""])[0]
             return self._send_json({"ok": True, "messages": STORE.get_messages(proj, limit=80)})
@@ -286,12 +296,15 @@ class LiveStudioHandler(BaseHTTPRequestHandler):
 
             files_preview = _list_project_files(proj)
             ctx_text = f"Folder: {proj}\nFiles ({len(files_preview)}): {', '.join(files_preview[:30])}" if files_preview else ""
+            proj_dir = _safe_project_path(proj)
             res = run_chat_request(
                 mode=mode,
                 model_code=model_code,
                 prompt=prompt,
                 context_text=ctx_text,
                 image_path=image_path,
+                project_name=proj,
+                project_dir=proj_dir,
                 thinking=thinking,
             )
 
@@ -301,7 +314,13 @@ class LiveStudioHandler(BaseHTTPRequestHandler):
                 role="assistant",
                 model_code=model_code,
                 content=res["text"] if res.get("ok") else f"RALAT: {res.get('error')}",
-                meta={"elapsed_ms": res.get("elapsed_ms", 0.0), "ok": res.get("ok", False)},
+                meta={
+                    "elapsed_ms": res.get("elapsed_ms", 0.0),
+                    "ok": res.get("ok", False),
+                    "steps_used": res.get("steps_used", 0),
+                    "changed_files": res.get("changed_files", []),
+                    "trace": res.get("trace", []),
+                },
             )
             return self._send_json(res)
 

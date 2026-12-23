@@ -194,6 +194,9 @@ def run_chat_request(
     prompt: str,
     context_text: str = "",
     image_path: Optional[str] = None,
+    project_name: str = "",
+    project_dir: Optional[Path] = None,
+    max_steps: int = 6,
     max_tokens: int = 1200,
     thinking: bool = False,
 ) -> Dict[str, Any]:
@@ -208,11 +211,32 @@ def run_chat_request(
         user_payload = f"Project Context:\n{context_text.strip()}\n\nUser Request:\n{user_payload}"
 
     code = (model_code or "F02").upper().strip()
+    trace: List[Dict[str, Any]] = []
+    changed_files: List[str] = []
+    steps_used = 0
     try:
         if image_path and code in VLM_MODELS:
             text = _call_vlm(code, user_payload, sys_prompt, image_path, max_tokens=max_tokens)
         elif code in VLM_MODELS and not image_path:
             raise ValueError(f"Model VLM ({code}) memerlukan gambar snapshot.")
+        elif project_dir is not None and Path(project_dir).is_dir():
+            from K05_agent_tools import run_agent_loop
+
+            loop_res = run_agent_loop(
+                llm_call=lambda p_now, s_now: _call_llm(
+                    code, p_now, s_now, max_tokens=max_tokens, thinking=thinking
+                ),
+                user_prompt=user_payload,
+                base_system_prompt=sys_prompt,
+                project_name=project_name or Path(project_dir).name,
+                project_dir=Path(project_dir),
+                mode=clean_mode,
+                max_steps=max_steps,
+            )
+            text = str(loop_res.get("reply") or "")
+            trace = list(loop_res.get("trace") or [])
+            changed_files = list(loop_res.get("changed_files") or [])
+            steps_used = int(loop_res.get("steps_used") or 0)
         else:
             text = _call_llm(code, user_payload, sys_prompt, max_tokens=max_tokens, thinking=thinking)
 
@@ -223,6 +247,9 @@ def run_chat_request(
             "model_code": code,
             "text": text,
             "elapsed_ms": elapsed_ms,
+            "steps_used": steps_used,
+            "trace": trace,
+            "changed_files": changed_files,
             "error": None,
         }
     except Exception as exc:

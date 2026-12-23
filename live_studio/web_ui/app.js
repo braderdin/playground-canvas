@@ -94,23 +94,8 @@
     let defaultHtml = files.find((f) => f === "index.html") || files.find((f) => f.endsWith(".html")) || "";
     state.entry = defaultHtml;
 
-    files.forEach((f) => {
-      const div = document.createElement("div");
-      div.className = "file-item" + (f === state.entry ? " active" : "");
-      div.textContent = f;
-      div.onclick = () => {
-        if (f.endsWith(".html")) {
-          state.entry = f;
-          document.querySelectorAll(".file-item").forEach((n) => n.classList.remove("active"));
-          div.classList.add("active");
-          reloadCanvas();
-        } else {
-          el.chatInput.value = `${el.chatInput.value}\nRujuk fail: ${folder}/${f}`.trim();
-        }
-      };
-      el.fileTree.appendChild(div);
-    });
-
+    if (!Array.isArray(state.refFiles)) state.refFiles = [];
+    renderFileTree(folder, files);
     reloadCanvas();
     await loadMessages();
     await loadSnapshots();
@@ -308,9 +293,143 @@
     }
   }
 
+  function renderRefChips() {
+    const bar = document.getElementById("refChipsBar");
+    if (!bar) return;
+    const list = state.refFiles || [];
+    bar.innerHTML = "";
+    if (!list.length) {
+      bar.classList.add("hidden");
+      return;
+    }
+    bar.classList.remove("hidden");
+    list.forEach((fp) => {
+      const chip = document.createElement("span");
+      chip.className = "ref-chip";
+      const label = document.createElement("span");
+      label.textContent = fp;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "×";
+      btn.title = "Buang rujukan fail";
+      btn.onclick = () => {
+        state.refFiles = state.refFiles.filter((x) => x !== fp);
+        renderRefChips();
+      };
+      chip.appendChild(label);
+      chip.appendChild(btn);
+      bar.appendChild(chip);
+    });
+  }
+
+  function addRefFile(fp) {
+    if (!Array.isArray(state.refFiles)) state.refFiles = [];
+    if (!state.refFiles.includes(fp)) {
+      state.refFiles.push(fp);
+      renderRefChips();
+    }
+  }
+
+  async function openCodePreview(relPath) {
+    const modal = document.getElementById("codeModal");
+    const title = document.getElementById("codeModalTitle");
+    const body = document.getElementById("codeModalBody");
+    const toggleBtn = document.getElementById("toggleRefFromModalBtn");
+    if (!modal || !title || !body) return;
+    title.textContent = `${state.project}/${relPath}`;
+    body.textContent = "Memuatkan isi fail…";
+    modal.classList.remove("hidden");
+    if (toggleBtn) {
+      toggleBtn.onclick = () => {
+        addRefFile(relPath);
+        modal.classList.add("hidden");
+      };
+    }
+    try {
+      const res = await api(
+        `/api/file?project=${encodeURIComponent(state.project)}&path=${encodeURIComponent(relPath)}`
+      );
+      body.textContent = res.ok ? (res.content || "(Fail kosong)") : `RALAT: ${res.error}`;
+    } catch (err) {
+      body.textContent = `Ralat baca fail: ${err.message}`;
+    }
+  }
+
+  function buildTreeObject(files) {
+    const root = { __dirs: {}, __files: [] };
+    files.forEach((fullPath) => {
+      const parts = fullPath.split("/");
+      let node = root;
+      for (let i = 0; i < parts.length - 1; i++) {
+        const d = parts[i];
+        if (!node.__dirs[d]) node.__dirs[d] = { __dirs: {}, __files: [] };
+        node = node.__dirs[d];
+      }
+      node.__files.push({ name: parts[parts.length - 1], path: fullPath });
+    });
+    return root;
+  }
+
+  function renderTreeNode(container, node, folder) {
+    Object.keys(node.__dirs).sort((a, b) => a.localeCompare(b)).forEach((dName) => {
+      const wrap = document.createElement("div");
+      wrap.className = "tree-dir";
+      const head = document.createElement("div");
+      head.className = "tree-dir-head";
+      head.textContent = `▾ ${dName}/`;
+      const children = document.createElement("div");
+      children.className = "tree-children";
+      head.onclick = () => {
+        const collapsed = children.classList.toggle("collapsed");
+        head.textContent = `${collapsed ? "▸" : "▾"} ${dName}/`;
+      };
+      renderTreeNode(children, node.__dirs[dName], folder);
+      wrap.appendChild(head);
+      wrap.appendChild(children);
+      container.appendChild(wrap);
+    });
+
+    node.__files.sort((a, b) => a.name.localeCompare(b.name)).forEach((item) => {
+      const div = document.createElement("div");
+      div.className = "file-item" + (item.path === state.entry ? " active" : "");
+      div.dataset.path = item.path;
+      div.textContent = item.name;
+      div.title = item.path;
+      div.onclick = () => {
+        if (item.path.toLowerCase().endsWith(".html")) {
+          state.entry = item.path;
+          document.querySelectorAll(".file-item").forEach((n) => n.classList.remove("active"));
+          div.classList.add("active");
+          reloadCanvas();
+        } else {
+          addRefFile(item.path);
+          openCodePreview(item.path);
+        }
+      };
+      container.appendChild(div);
+    });
+  }
+
+  function renderFileTree(folder, files) {
+    el.fileTree.innerHTML = "";
+    if (!files.length) {
+      el.fileTree.textContent = "Folder kosong.";
+      return;
+    }
+    const tree = buildTreeObject(files);
+    renderTreeNode(el.fileTree, tree, folder);
+  }
+
   async function sendChat() {
-    const prompt = el.chatInput.value.trim();
-    if (!prompt) return;
+    const rawPrompt = el.chatInput.value.trim();
+    if (!rawPrompt) return;
+    const refs = state.refFiles || [];
+    const prompt = refs.length
+      ? `Rujukan fail aktif: ${refs.join(", ")}
+
+${rawPrompt}`
+      : rawPrompt;
+
     el.sendChatBtn.disabled = true;
     setStatus(`Menghantar ke ${el.modelSelect.value} (${state.mode.toUpperCase()})…`);
 
@@ -339,7 +458,16 @@
         model_code: el.modelSelect.value,
         content: res.ok ? res.text : `RALAT: ${res.error}`,
       });
-      setStatus(res.ok ? `Siap (${res.elapsed_ms} ms)` : `Ralat: ${res.error}`);
+      const stepInfo = res.steps_used ? ` | langkah: ${res.steps_used}` : "";
+      const changed = Array.isArray(res.changed_files) ? res.changed_files : [];
+      if (changed.length && state.project) {
+        const filesData = await api(`/api/files?project=${encodeURIComponent(state.project)}`);
+        renderFileTree(state.project, filesData.files || []);
+        reloadCanvas();
+        setStatus(`Siap (${res.elapsed_ms} ms${stepInfo}) | dikemaskini: ${changed.join(", ")}`);
+      } else {
+        setStatus(res.ok ? `Siap (${res.elapsed_ms} ms${stepInfo})` : `Ralat: ${res.error}`);
+      }
     } catch (err) {
       setStatus(`Ralat rangkaian: ${err.message}`);
     } finally {
@@ -447,6 +575,27 @@
       }
     };
   }
+
+  const closeCodeModalBtn = document.getElementById("closeCodeModalBtn");
+  if (closeCodeModalBtn) {
+    closeCodeModalBtn.onclick = () => document.getElementById("codeModal").classList.add("hidden");
+  }
+  el.previewFrame.addEventListener("load", () => {
+    try {
+      const p = el.previewFrame.contentWindow.location.pathname;
+      const prefix = `/preview/${state.project}/`;
+      if (p.startsWith(prefix)) {
+        const activeRel = decodeURIComponent(p.slice(prefix.length)) || "index.html";
+        if (activeRel !== state.entry) {
+          state.entry = activeRel;
+          document.querySelectorAll(".file-item").forEach((n) => {
+            n.classList.toggle("active", n.dataset.path === activeRel);
+          });
+          setStatus(`Canvas aktif: ${state.project}/${activeRel}`);
+        }
+      }
+    } catch {}
+  });
 
   loadProjects();
 })();

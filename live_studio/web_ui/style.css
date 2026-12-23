@@ -189,3 +189,64 @@ select, button, textarea, input[type="number"] {
 }
 #annotCanvas { max-width: 100%; max-height: 60vh; cursor: crosshair; background: #fff; }
 .export-info { font-size: 11px; color: #38bdf8; min-height: 16px; }
+
+/* Sesi C: Pokok folder, chip rujukan fail & pratonton kod */
+.tree-dir { margin-left: 2px; }
+.tree-dir-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  color: #cbd5e1;
+  font-weight: 600;
+  user-select: none;
+}
+.tree-dir-head:hover { background: #1e293b; }
+.tree-children {
+  margin-left: 12px;
+  padding-left: 6px;
+  border-left: 1px solid #1e293b;
+}
+.tree-children.collapsed { display: none; }
+.ref-chips-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 10px 0;
+}
+.ref-chips-bar.hidden { display: none; }
+.ref-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #0f2940;
+  color: #7dd3fc;
+  border: 1px solid #0284c7;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+.ref-chip button {
+  background: none;
+  border: none;
+  color: #bae6fd;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0;
+}
+.code-viewer {
+  background: #020617;
+  border: 1px solid #1e293b;
+  border-radius: 6px;
+  padding: 12px;
+  color: #e2e8f0;
+  font-family: "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow: auto;
+  max-height: 68vh;
+  white-space: pre;
+}
