@@ -443,6 +443,8 @@ ${rawPrompt}`
       model_code: el.modelSelect.value,
       prompt,
       thinking: el.thinkingToggle.checked,
+      max_tokens: Number((document.getElementById("maxTokensInput") || {}).value || 2000),
+      max_steps: Number((document.getElementById("maxStepsInput") || {}).value || 6),
       image_path: state.attachedSnapshot ? state.attachedSnapshot.file_path : null,
     };
 

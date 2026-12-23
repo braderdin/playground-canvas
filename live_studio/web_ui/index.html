@@ -61,6 +61,14 @@
           <input type="checkbox" id="thinkingToggle" />
           <span>Thinking mode (F02 / F04 / H01)</span>
         </label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+          <label class="field-label" style="margin:0;">Max Token
+            <input type="number" id="maxTokensInput" min="200" max="10000" step="100" value="2000" style="width:100%;margin-top:4px;" />
+          </label>
+          <label class="field-label" style="margin:0;">Max Step
+            <input type="number" id="maxStepsInput" min="5" max="20" step="1" value="6" style="width:100%;margin-top:4px;" />
+          </label>
+        </div>
       </section>
 
       <section class="card">

@@ -91,8 +91,25 @@ def _call_llm(
         )
 
         cli = get_cohere_client()
-        cfg = CohereCallConfig(max_tokens=max_tokens, thinking_enabled=thinking)
-        return str(cli.generate_text(prompt, system_prompt=system_prompt, config=cfg) or "").strip()
+        eff_max = max(max_tokens, 4096) if thinking else max(max_tokens, 1600)
+        eff_budget = min(2048, eff_max // 2) if thinking else 0
+        cfg = CohereCallConfig(
+            max_tokens=eff_max,
+            thinking_enabled=thinking,
+            thinking_budget=eff_budget,
+        )
+        try:
+            return str(cli.generate_text(prompt, system_prompt=system_prompt, config=cfg) or "").strip()
+        except RuntimeError as exc:
+            err_msg = str(exc)
+            if thinking and ("422" in err_msg or "NO_VALID_RESPONSE_GENERATED" in err_msg):
+                cfg_fb = CohereCallConfig(
+                    max_tokens=max(max_tokens, 1600),
+                    thinking_enabled=False,
+                    thinking_budget=0,
+                )
+                return str(cli.generate_text(prompt, system_prompt=system_prompt, config=cfg_fb) or "").strip()
+            raise
 
     if code == "F05":
         from core.mini_engine.F05_hf_cohere_command_a_plus_client import (
@@ -101,9 +118,11 @@ def _call_llm(
         )
 
         cli = get_command_a_plus_client()
-        cfg = CommandAPlusConfig(max_tokens=max_tokens)
-        full_prompt = f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt
-        return str(cli.generate_text(full_prompt, config=cfg) or "").strip()
+        cfg = CommandAPlusConfig(
+            max_tokens=max(max_tokens, 2048),
+            system_prompt=system_prompt or None,
+        )
+        return str(cli.generate_text(prompt, config=cfg) or "").strip()
 
     if code == "H01":
         from core.qwen_turbo.H01_hf_qwen4_35b_a3b_llm_engine import get_qwen4_llm_engine
@@ -205,6 +224,8 @@ def run_chat_request(
     if clean_mode not in PROMPT_FILES:
         clean_mode = "ask"
 
+    max_tokens = max(200, min(10000, int(max_tokens or 1200)))
+    max_steps = max(5, min(20, int(max_steps or 6)))
     sys_prompt = load_system_prompt(clean_mode)
     user_payload = prompt.strip()
     if context_text.strip():
@@ -219,24 +240,31 @@ def run_chat_request(
             text = _call_vlm(code, user_payload, sys_prompt, image_path, max_tokens=max_tokens)
         elif code in VLM_MODELS and not image_path:
             raise ValueError(f"Model VLM ({code}) memerlukan gambar snapshot.")
-        elif project_dir is not None and Path(project_dir).is_dir():
+        elif project_dir is not None and Path(project_dir).is_dir() and code != "F05":
             from K05_agent_tools import run_agent_loop
 
-            loop_res = run_agent_loop(
-                llm_call=lambda p_now, s_now: _call_llm(
-                    code, p_now, s_now, max_tokens=max_tokens, thinking=thinking
-                ),
-                user_prompt=user_payload,
-                base_system_prompt=sys_prompt,
-                project_name=project_name or Path(project_dir).name,
-                project_dir=Path(project_dir),
-                mode=clean_mode,
-                max_steps=max_steps,
-            )
-            text = str(loop_res.get("reply") or "")
-            trace = list(loop_res.get("trace") or [])
-            changed_files = list(loop_res.get("changed_files") or [])
-            steps_used = int(loop_res.get("steps_used") or 0)
+            try:
+                loop_res = run_agent_loop(
+                    llm_call=lambda p_now, s_now: _call_llm(
+                        code, p_now, s_now, max_tokens=max_tokens, thinking=thinking
+                    ),
+                    user_prompt=user_payload,
+                    base_system_prompt=sys_prompt,
+                    project_name=project_name or Path(project_dir).name,
+                    project_dir=Path(project_dir),
+                    mode=clean_mode,
+                    max_steps=max_steps,
+                )
+                text = str(loop_res.get("reply") or "")
+                trace = list(loop_res.get("trace") or [])
+                changed_files = list(loop_res.get("changed_files") or [])
+                steps_used = int(loop_res.get("steps_used") or 0)
+            except RuntimeError as loop_exc:
+                err_s = str(loop_exc)
+                if code == "F04" and ("422" in err_s or "NO_VALID_RESPONSE_GENERATED" in err_s):
+                    text = _call_llm(code, user_payload, sys_prompt, max_tokens=max_tokens, thinking=False)
+                else:
+                    raise
         else:
             text = _call_llm(code, user_payload, sys_prompt, max_tokens=max_tokens, thinking=thinking)
 
@@ -260,6 +288,9 @@ def run_chat_request(
             "model_code": code,
             "text": "",
             "elapsed_ms": elapsed_ms,
+            "steps_used": 0,
+            "trace": [],
+            "changed_files": [],
             "error": str(exc),
         }
 

@@ -281,6 +281,14 @@ class LiveStudioHandler(BaseHTTPRequestHandler):
             prompt = str(body.get("prompt") or "").strip()
             thinking = bool(body.get("thinking", False))
             image_path = body.get("image_path")
+            try:
+                max_tokens = max(200, min(10000, int(body.get("max_tokens") or 2000)))
+            except (TypeError, ValueError):
+                max_tokens = 2000
+            try:
+                max_steps = max(5, min(20, int(body.get("max_steps") or 6)))
+            except (TypeError, ValueError):
+                max_steps = 6
 
             if not prompt:
                 return self._send_json({"ok": False, "error": "Prompt kosong."}, status=400)
@@ -305,6 +313,8 @@ class LiveStudioHandler(BaseHTTPRequestHandler):
                 image_path=image_path,
                 project_name=proj,
                 project_dir=proj_dir,
+                max_tokens=max_tokens,
+                max_steps=max_steps,
                 thinking=thinking,
             )
 

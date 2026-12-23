@@ -475,7 +475,7 @@ def run_agent_loop(
     changed_files: List[str] = []
     final_reply = ""
 
-    steps_limit = max(1, min(10, int(max_steps or 6)))
+    steps_limit = max(1, min(20, int(max_steps or 6)))
     for step in range(1, steps_limit + 1):
         prompt_now = "\n\n".join(transcript)
         reply = str(llm_call(prompt_now, system_prompt) or "").strip()
