@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Studio — Playground Canvas</title>
+  <link rel="stylesheet" href="/web_ui/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Live Studio <span>playground-canvas</span></div>
+    <div class="toolbar">
+      <select id="projectSelect" title="Pilih folder projek"></select>
+      <button id="refreshProjectsBtn" class="btn" title="Muat semula senarai folder">Refresh</button>
+      <button id="importFolderBtn" class="btn" title="Daftar laluan folder projek WSL/VS Code">+ Folder</button>
+      <select id="viewportSelect" title="Saiz paparan canvas">
+        <option value="100%">Desktop 100%</option>
+        <option value="768px">Tablet 768px</option>
+        <option value="390px">Mobile 390px</option>
+      </select>
+      <button id="reloadCanvasBtn" class="btn">Reload</button>
+      <button id="snapshotBtn" class="btn primary">Snapshot</button>
+      <button id="pasteSnapBtn" class="btn" title="Tampal imej dari clipboard (Ctrl+V)">Paste Img</button>
+      <button id="openUploadBtn" class="btn">Upload Img</button>
+      <input id="fileImgInput" type="file" accept="image/*" hidden />
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="panel left-panel">
+      <section class="card">
+        <h3>Struktur Fail</h3>
+        <div id="fileTree" class="file-tree">Pilih folder projek…</div>
+      </section>
+
+      <section class="card">
+        <h3>Kawalan AI</h3>
+        <label class="field-label">Mod</label>
+        <div class="mode-group" id="modeGroup">
+          <button class="mode-btn active" data-mode="ask">Ask</button>
+          <button class="mode-btn" data-mode="plan">Plan</button>
+          <button class="mode-btn" data-mode="act">Act</button>
+        </div>
+
+        <label class="field-label" for="modelSelect">Model</label>
+        <select id="modelSelect">
+          <optgroup label="LLM">
+            <option value="F02">F02 — Qwen3.5-4B (pantas/BM)</option>
+            <option value="F04">F04 — Cohere Code</option>
+            <option value="F05">F05 — Cohere Command A+</option>
+            <option value="H01">H01 — Qwen4-35B (otak utama)</option>
+          </optgroup>
+          <optgroup label="VLM (perlu snapshot)">
+            <option value="F03">F03 — Qwen3.5-4B VLM</option>
+            <option value="F06">F06 — Cohere Aya Vision 32B</option>
+            <option value="H02">H02 — Qwen4-35B VLM</option>
+          </optgroup>
+        </select>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="thinkingToggle" />
+          <span>Thinking mode (F02 / F04 / H01)</span>
+        </label>
+      </section>
+
+      <section class="card">
+        <h3>Snapshot Terkini</h3>
+        <div id="snapshotList" class="snapshot-list">Tiada snapshot lagi.</div>
+      </section>
+    </aside>
+
+    <section class="panel center-panel">
+      <div class="canvas-stage" id="canvasStage">
+        <iframe id="previewFrame" title="Live Canvas Preview" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
+      </div>
+      <div class="status-bar" id="statusBar">Sedia — pilih folder projek untuk mula pratonton.</div>
+    </section>
+
+    <aside class="panel right-panel">
+      <div class="chat-header">
+        <h3>Chat AI</h3>
+        <button id="clearChatBtn" class="btn small">Kosongkan</button>
+      </div>
+      <div id="chatMessages" class="chat-messages"></div>
+      <div id="attachedChip" class="attached-chip hidden"></div>
+      <div class="chat-input-box">
+        <textarea id="chatInput" rows="3" placeholder="Tulis arahan atau soalan… (Ctrl+Enter hantar)"></textarea>
+        <button id="sendChatBtn" class="btn primary full">Hantar</button>
+      </div>
+    </aside>
+  </main>
+
+  <div id="editorModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Edit / Conteng &amp; Compress Snapshot</h3>
+        <button id="closeEditorBtn" class="btn small">Tutup</button>
+      </div>
+      <div class="editor-tools">
+        <button class="tool-btn active" data-tool="pen">Pen</button>
+        <button class="tool-btn" data-tool="rect">Kotak</button>
+        <button class="tool-btn" data-tool="arrow">Anak Panah</button>
+        <input type="color" id="drawColor" value="#ef4444" title="Warna conteng" />
+        <input type="range" id="drawWidth" min="2" max="14" value="4" title="Tebal garisan" />
+        <button id="undoDrawBtn" class="btn small">Undo</button>
+        <button id="clearDrawBtn" class="btn small">Padam</button>
+      </div>
+      <div class="editor-canvas-wrap">
+        <canvas id="annotCanvas"></canvas>
+      </div>
+      <div class="compress-bar">
+        <label>Format:
+          <select id="exportFormat">
+            <option value="PNG">PNG (tajam/OCR)</option>
+            <option value="WEBP">WEBP (ringan)</option>
+          </select>
+        </label>
+        <label>Saiz Maks:
+          <select id="exportDim">
+            <option value="512">512px</option>
+            <option value="384">384px</option>
+            <option value="768">768px</option>
+            <option value="1024">1024px</option>
+            <option value="0">Asal</option>
+          </select>
+        </label>
+        <label>Kualiti WEBP:
+          <input type="number" id="webpQuality" min="35" max="95" value="82" style="width:60px;" />
+        </label>
+        <button id="saveSnapshotBtn" class="btn primary">Simpan &amp; Mampat</button>
+        <button id="attachVlmBtn" class="btn">Simpan &amp; Hantar ke VLM</button>
+      </div>
+      <div id="exportInfo" class="export-info"></div>
+    </div>
+  </div>
+
+  <script src="/web_ui/app.js"></script>
+</body>
+</html>
