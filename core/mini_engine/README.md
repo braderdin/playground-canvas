@@ -41,7 +41,7 @@ Dokumen rujukan utama bagi semua modul Python dalam `core/mini_engine/` untuk re
 
 ## 3. Suite Cohere API v2 Zero-CPU Proxy (`F04`–`F10`)
 
-Semua inferens Cohere menggunakan **0% CPU & 0 GPU** pada Space melalui pusingan **41 kunci Cohere API** disokong Upstash Redis (`REDIS_COHERE_KEY_JSON`, TTL sesi 7 hari, delay `1.0s`, cooldown `150s` / `86400s`). Medan status Redis pada `/cohere/status` ialah `redis_ping_ok`.
+Semua inferens Cohere menggunakan **0% CPU & 0 GPU** pada Space melalui pusingan **kunci Cohere API dinamik** (disahkan *live* **51 kunci** pada 2026-12-23; dikesan automatik oleh proksi dan sentiasa berkembang) disokong Upstash Redis (`REDIS_COHERE_KEY_JSON`, TTL sesi 7 hari, delay `1.0s`, cooldown `150s` / `86400s`). Medan status Redis pada `/cohere/status` ialah `redis_ping_ok`.
 
 - **Endpoint OpenAI-compat:** `https://braderdin007-mini-engine.hf.space/v1` (`/v1/chat/completions`, `/v1/models`).
 - **Endpoint Native Cohere (akar Space):** `/cohere/status`, `/cohere/chat`, `/cohere/embed`, `/cohere/rerank`, `/cohere/parse`, `/cohere/transcribe`, `/help`.
@@ -59,6 +59,8 @@ Semua inferens Cohere menggunakan **0% CPU & 0 GPU** pada Space melalui pusingan
 | `F10_hf_cohere_transcribe_v2_client.py` | `F36` | `cohere-transcribe-2.0` / `nano` | Audio maks `25 MB`, 14 bahasa (**tiada BM/ID**), *word timestamps* | Tiada | ASR audio EN, LRC/cap masa perkataan & QA lirik |
 
 ---
+
+*Status ujian live `F04`–`F10` (2026-12-23):* **7/7 lulus** daripada `file:.env.local` (`51 kunci`, `Redis OK: True`, `cooldown: []`, pusingan `key #10`–`#17`).
 
 ## 4. Gotcha Penting
 1. **Akhiran `/v1` pada `COHERE_HF_BASE_URL`:** Klien native (`/cohere/*`) mesti menanggalkan akhiran `/v1` sebelum membuat panggilan.
