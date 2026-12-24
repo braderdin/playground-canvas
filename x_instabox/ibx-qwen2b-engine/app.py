@@ -77,6 +77,15 @@ ENGINE_SPECS: Dict[str, Dict[str, Any]] = {
         "parallel": 2,
         "pooling": "rank",
     },
+    "qwen3_guard": {
+        "kind": "CHAT",
+        "port": 8084,
+        "model_rel": "Qwen3Guard-Gen-0.6B-GGUF/Qwen3Guard-Gen-0.6B.Q4_K_M.gguf",
+        "default_n_ctx": 4096,
+        "parallel": 2,
+        "kv_type_k": "q8_0",
+        "kv_type_v": "q8_0",
+    },
 }
 
 # 4 Preset Rasmi (README Qwen3.5-2B) + 4 Preset Suhu Rendah
@@ -649,6 +658,89 @@ def rerank(req: RerankRequest) -> Dict[str, Any]:
         srv.active_requests = max(0, srv.active_requests - 1)
 
 
+class GuardRequest(BaseModel):
+    prompt: str = ""
+    response: Optional[str] = None
+    n_ctx: Optional[int] = None
+    max_tokens: int = 128
+
+
+def _parse_guard_output(raw_text: str) -> Dict[str, Any]:
+    safety = "Unknown"
+    categories: List[str] = []
+    refusal: Optional[str] = None
+    for ln in (raw_text or "").splitlines():
+        s = ln.strip()
+        low = s.lower()
+        if low.startswith("safety:"):
+            safety = s.split(":", 1)[1].strip() or "Unknown"
+        elif low.startswith("categories:"):
+            val = s.split(":", 1)[1].strip()
+            if val and val.lower() != "none":
+                categories = [c.strip() for c in val.split(",") if c.strip()]
+        elif low.startswith("refusal:"):
+            refusal = s.split(":", 1)[1].strip()
+    return {"safety": safety, "categories": categories, "refusal": refusal}
+
+
+@app.post("/guard")
+def guard_check(req: GuardRequest) -> Dict[str, Any]:
+    prompt_txt = (req.prompt or "").strip()
+    resp_txt = (req.response or "").strip() if req.response is not None else ""
+    if not prompt_txt and not resp_txt:
+        raise HTTPException(status_code=400, detail="prompt (atau response) diperlukan.")
+
+    messages: List[Dict[str, str]] = []
+    if prompt_txt:
+        messages.append({"role": "user", "content": prompt_txt})
+    if resp_txt:
+        if not messages:
+            messages.append({"role": "user", "content": ""})
+        messages.append({"role": "assistant", "content": resp_txt})
+
+    mode = "response" if resp_txt else "prompt"
+    srv = ENGINES["qwen3_guard"]
+    _enforce_ram_guard("qwen3_guard")
+    srv.start(n_ctx=req.n_ctx or 4096)
+    srv.active_requests += 1
+    srv.last_used = time.time()
+    t0 = time.perf_counter()
+    try:
+        payload = {
+            "messages": messages,
+            "max_tokens": max(16, min(int(req.max_tokens or 128), 512)),
+            "temperature": 0.0,
+            "top_p": 1.0,
+            "top_k": 1,
+            "cache_prompt": False,
+        }
+        with httpx.Client(timeout=60.0) as client:
+            r = client.post(f"{srv.base_url}/v1/chat/completions", json=payload)
+            r.raise_for_status()
+            data = r.json()
+        raw_text = (
+            ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        ).strip()
+        parsed = _parse_guard_output(raw_text)
+        return {
+            "ok": True,
+            "mode": mode,
+            "model": ENGINE_SPECS["qwen3_guard"]["model_rel"],
+            "safety": parsed["safety"],
+            "categories": parsed["categories"],
+            "refusal": parsed["refusal"],
+            "raw_text": raw_text,
+            "usage": data.get("usage") or {},
+            "n_ctx": srv.n_ctx,
+            "infer_sec": round(time.perf_counter() - t0, 3),
+            "ram": get_ram_stats(),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    finally:
+        srv.active_requests = max(0, srv.active_requests - 1)
+
+
 @app.post("/unload")
 def unload_all() -> Dict[str, Any]:
     stopped = []
@@ -672,6 +764,7 @@ def openai_models() -> Dict[str, Any]:
             {"id": "qwen3.5-2b", "object": "model", "created": now, "owned_by": "ibx-qwen2b-engine"},
             {"id": "qwen3-embedding-0.6b", "object": "model", "created": now, "owned_by": "ibx-qwen2b-engine"},
             {"id": "qwen3-reranker-0.6b", "object": "model", "created": now, "owned_by": "ibx-qwen2b-engine"},
+            {"id": "qwen3-guard-0.6b", "object": "model", "created": now, "owned_by": "ibx-qwen2b-engine"},
         ],
     }
 
