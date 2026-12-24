@@ -1,0 +1,40 @@
+name: Z87 Gemma4 E2B Sync HF Models
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run sahaja (tidak panggil API / muat turun)"
+        required: false
+        type: boolean
+        default: false
+      verify_only:
+        description: "Semak fail & ruang /data sahaja"
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Syntax check
+        run: python3 -m py_compile x_tools/Z87_gemma4e2b_sync_hf_models.py
+
+      - name: Sync unsloth/gemma-4-E2B-it-GGUF to ibx-gemma4-e2b-gguf
+        env:
+          GEMMA4_E2B_IBX_API_KEY: ${{ secrets.GEMMA4_E2B_IBX_API_KEY }}
+        run: |
+          ARGS=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          if [ "${{ inputs.verify_only }}" = "true" ]; then ARGS="$ARGS --verify-only"; fi
+          python3 x_tools/Z87_gemma4e2b_sync_hf_models.py $ARGS
