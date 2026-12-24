@@ -1,0 +1,40 @@
+name: Z88 Qwen9B Sync HF Models
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run sahaja (tidak panggil API / muat turun)"
+        required: false
+        type: boolean
+        default: false
+      verify_only:
+        description: "Semak fail & ruang /data sahaja"
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Syntax check
+        run: python3 -m py_compile x_tools/Z88_qwen9b_sync_hf_models.py
+
+      - name: Sync unsloth/Qwen3.5-9B-GGUF to ibx-qwen35-9b-gguf
+        env:
+          QWEN_9B_IBX_API_KEY: ${{ secrets.QWEN_9B_IBX_API_KEY }}
+        run: |
+          ARGS=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          if [ "${{ inputs.verify_only }}" = "true" ]; then ARGS="$ARGS --verify-only"; fi
+          python3 x_tools/Z88_qwen9b_sync_hf_models.py $ARGS
