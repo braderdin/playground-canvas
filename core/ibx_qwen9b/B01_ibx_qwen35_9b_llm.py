@@ -1,13 +1,33 @@
 #!/usr/bin/env python3
 # ==============================================================================
-# PROJEK: PLAYGROUND-CANVAS - MODUL KLIEN IBX QWEN3.5-9B TEXT-ONLY (A01)
-# LOKASI: /home/braderdin/playground-canvas/core/ibx_qwen9b/A01_ibx_qwen35_9b_llm.py
-# MESIN : ibx-qwen35-9b-gguf (text-only, n_ctx=8192, kv=q8_0, parallel=2)
-# ENV   : IBX_QWEN9B_PORT_URL, IBX_QWEN9B_OPENAI_API_KEY (env atau .env.local)
+# PROJEK: PLAYGROUND-CANVAS - MODUL KLIEN IBX QWEN3.5-9B TEXT-ONLY (B01)
+# LOKASI: /home/braderdin/playground-canvas/core/ibx_qwen9b/B01_ibx_qwen35_9b_llm.py
+# MESIN : ibx-qwen35-9b-gguf (text-only, n_ctx=6144, max_tokens=4096, kv=q8_0, parallel=1)
+# ENV   : IBX_QWEN9B_PORT_URL, IBX_QWEN9B_OPENAI_API_KEY (env / GitHub Secret / .env.local)
+#         (Nota: QWEN_9B_IBX_API_KEY [ibk_*] khusus untuk API mesin Instabox, bukan proksi port)
 # ARGS  : --dry-run | --health | --test
+#
+# RUJUKAN MODEL ASAL (unsloth/Qwen3.5-9B-GGUF / Qwen/Qwen3.5-9B):
+#   - Seni Bina Hibrid 32 Lapisan: 8 x (3 x Gated DeltaNet -> FFN + 1 x Gated Attention -> FFN).
+#     75% lapisan linear attention (tiada KV cache) + 25% Gated Attention (4 kepala KV, dim 256).
+#   - Fail Berat: Qwen3.5-9B-Q4_K_M.gguf (~5.3 GiB, text-only tanpa mmproj).
+#   - Kawalan Mod: Thinking aktif secara lalai (<think>...</think> sebelum jawapan akhir);
+#     tiada soft-switch /think atau /nothink — kawal melalui chat_template_kwargs.enable_thinking.
+#   - Parameter Rasmi: Thinking Am (temp=1.0, top_p=0.95, top_k=20), Thinking Kod (temp=0.6,
+#     top_p=0.95, top_k=20, pp=0.0), Instruct Am (temp=0.7, top_p=0.8, top_k=20); modul ini
+#     mengunci presence_penalty <= 0.5 & repeat_penalty = 1.0 bagi mengelakkan campur bahasa BM/EN.
+#
+# DAPATAN PENANDA ARAS & PENALAAN INSTABOX (AMD EPYC 4 Teras Fizikal AVX-512, 7.84 GiB RAM):
+#   - Tetapan Pelayan: --threads 4 --threads-batch 4 --ubatch-size 512 --load-mode none
+#     --cache-type-k q8_0 --cache-type-v q8_0 --flash-attn on --parallel 1 + gc/malloc_trim.
+#   - Kelajuan Terukur: ~11.1-12.8 tok/s (No-Thinking) & ~11.9-13.8 tok/s (Thinking/Code).
+#   - Gelung Menunggu: parallel=1 menggunakan Semaphore pelayan (panggilan bertindih menunggu giliran).
+#   - Panduan Token & RAM: n_ctx=6144 (~107 MB KV q8_0) mengekalkan margin RAM selamat;
+#     mod Thinking memerlukan max_tokens mencukupi (lalai 4096) agar tidak terpotong di <think>.
+#
 # FUNGSI:
 #   - load_config()          : Baca base URL & token tanpa dedah nilai mentah
-#   - format_meta_line()     : Bina baris meta sebaris gaya A01-A06
+#   - format_meta_line()     : Bina baris meta sebaris gaya B01
 #   - generate_text()        : Panggil POST /llm_chat (pp dikunci <= 0.5)
 #   - generate_no_thinking() : Panggilan pantas tanpa blok <think>
 #   - generate_thinking()    : Panggilan penaakulan dengan blok <think> dipisahkan
@@ -26,7 +46,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-# [PENANDA FUNGSI: A01_9B_01_KONFIGURASI_DAN_ENV]
+# [PENANDA FUNGSI: B01_9B_01_KONFIGURASI_DAN_ENV]
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ENV_LOCAL_PATH = REPO_ROOT / ".env.local"
 
@@ -83,7 +103,7 @@ def format_meta_line(
     )
 
 
-# [PENANDA FUNGSI: A01_9B_02_HELPER_HTTP]
+# [PENANDA FUNGSI: B01_9B_02_HELPER_HTTP]
 def _http_json(
     method: str,
     endpoint: str,
@@ -110,7 +130,7 @@ def _http_json(
         raise RuntimeError(f"HTTP {e.code} {endpoint}: {body[:500]}") from e
 
 
-# [PENANDA FUNGSI: A01_9B_03_FUNGSI_UTAMA_LLM]
+# [PENANDA FUNGSI: B01_9B_03_FUNGSI_UTAMA_LLM]
 def health() -> Dict[str, Any]:
     return _http_json("GET", "/health", timeout=30.0)
 
@@ -214,9 +234,9 @@ def generate_thinking(prompt: str, **kwargs: Any) -> Dict[str, Any]:
     return generate_text(prompt, **kwargs)
 
 
-# [PENANDA FUNGSI: A01_9B_04_CLI]
+# [PENANDA FUNGSI: B01_9B_04_CLI]
 def main() -> int:
-    parser = argparse.ArgumentParser(description="A01: Klien IBX Qwen3.5-9B Text-Only")
+    parser = argparse.ArgumentParser(description="B01: Klien IBX Qwen3.5-9B Text-Only")
     parser.add_argument("--dry-run", action="store_true", help="Semak konfigurasi tanpa panggil API")
     parser.add_argument("--health", action="store_true", help="Panggil GET /health")
     parser.add_argument("--test", action="store_true", help="Uji 1 panggilan ringkas BM no_thinking")
@@ -236,7 +256,7 @@ def main() -> int:
         )
         print(json.dumps({
             "ok": True,
-            "module": "A01_ibx_qwen35_9b_llm",
+            "module": "B01_ibx_qwen35_9b_llm",
             "base_url": cfg["base_url"],
             "api_key_loaded": bool(cfg["api_key"]),
             "api_key_prefix": _mask_key(cfg["api_key"]),
