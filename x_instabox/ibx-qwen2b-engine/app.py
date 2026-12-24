@@ -741,6 +741,151 @@ def guard_check(req: GuardRequest) -> Dict[str, Any]:
         srv.active_requests = max(0, srv.active_requests - 1)
 
 
+
+# ============================================================
+# Qwen3-TTS (qwentts.cpp CLI, 24 kHz mono, FIFO lock)
+# ============================================================
+import tempfile
+import wave
+from fastapi.responses import Response
+
+TTS_BIN = LLAMA_SERVER_BIN.parent / "qwen-tts"
+TTS_MODEL_PATH = MODELS_ROOT / "Qwen3-TTS-GGUF" / "qwen-talker-0.6b-customvoice-Q4_K_M.gguf"
+TTS_CODEC_PATH = MODELS_ROOT / "Qwen3-TTS-GGUF" / "qwen-tokenizer-12hz-Q8_0.gguf"
+TTS_LOCK = threading.Lock()
+
+
+class TtsRequest(BaseModel):
+    text: str
+    speaker: str = "vivian"
+    lang: str = "English"
+    instruct: Optional[str] = None
+    format: str = "wav16"
+    temp: float = 0.9
+    top_k: int = 50
+    top_p: float = 1.0
+    rep_pen: float = 1.05
+    seed: int = -1
+    max_new: int = 2048
+    return_base64: bool = True
+
+
+def _run_tts_synth(req: TtsRequest) -> Dict[str, Any]:
+    text = (req.text or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="text diperlukan.")
+    if not TTS_BIN.is_file():
+        raise HTTPException(status_code=500, detail=f"qwen-tts tidak dijumpai: {TTS_BIN}")
+    if not TTS_MODEL_PATH.is_file() or not TTS_CODEC_PATH.is_file():
+        raise HTTPException(status_code=500, detail="Fail model/codec Qwen3-TTS tidak lengkap.")
+
+    fmt = req.format if req.format in ("wav16", "wav24", "wav32") else "wav16"
+    with TTS_LOCK:
+        t0 = time.perf_counter()
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
+            out_wav = Path(tf.name)
+        try:
+            cmd = [
+                str(TTS_BIN),
+                "--model", str(TTS_MODEL_PATH),
+                "--codec", str(TTS_CODEC_PATH),
+                "--device", "CPU",
+                "--format", fmt,
+                "--lang", str(req.lang or "English"),
+                "--speaker", str(req.speaker or "vivian"),
+                "--temp", str(float(req.temp)),
+                "--top-k", str(int(req.top_k)),
+                "--top-p", str(float(req.top_p)),
+                "--rep-pen", str(float(req.rep_pen)),
+                "--seed", str(int(req.seed)),
+                "--max-new", str(int(req.max_new)),
+                "-o", str(out_wav),
+            ]
+            if req.instruct:
+                cmd.extend(["--instruct", str(req.instruct)])
+            proc = subprocess.run(
+                cmd,
+                input=text.encode("utf-8"),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=300,
+                check=False,
+            )
+            infer_sec = time.perf_counter() - t0
+            if proc.returncode != 0 or not out_wav.is_file() or out_wav.stat().st_size == 0:
+                err_tail = proc.stderr.decode("utf-8", "replace")[-600:]
+                raise RuntimeError(f"qwen-tts gagal (rc={proc.returncode}): {err_tail}")
+
+            wav_bytes = out_wav.read_bytes()
+            sample_rate = 24000
+            channels = 1
+            audio_sec = 0.0
+            try:
+                with wave.open(str(out_wav), "rb") as wf:
+                    sample_rate = wf.getframerate()
+                    channels = wf.getnchannels()
+                    frames = wf.getnframes()
+                    audio_sec = frames / float(sample_rate) if sample_rate > 0 else 0.0
+            except Exception:
+                pass
+            rtf = (infer_sec / audio_sec) if audio_sec > 0 else 0.0
+            return {
+                "wav_bytes": wav_bytes,
+                "meta": {
+                    "ok": True,
+                    "mode": "TTS",
+                    "model": "Qwen3-TTS-GGUF/qwen-talker-0.6b-customvoice-Q4_K_M.gguf",
+                    "speaker": req.speaker,
+                    "lang": req.lang,
+                    "format": fmt,
+                    "sample_rate": sample_rate,
+                    "channels": channels,
+                    "bytes": len(wav_bytes),
+                    "audio_sec": round(audio_sec, 3),
+                    "infer_sec": round(infer_sec, 3),
+                    "rtf": round(rtf, 3),
+                    "ram": get_ram_stats(),
+                },
+            }
+        finally:
+            try:
+                out_wav.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+
+@app.post("/tts")
+def tts_endpoint(req: TtsRequest) -> Any:
+    try:
+        res = _run_tts_synth(req)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    if not req.return_base64:
+        return Response(content=res["wav_bytes"], media_type="audio/wav")
+    out = dict(res["meta"])
+    out["audio_b64"] = base64.b64encode(res["wav_bytes"]).decode("ascii")
+    return out
+
+
+@app.post("/v1/audio/speech")
+def openai_audio_speech(body: Dict[str, Any]) -> Any:
+    text = str(body.get("input") or "").strip()
+    voice = str(body.get("voice") or "vivian")
+    if voice in ("alloy", "echo", "fable", "onyx", "nova", "shimmer"):
+        voice = "vivian"
+    req = TtsRequest(
+        text=text,
+        speaker=voice,
+        lang=str(body.get("lang") or "English"),
+        instruct=body.get("instruct"),
+        return_base64=False,
+    )
+    res = _run_tts_synth(req)
+    return Response(content=res["wav_bytes"], media_type="audio/wav")
+
+
 @app.post("/unload")
 def unload_all() -> Dict[str, Any]:
     stopped = []
@@ -765,6 +910,7 @@ def openai_models() -> Dict[str, Any]:
             {"id": "qwen3-embedding-0.6b", "object": "model", "created": now, "owned_by": "ibx-qwen2b-engine"},
             {"id": "qwen3-reranker-0.6b", "object": "model", "created": now, "owned_by": "ibx-qwen2b-engine"},
             {"id": "qwen3-guard-0.6b", "object": "model", "created": now, "owned_by": "ibx-qwen2b-engine"},
+            {"id": "qwen3-tts-0.6b", "object": "model", "created": now, "owned_by": "ibx-qwen2b-engine"},
         ],
     }
 
