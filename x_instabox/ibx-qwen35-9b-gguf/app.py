@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import gc
 import json
 import os
 import re
@@ -34,7 +35,7 @@ MODEL_ID = "qwen35-9b-q4km"
 MODEL_REL = os.getenv("IBX_MODEL_REL", "Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf")
 LLAMA_PORT = int(os.getenv("IBX_LLAMA_PORT", "8081"))
 
-DEFAULT_N_CTX = int(os.getenv("DEFAULT_N_CTX", "8192"))
+DEFAULT_N_CTX = int(os.getenv("DEFAULT_N_CTX", "6144"))
 DEFAULT_MAX_TOKENS = int(os.getenv("DEFAULT_MAX_TOKENS", "4096"))
 MAX_LLM_CONCURRENT = int(os.getenv("MAX_LLM_CONCURRENT", "1"))
 PARALLEL_SLOTS = int(os.getenv("IBX_PARALLEL_SLOTS", str(MAX_LLM_CONCURRENT)))
@@ -113,6 +114,7 @@ SAMPLING_PRESETS: Dict[str, Dict[str, Any]] = {
 
 # [PENANDA FUNGSI: IBX9B_02_UTILITI_RAM_DAN_TEKS]
 def _force_linux_malloc_trim() -> None:
+    gc.collect()
     try:
         libc = ctypes.CDLL("libc.so.6")
         libc.malloc_trim(0)
