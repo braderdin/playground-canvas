@@ -1,0 +1,34 @@
+name: Z99 IBX Sync HF Models
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Jalankan semakan dry-run sahaja tanpa muat turun"
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  sync-models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Muat turun model HF GGUF ke InstaBox
+        env:
+          QWEN_2B_IBX_API_KEY: ${{ secrets.QWEN_2B_IBX_API_KEY }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            python3 x_tools/Z99_ibx_sync_hf_models.py --dry-run
+          else
+            python3 x_tools/Z99_ibx_sync_hf_models.py
+          fi
