@@ -243,7 +243,7 @@ class ManagedLlama9B:
                 "--cache-type-k", KV_TYPE_K,
                 "--cache-type-v", KV_TYPE_V,
                 "--flash-attn", "on",
-                "--no-mmap",
+                "--load-mode", "none",
                 "--jinja",
             ]
 
