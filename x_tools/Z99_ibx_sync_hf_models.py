@@ -51,6 +51,23 @@ MODEL_MANIFEST: List[Dict[str, Any]] = [
             {"name": "README.md", "min_bytes": 100},
         ],
     },
+    {
+        "folder": "Qwen3-TTS-GGUF",
+        "repo": "Serveurperso/Qwen3-TTS-GGUF",
+        "files": [
+            {"name": "qwen-talker-0.6b-customvoice-Q4_K_M.gguf", "min_bytes": 550_000_000},
+            {"name": "qwen-tokenizer-12hz-Q8_0.gguf", "min_bytes": 250_000_000},
+            {"name": "README.md", "min_bytes": 100},
+        ],
+    },
+    {
+        "folder": "Qwen3Guard-Gen-0.6B-GGUF",
+        "repo": "mradermacher/Qwen3Guard-Gen-0.6B-GGUF",
+        "files": [
+            {"name": "Qwen3Guard-Gen-0.6B.Q4_K_M.gguf", "min_bytes": 400_000_000},
+            {"name": "README.md", "min_bytes": 100},
+        ],
+    },
 ]
 
 
