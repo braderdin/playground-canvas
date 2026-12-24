@@ -36,12 +36,14 @@ LLAMA_PORT = int(os.getenv("IBX_LLAMA_PORT", "8081"))
 
 DEFAULT_N_CTX = int(os.getenv("DEFAULT_N_CTX", "8192"))
 DEFAULT_MAX_TOKENS = int(os.getenv("DEFAULT_MAX_TOKENS", "4096"))
-MAX_LLM_CONCURRENT = int(os.getenv("MAX_LLM_CONCURRENT", "2"))
+MAX_LLM_CONCURRENT = int(os.getenv("MAX_LLM_CONCURRENT", "1"))
 PARALLEL_SLOTS = int(os.getenv("IBX_PARALLEL_SLOTS", str(MAX_LLM_CONCURRENT)))
 
 KV_TYPE_K = os.getenv("IBX_KV_TYPE_K", "q8_0")
 KV_TYPE_V = os.getenv("IBX_KV_TYPE_V", "q8_0")
 THREADS = int(os.getenv("IBX_THREADS", "4"))
+THREADS_BATCH = int(os.getenv("IBX_THREADS_BATCH", str(THREADS)))
+UBATCH_SIZE = int(os.getenv("IBX_UBATCH_SIZE", "512"))
 
 IDLE_UNLOAD_SECONDS = float(os.getenv("IDLE_UNLOAD_SECONDS", "1800.0"))
 CONTAINER_RAM_CAP_GB = float(os.getenv("CONTAINER_RAM_CAP_GB", "8.0"))
@@ -236,15 +238,14 @@ class ManagedLlama9B:
                 "--ctx-size", str(target_ctx),
                 "--parallel", str(target_par),
                 "--threads", str(THREADS),
+                "--threads-batch", str(THREADS_BATCH),
+                "--ubatch-size", str(UBATCH_SIZE),
                 "--cache-type-k", KV_TYPE_K,
                 "--cache-type-v", KV_TYPE_V,
                 "--flash-attn", "on",
                 "--no-mmap",
                 "--jinja",
             ]
-            # Nota: jika RAM < 7.5G atau mahu mmap semula, set IBX_USE_MMAP=1
-            if os.getenv("IBX_USE_MMAP", "1") == "1" and "--no-mmap" in cmd:
-                cmd.remove("--no-mmap")
 
             self.launch_cmd = cmd
             self.n_ctx = target_ctx
