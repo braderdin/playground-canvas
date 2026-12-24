@@ -1,0 +1,65 @@
+{
+  "audited_at": "2026-12-25 00:49:33",
+  "machine": {
+    "id": "m_agrkr3plb6ev32e7bldvopkdqq",
+    "name": "braderdin-adb-engine",
+    "desiredState": "running",
+    "state": "running",
+    "revision": 1,
+    "operationId": null,
+    "template": {
+      "id": "android",
+      "version": "2026-12-17.tf3b7455d",
+      "digest": "sha256:f3b7455d61d2a83ac6f41f9022c220b1bfd978d38eb826dc5013224339ba91e6",
+      "kernel": "sha256:2a87e979d2dd1e0af3d1e37447bc8f8a49e6df38c593369a1f858e20bce1f74b"
+    },
+    "spec": {
+      "vcpus": 4,
+      "memMiB": 8192,
+      "persistentDiskGiB": 20,
+      "rootDiskGiB": 24
+    },
+    "storage": {
+      "sizeGiB": 20,
+      "mountPath": "/data",
+      "persistent": true,
+      "synced": true
+    },
+    "runtime": {
+      "ready": true
+    },
+    "autoSuspendAfterSeconds": 1800,
+    "maxRunMinutes": 120,
+    "runStartedAt": "2026-12-24T16:41:38.678343Z",
+    "readyAt": "2026-12-24T16:41:38.678438Z",
+    "cooldownUntil": null,
+    "metadata": {},
+    "vault": true,
+    "guestUser": "user",
+    "orgId": "org_2411cef249a94508bc562118eb708d3f",
+    "free": true,
+    "oomKills": 0,
+    "createdAt": "2026-12-24T16:41:34.201397Z",
+    "updatedAt": "2026-12-24T16:41:43.003199Z"
+  },
+  "ports": {
+    "enabled": true,
+    "ports": []
+  },
+  "remote_exit_code": 0,
+  "remote_stdout": "=== IDENTITI & OS ANDROID ===\nLinux instabox-braderdin-adb-engine 6.18.60-instabox-android #1 SMP PREEMPT_DYNAMIC 2026-10-30 00:00:00 UTC x86_64 GNU/Linux\nuid=1000(user) gid=1000(user) groups=1000(user),27(sudo),991(docker)\nbrand=\nmodel=\nandroid_release=\nsdk=\nabi_list=\nabi_primary=\nhoudini=\n\n=== CPU, MEMORI & STORAN ===\n4\n               total        used        free      shared  buff/cache   available\nMem:           7.8Gi       1.2Gi       6.3Gi        31Mi       503Mi       6.6Gi\nSwap:          4.0Gi          0B       4.0Gi\nFilesystem      Size  Used Avail Use% Mounted on\n/dev/root        24G  8.2G   15G  37% /\n/dev/vdb         20G  4.1G   16G  21% /data\nFilesystem      Size  Used Avail Use% Mounted on\n/dev/root        24G  8.2G   15G  37% /\ndevtmpfs        3.9G     0  3.9G   0% /dev\ntmpfs           3.9G     0  3.9G   0% /dev/shm\ntmpfs           1.6G  668K  1.6G   1% /run\ntmpfs           5.0M     0  5.0M   0% /run/lock\ntmpfs           2.0G   12K  2.0G   1% /tmp\n/dev/vdb         20G  4.1G   16G  21% /data\ntmpfs           1.0M     0  1.0M   0% /run/credentials/serial-getty@ttyS0.service\ntmpfs           1.0M     0  1.0M   0% /run/credentials/systemd-journald.service\ntmpfs           797M   28K  797M   1% /run/user/1000\n\n=== STATUS ADB & RANGKAIAN ===\nadb_tcp_port=\npersist_adb_port=\n2000        2081    1682  0 16:41 ?        00:00:00 /apex/com.android.adbd/bin/adbd --root_seclabel=u:r:su:s0\nroot        4529       1  0 16:41 ?        00:00:00 sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups\nroot       11947    4529  0 16:49 ?        00:00:00 sshd-session: user [priv]\nuser       11954   11947  0 16:49 ?        00:00:00 sshd-session: user@notty\n    inet 127.0.0.1/8 scope host lo\n    inet 172.16.0.2/30 brd 172.16.0.3 scope global eth0\n    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0\n\n=== ALAT & BINARI TERSEDIA ===\nTIADA : pm\nTIADA : am\nTIADA : input\nTIADA : screencap\nTIADA : uiautomator\nTIADA : settings\nTIADA : content\nADA   : curl -> /usr/bin/curl\nTIADA : wget\nADA   : python3 -> /usr/bin/python3\nADA   : pip3 -> /usr/bin/pip3\nTIADA : toybox\nTIADA : busybox\nADA   : su -> /usr/bin/su\nTIADA : sshd\n\n=== SENARAI PAKEJ PENGGUNA (3RD PARTY APPS) ===\n(pm list packages -3 tidak dapat dijalankan dari shell ini)\n\n=== PAKEJ SISTEM PENTING (WEBVIEW / PLAY / CHROME / FILES) ===",
+  "remote_stderr": "",
+  "local_wsl": {
+    "adb_path": "TIADA",
+    "adb_version": "TIADA",
+    "python_packages": {
+      "uiautomator2": "TIADA",
+      "adbutils": "TIADA",
+      "PIL": "11.3.0",
+      "cv2": "TIADA",
+      "requests": "2.34.2",
+      "fastapi": "TIADA",
+      "uvicorn": "TIADA"
+    }
+  }
+}
