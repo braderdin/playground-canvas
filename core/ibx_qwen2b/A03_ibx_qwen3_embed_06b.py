@@ -176,7 +176,8 @@ def format_meta_line(
     infer_sec = response.get("infer_sec")
     dur = float(infer_sec if infer_sec is not None else (wall_sec or 0.0))
     embs = response.get("embeddings") or []
-    count = int(response.get("count") if response.get("count") is not None else len(embs))
+    raw_count = response.get("count")
+    count = int(raw_count) if raw_count is not None else len(embs)
     dim = int(response.get("dimensions") or (len(embs[0]) if embs else 0))
 
     if ram_used_gb is None:
