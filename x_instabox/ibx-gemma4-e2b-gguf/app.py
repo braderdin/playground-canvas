@@ -41,8 +41,8 @@ LLAMA_PORT = int(os.getenv("IBX_LLAMA_PORT", "8081"))
 
 DEFAULT_N_CTX = int(os.getenv("DEFAULT_N_CTX", "12288"))
 DEFAULT_MAX_TOKENS = int(os.getenv("DEFAULT_MAX_TOKENS", "5120"))
-MAX_LLM_CONCURRENT = int(os.getenv("MAX_LLM_CONCURRENT", "5"))
-MAX_VLM_CONCURRENT = int(os.getenv("MAX_VLM_CONCURRENT", "5"))
+MAX_LLM_CONCURRENT = int(os.getenv("MAX_LLM_CONCURRENT", "20"))
+MAX_VLM_CONCURRENT = int(os.getenv("MAX_VLM_CONCURRENT", "20"))
 PARALLEL_SLOTS = int(os.getenv("IBX_PARALLEL_SLOTS", "1"))
 
 KV_TYPE_K = os.getenv("IBX_KV_TYPE_K", "q8_0")
