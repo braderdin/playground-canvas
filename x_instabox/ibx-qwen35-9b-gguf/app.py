@@ -37,8 +37,9 @@ LLAMA_PORT = int(os.getenv("IBX_LLAMA_PORT", "8081"))
 
 DEFAULT_N_CTX = int(os.getenv("DEFAULT_N_CTX", "6144"))
 DEFAULT_MAX_TOKENS = int(os.getenv("DEFAULT_MAX_TOKENS", "4096"))
-MAX_LLM_CONCURRENT = int(os.getenv("MAX_LLM_CONCURRENT", "1"))
-PARALLEL_SLOTS = int(os.getenv("IBX_PARALLEL_SLOTS", str(MAX_LLM_CONCURRENT)))
+PARALLEL_SLOTS = int(os.getenv("IBX_PARALLEL_SLOTS", "1"))
+MAX_LLM_CONCURRENT = int(os.getenv("MAX_LLM_CONCURRENT", "2"))
+MAX_QUEUE_SLOTS = int(os.getenv("MAX_QUEUE_SLOTS", "40"))
 
 KV_TYPE_K = os.getenv("IBX_KV_TYPE_K", "q8_0")
 KV_TYPE_V = os.getenv("IBX_KV_TYPE_V", "q8_0")
@@ -170,6 +171,8 @@ def _build_dry_run_summary() -> Dict[str, Any]:
             "n_ctx": DEFAULT_N_CTX,
             "max_tokens": DEFAULT_MAX_TOKENS,
             "parallel": PARALLEL_SLOTS,
+            "max_llm_concurrent": MAX_LLM_CONCURRENT,
+            "max_queue_slots": MAX_QUEUE_SLOTS,
             "kv_type_k": KV_TYPE_K,
             "kv_type_v": KV_TYPE_V,
             "threads": THREADS,
@@ -328,7 +331,8 @@ class ManagedLlama9B:
 
 
 SERVER = ManagedLlama9B()
-LLM_SEM = threading.Semaphore(PARALLEL_SLOTS)
+LLM_SEM = threading.Semaphore(MAX_LLM_CONCURRENT)
+QUEUE_GUARD_SEM = threading.BoundedSemaphore(MAX_QUEUE_SLOTS)
 
 
 def _background_supervisor() -> None:
@@ -393,6 +397,18 @@ def _build_sampling(req: Dict[str, Any], default_preset: str) -> Tuple[Dict[str,
 
 
 def _run_chat(req: Dict[str, Any], messages: List[Dict[str, Any]]) -> Dict[str, Any]:
+    if not QUEUE_GUARD_SEM.acquire(blocking=False):
+        raise HTTPException(
+            status_code=429,
+            detail=f"Gelung menunggu penuh (maksimum {MAX_QUEUE_SLOTS} panggilan serentak).",
+        )
+    try:
+        return _run_chat_queued(req, messages)
+    finally:
+        QUEUE_GUARD_SEM.release()
+
+
+def _run_chat_queued(req: Dict[str, Any], messages: List[Dict[str, Any]]) -> Dict[str, Any]:
     t_enter = time.perf_counter()
     with LLM_SEM:
         queue_wait_sec = round(time.perf_counter() - t_enter, 3)
@@ -486,6 +502,8 @@ def health() -> Dict[str, Any]:
             "n_ctx": DEFAULT_N_CTX,
             "max_tokens": DEFAULT_MAX_TOKENS,
             "parallel": PARALLEL_SLOTS,
+            "max_llm_concurrent": MAX_LLM_CONCURRENT,
+            "max_queue_slots": MAX_QUEUE_SLOTS,
             "kv_type_k": KV_TYPE_K,
             "kv_type_v": KV_TYPE_V,
             "threads": THREADS,
