@@ -43,14 +43,16 @@ DEFAULT_N_CTX = int(os.getenv("DEFAULT_N_CTX", "12288"))
 DEFAULT_MAX_TOKENS = int(os.getenv("DEFAULT_MAX_TOKENS", "5120"))
 MAX_LLM_CONCURRENT = int(os.getenv("MAX_LLM_CONCURRENT", "5"))
 MAX_VLM_CONCURRENT = int(os.getenv("MAX_VLM_CONCURRENT", "5"))
-PARALLEL_SLOTS = int(os.getenv("IBX_PARALLEL_SLOTS", "2"))
+PARALLEL_SLOTS = int(os.getenv("IBX_PARALLEL_SLOTS", "1"))
 
 KV_TYPE_K = os.getenv("IBX_KV_TYPE_K", "q8_0")
 KV_TYPE_V = os.getenv("IBX_KV_TYPE_V", "q8_0")
 THREADS = int(os.getenv("IBX_THREADS", "4"))
 THREADS_BATCH = int(os.getenv("IBX_THREADS_BATCH", str(THREADS)))
+BATCH_SIZE = int(os.getenv("IBX_BATCH_SIZE", "2048"))
 UBATCH_SIZE = int(os.getenv("IBX_UBATCH_SIZE", "512"))
-MTP_DRAFT_N_MAX = int(os.getenv("IBX_MTP_DRAFT_N_MAX", "4"))
+MTP_DRAFT_N_MAX = int(os.getenv("IBX_MTP_DRAFT_N_MAX", "6"))
+MTP_DRAFT_P_MIN = float(os.getenv("IBX_MTP_DRAFT_P_MIN", "0.5"))
 
 IDLE_UNLOAD_SECONDS = float(os.getenv("IDLE_UNLOAD_SECONDS", "1800.0"))
 CONTAINER_RAM_CAP_GB = float(os.getenv("CONTAINER_RAM_CAP_GB", "8.0"))
@@ -78,7 +80,7 @@ SAMPLING_PRESETS: Dict[str, Dict[str, Any]] = {
     },
     "NT_BM_CLEAN": {
         "enable_thinking": False,
-        "temperature": 0.65,
+        "temperature": 0.40,
         "top_p": 0.90,
         "top_k": 64,
         "min_p": 0.0,
@@ -327,6 +329,7 @@ class ManagedLlamaGemma4:
                 "--parallel", str(target_par),
                 "--threads", str(THREADS),
                 "--threads-batch", str(THREADS_BATCH),
+                "--batch-size", str(BATCH_SIZE),
                 "--ubatch-size", str(UBATCH_SIZE),
                 "--cache-type-k", KV_TYPE_K,
                 "--cache-type-v", KV_TYPE_V,
@@ -348,6 +351,7 @@ class ManagedLlamaGemma4:
                     "--model-draft", str(mtppath),
                     "--spec-type", "draft-mtp",
                     "--spec-draft-n-max", str(MTP_DRAFT_N_MAX),
+                    "--spec-draft-p-min", str(MTP_DRAFT_P_MIN),
                 ])
                 self.mtp_enabled = True
             else:
