@@ -2,25 +2,35 @@
 # ==============================================================================
 # PROJEK: PLAYGROUND-CANVAS - MODUL KLIEN IBX GEMMA-4-E2B-IT LLM (C01)
 # LOKASI: /home/braderdin/playground-canvas/core/ibx_gemma4e2b/C01_ibx_gemma4_e2b_llm.py
-# MESIN : ibx-gemma4-e2b-gguf (n_ctx=12288, max_tokens=5120, parallel=2, kv=q8_0, MTP=4)
+# MESIN : ibx-gemma4-e2b-gguf (n_ctx=12288 penuh, max_tokens=5120, parallel=1, queue=20,
+#         kv=q8_0, batch=2048, ubatch=512, MTP draft-mtp n_max=6 p_min=0.5)
 # ENV   : IBX_GEMMA4_E2B_PORT_URL, IBX_GEMMA4_E2B_OPENAI_API_KEY (env / GitHub Secret / .env.local)
-#         (Nota: GEMMA4_E2B_IBX_API_KEY [ibk_*] khusus untuk API mesin Instabox, bukan proksi port)
+#         (Nota: GEMMA4_E2B_IBX_API_KEY [ibk_*] khusus untuk API mesin Instabox, bukan proksi port;
+#         untuk OpenAI SDK pada port awam tanpa token, guna api_key="ibx-public")
 # ARGS  : --dry-run | --health | --test
 #
-# RUJUKAN MODEL & PENALAAN (unsloth/gemma-4-E2B-it-GGUF + MTP):
+# RUJUKAN MODEL, README RASMI & DAPATAN UJIAN (unsloth/gemma-4-E2B-it-GGUF + MTP):
 #   - Seni Bina PLE: 2.3B parameter efektif / 5.1B jumlah (35 lapisan, hybrid sliding-window 512
 #     + unified global attention p-RoPE, 128K native ctx, 140+ bahasa).
-#   - Pecutan MTP: mtp-gemma-4-E2B-it.gguf (97.8 MB, --spec-type draft-mtp --spec-draft-n-max 4)
-#     berkongsi KV cache q8_0 untuk menjana berbilang token serentak pada 4 teras AMD EPYC.
-#   - Tag Pemikiran: Gemma 4 menggunakan <|channel>thought\n...<channel|> (dan/atau <think>);
-#     dalam multi-turn, hantar `text` bersih sahaja (jangan masukkan blok pemikiran ke sejarah).
-#   - Stateless Reset Lalai: `stateless_reset=True` (`cache_prompt=False`) untuk elak kebocoran
+#   - Pecutan MTP: mtp-gemma-4-E2B-it.gguf (97.8 MB Q8_0, --spec-type draft-mtp
+#     --spec-draft-n-max 6 --spec-draft-p-min 0.5) berkongsi KV cache q8_0 (~0.55 acceptance).
+#   - Profil Prestasi & RAM Teruji (4 vCPU AMD EPYC AVX-512 / 7.84 GiB RAM):
+#     * RAM kekal mendatar pada ~5.08–5.35 GiB (0.0 GiB swap, ~2.49–2.76 GiB baki bebas).
+#     * Kelajuan LLM: ~15–26 tok/s (~26.0 tok/s pada Thinking; ~20–25 tok/s puncak No-Thinking).
+#     * Konkurensi: parallel=1 di llama-server + Semaphore(20) HTTP supaya 20 panggilan beratur
+#       kemas dan diproses satu demi satu pada kelajuan CPU penuh tanpa membahagi cache.
+#   - Panduan Mod Pemikiran Khusus E2B (README Bahagian 2):
+#     * Thinking (`enable_thinking=True`): Wajib untuk fakta terbuka, penaakulan, kod, dan esei
+#       panjang (`<|channel>thought\n...<channel|>`). Jangan simpan blok pemikiran dalam sejarah.
+#     * No-Thinking (`enable_thinking=False`): Varian E2B tidak mengeluarkan tag kosong; sesuai
+#       untuk rumusan teks dibekalkan, kata kunci SEO, JSON ketat, dan tugas pantas.
+#   - Stateless Reset Lalai: `stateless_reset=True` (`cache_prompt=False`) mengelak kebocoran
 #     konteks; boleh tetapkan `cache_prompt=True` bila perlu untuk sesi sembang panjang.
-#   - Parameter Rasmi: Standard (temp=1.0, top_p=0.95, top_k=64), BM Bersih (temp=0.65),
-#     JSON Ketat (temp=0.15), dan Kod Thinking (temp=0.60, enable_thinking=True).
+#   - Preset Pelayan: THINK_GENERAL (temp=1.0, top_p=0.95, top_k=64), THINK_CODE (temp=0.60),
+#     NT_BM_CLEAN (temp=0.40), NT_GENERAL (temp=0.70), NT_JSON_STRICT (temp=0.15).
 #
 # FUNGSI UTAMA & PARAMETER BOLEH LARAS:
-#   - load_config()               : Baca URL & token daripada env atau .env.local
+#   - load_config()               : Baca URL & token daripada env / GitHub Secret / .env.local
 #   - format_meta_line()          : Bina baris meta sebaris <temp=> <in=> <out=> <ctx=> <ram=> ...
 #   - generate_text()             : Panggil POST /llm_chat (semua parameter boleh dilaras pengimport)
 #   - generate_no_thinking()      : Pintasan pantas tanpa blok pemikiran (lalai NT_BM_CLEAN)

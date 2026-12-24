@@ -2,22 +2,28 @@
 # ==============================================================================
 # PROJEK: PLAYGROUND-CANVAS - MODUL KLIEN IBX GEMMA-4-E2B-IT VLM (C02)
 # LOKASI: /home/braderdin/playground-canvas/core/ibx_gemma4e2b/C02_ibx_gemma4_e2b_vlm.py
-# MESIN : ibx-gemma4-e2b-gguf (gemma-4-E2B-it-UD-Q4_K_XL + mmproj-F16.gguf + MTP)
-# ENV   : IBX_GEMMA4_E2B_PORT_URL (wajib), IBX_GEMMA4_E2B_OPENAI_API_KEY (pilihan/public)
+# MESIN : ibx-gemma4-e2b-gguf (gemma-4-E2B-it-UD-Q4_K_XL + mmproj-F16.gguf + MTP n_max=6,
+#         n_ctx=12288 penuh, parallel=1, queue=20 VLM, batch=2048, kv=q8_0)
+# ENV   : IBX_GEMMA4_E2B_PORT_URL, IBX_GEMMA4_E2B_OPENAI_API_KEY (env / GitHub Secret / .env.local)
 # ARGS  : --dry-run | --health | --test
 #
-# RUJUKAN VLM & PENALAAN (unsloth/gemma-4-E2B-it-GGUF + mmproj-F16.gguf):
-#   - Projektor Multimodal: mmproj-F16.gguf (986 MB, ~150M vision encoder) menyokong
-#     nisbah aspek boleh ubah, OCR berbilang bahasa, carta, UI, dan pengesanan objek.
-#   - Format PNG Lossless: Semua imej dinormalkan ke PNG lossless pada had sisi maksimum
-#     384px (pantas), 512px (lalai seimbang), atau 768px (OCR dokumen/teks kecil).
+# RUJUKAN VLM, README RASMI & DAPATAN UJIAN (unsloth/gemma-4-E2B-it-GGUF + mmproj-F16.gguf):
+#   - Projektor Multimodal: mmproj-F16.gguf (986 MB, ~150M vision encoder + ~300M audio encoder)
+#     menyokong nisbah aspek boleh ubah, OCR berbilang bahasa, carta, UI, dan pengesanan objek.
+#   - Bajet Token Visual Diskret Gemma 4 (70, 140, 280, 560, 1120 — README Bahagian 5):
+#     * 384px & 512px PNG Lossless: jatuh ke tangga bajet rendah (~100–118 input token); pantas
+#       (~2.96s siap dengan batch=2048) untuk pengelasan, penerangan adegan, dan audit stok.
+#     * 768px PNG Lossless: naik ke tangga bajet seterusnya (~204 input token); disyorkan untuk
+#       kolaj padat, resit, dokumen, dan teks halus (terbukti membaca papan tanda kecil).
+#   - Profil RAM Teruji: ~5.13–5.35 GiB pada 7.84 GiB RAM (0.0 GiB swap); sehingga 20 panggilan
+#     VLM serentak beratur dalam gelung menunggu dan diproses satu demi satu tanpa OOM.
 #   - Susunan Rasmi Gemma 4: Pelayan meletakkan kandungan imej sebelum teks pengguna
 #     dan membuang blok pemikiran (<|channel>thought...<channel|>) secara lalai.
 #   - Stateless Reset Lalai: `stateless_reset=True` (`cache_prompt=False`) untuk elak
 #     kebocoran slot visual; boleh tetapkan `cache_prompt=True` bila perlu.
 #
 # FUNGSI UTAMA & PARAMETER BOLEH LARAS:
-#   - load_config()               : Baca URL & token pilihan daripada env atau .env.local
+#   - load_config()               : Baca URL & token daripada env / GitHub Secret / .env.local
 #   - prepare_vlm_image_png()     : Tukar Path/bytes/Image/b64 ke PNG lossless (384/512/768px)
 #   - format_vlm_meta_line()      : Bina baris meta sebaris <temp=> <in=> <out=> <ctx=> <dim=> ...
 #   - analyze_image()             : Panggil POST /vlm_chat (semua parameter boleh dilaras)
