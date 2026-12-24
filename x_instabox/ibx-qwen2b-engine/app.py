@@ -37,7 +37,7 @@ APP_DIR = Path(__file__).resolve().parent
 MODELS_ROOT = Path(os.getenv("IBX_MODELS_ROOT", "/data/home/models"))
 LLAMA_SERVER_BIN = Path(os.getenv("IBX_LLAMA_SERVER_BIN", str(APP_DIR / "bin" / "llama-server")))
 
-MAX_LLM_CONCURRENT = int(os.getenv("MAX_LLM_CONCURRENT", "5"))
+MAX_LLM_CONCURRENT = int(os.getenv("MAX_LLM_CONCURRENT", "10"))
 MAX_VLM_CONCURRENT = int(os.getenv("MAX_VLM_CONCURRENT", "5"))
 MAX_TOTAL_SLOTS = int(os.getenv("IBX_PARALLEL_SLOTS", str(max(MAX_LLM_CONCURRENT, MAX_VLM_CONCURRENT))))
 
@@ -657,6 +657,111 @@ def unload_all() -> Dict[str, Any]:
             srv.stop()
             stopped.append(eid)
     return {"ok": True, "stopped": stopped, "ram": get_ram_stats()}
+
+
+
+# ============================================================
+# OpenAI-Compatible Backup Routes (/v1/*)
+# ============================================================
+@app.get("/v1/models")
+def openai_models() -> Dict[str, Any]:
+    now = int(time.time())
+    return {
+        "object": "list",
+        "data": [
+            {"id": "qwen3.5-2b", "object": "model", "created": now, "owned_by": "ibx-qwen2b-engine"},
+            {"id": "qwen3-embedding-0.6b", "object": "model", "created": now, "owned_by": "ibx-qwen2b-engine"},
+            {"id": "qwen3-reranker-0.6b", "object": "model", "created": now, "owned_by": "ibx-qwen2b-engine"},
+        ],
+    }
+
+
+@app.post("/v1/chat/completions")
+def openai_chat_completions(body: Dict[str, Any]) -> Dict[str, Any]:
+    raw_messages = body.get("messages") or []
+    if not isinstance(raw_messages, list) or not raw_messages:
+        raise HTTPException(status_code=400, detail="messages diperlukan.")
+    kind = "LLM"
+    norm_messages: List[Dict[str, Any]] = []
+    img_meta: Optional[Dict[str, Any]] = None
+    max_dim = int(body.get("max_dim", 512) or 512)
+    for m in raw_messages:
+        role = m.get("role", "user")
+        content = m.get("content", "")
+        if isinstance(content, list):
+            parts: List[Dict[str, Any]] = []
+            for p in content:
+                if isinstance(p, dict) and p.get("type") == "image_url":
+                    kind = "VLM"
+                    u = (p.get("image_url") or {}).get("url", "")
+                    if u:
+                        data_uri, img_meta = _prepare_png_lossless_data_uri(u, max_dim=max_dim)
+                        parts.append({"type": "image_url", "image_url": {"url": data_uri}})
+                else:
+                    parts.append(p)
+            norm_messages.append({"role": role, "content": parts})
+        else:
+            norm_messages.append({"role": role, "content": str(content)})
+
+    opts: Dict[str, Any] = {
+        "preset": body.get("preset") or ("OFFICIAL_VL_NT" if kind == "VLM" else "OFFICIAL_TEXT_NT"),
+        "enable_thinking": body.get("enable_thinking"),
+        "strip_think": body.get("strip_think", True),
+        "json_mode": bool(body.get("json_mode", False)) or (
+            isinstance(body.get("response_format"), dict)
+            and body["response_format"].get("type") == "json_object"
+        ),
+        "n_ctx": body.get("n_ctx"),
+        "max_tokens": body.get("max_tokens"),
+        "temperature": body.get("temperature"),
+        "top_p": body.get("top_p"),
+        "top_k": body.get("top_k"),
+        "min_p": body.get("min_p"),
+        "presence_penalty": body.get("presence_penalty"),
+        "repeat_penalty": body.get("repeat_penalty"),
+    }
+    out = _run_chat(kind, opts, norm_messages, img_meta=img_meta)
+    usage = out.get("usage") or {}
+    return {
+        "id": f"chatcmpl-ibx-{int(time.time() * 1000)}",
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": body.get("model") or "qwen3.5-2b",
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": out.get("text", "")},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": {
+            "prompt_tokens": int(usage.get("prompt_tokens", 0) or 0),
+            "completion_tokens": int(usage.get("completion_tokens", 0) or 0),
+            "total_tokens": int(usage.get("total_tokens", 0) or 0),
+        },
+    }
+
+
+@app.post("/v1/embeddings")
+def openai_embeddings(body: Dict[str, Any]) -> Dict[str, Any]:
+    inp = body.get("input")
+    if isinstance(inp, str):
+        texts = [inp]
+    elif isinstance(inp, list):
+        texts = [str(x) for x in inp]
+    else:
+        raise HTTPException(status_code=400, detail="input diperlukan (str atau list).")
+    out = embed(EmbedRequest(texts=texts, n_ctx=body.get("n_ctx")))
+    embs = out.get("embeddings") or []
+    return {
+        "object": "list",
+        "data": [
+            {"object": "embedding", "index": i, "embedding": vec}
+            for i, vec in enumerate(embs)
+        ],
+        "model": body.get("model") or "qwen3-embedding-0.6b",
+        "usage": {"prompt_tokens": 0, "total_tokens": 0},
+    }
 
 
 if __name__ == "__main__":
