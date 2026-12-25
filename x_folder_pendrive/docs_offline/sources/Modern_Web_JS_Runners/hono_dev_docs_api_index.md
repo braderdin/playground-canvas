@@ -1,0 +1,16 @@
+# Reference: hono_dev_docs_api_index
+> Source: https://hono.dev/docs/api/index | Category: Modern_Web_JS_Runners
+
+API - Hono
+
+Skip to content
+
+# API ​
+
+Hono's API is simple. Just composed by extended objects from Web Standards. So, you can understand it well quickly.
+
+In this section, we introduce API of Hono like below.
+- Hono object
+- About routing
+- Context object
+- About middleware

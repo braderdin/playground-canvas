@@ -1,0 +1,367 @@
+# Reference: trigger_dev_docs_ai_chat_server_chat
+> Source: https://trigger.dev/docs/ai-chat/server-chat.md | Category: Modern_Web_JS_Runners
+
+---
+title: "Server-Side Chat"
+description: "Use AgentChat to interact with chat agents from server-side code — tasks, webhooks, scripts, or other agents."
+url: "https://trigger.dev/docs/ai-chat/server-chat"
+last_updated: 2026-12-15
+section: "Documentation"
+group: "Agents"
+related:
+  - title: "Frontend"
+    url: "https://trigger.dev/docs/ai-chat/frontend"
+    rel: previous
+  - title: "Sessions"
+    url: "https://trigger.dev/docs/ai-chat/sessions"
+    rel: next
+  - title: "AI Agents"
+    url: "https://trigger.dev/docs/ai-chat/overview"
+    rel: sibling
+  - title: "Quick Start"
+    url: "https://trigger.dev/docs/ai-chat/quick-start"
+    rel: sibling
+  - title: "Migrate from an AI SDK route handler"
+    url: "https://trigger.dev/docs/ai-chat/migrating-from-a-route-handler"
+    rel: sibling
+  - title: "Anatomy of an agent"
+    url: "https://trigger.dev/docs/ai-chat/anatomy"
+    rel: sibling
+  - title: "Backend"
+    url: "https://trigger.dev/docs/ai-chat/backend"
+    rel: sibling
+  - title: "Lifecycle hooks"
+    url: "https://trigger.dev/docs/ai-chat/lifecycle-hooks"
+    rel: sibling
+  - title: "Tools"
+    url: "https://trigger.dev/docs/ai-chat/tools"
+    rel: sibling
+  - title: "Side channels"
+    url: "https://trigger.dev/docs/ai-chat/side-channels"
+    rel: sibling
+  - title: "chat.local"
+    url: "https://trigger.dev/docs/ai-chat/chat-local"
+    rel: sibling
+  - title: "Types"
+    url: "https://trigger.dev/docs/ai-chat/types"
+    rel: sibling
+---
+
+# Server-Side Chat
+
+> Use AgentChat to interact with chat agents from server-side code — tasks, webhooks, scripts, or other agents.
+
+`AgentChat` lets you chat with agents from server-side code. It works inside tasks (agent-to-agent), request handlers, webhook processors, and scripts.
+
+```ts
+import { AgentChat } from "@trigger.dev/sdk/chat";
+
+const chat = new AgentChat({ agent: "my-agent" });
+const stream = await chat.sendMessage("Hello!");
+const text = await stream.text();
+await chat.close();
+```
+
+## Type-safe client data
+
+Pass `typeof yourAgent` as a type parameter and `clientData` is automatically typed from the agent's `withClientData` schema:
+
+```ts
+import { AgentChat } from "@trigger.dev/sdk/chat";
+import type { myAgent } from "./trigger/my-agent";
+
+const chat = new AgentChat<typeof myAgent>({
+  agent: "my-agent",
+  clientData: { userId: "user_123" }, // ← typed from agent definition
+});
+```
+
+## Conversation lifecycle
+
+Each `AgentChat` instance represents one conversation. The conversation ID is auto-generated or can be set explicitly:
+
+```ts
+// Auto-generated ID
+const chat = new AgentChat({ agent: "my-agent" });
+
+// Explicit ID — useful for persistence or finding the run later
+const chat = new AgentChat({ agent: "my-agent", id: `review-${prNumber}` });
+```
+
+### Sending messages
+
+`sendMessage()` triggers a new run on the first call, then reuses the same run for subsequent messages via input streams:
+
+```ts
+// First message — triggers a new run
+const stream1 = await chat.sendMessage("Review PR #42");
+const review = await stream1.text();
+
+// Follow-up — same run, agent has full context
+const stream2 = await chat.sendMessage("Can you fix the main bug?");
+const fix = await stream2.text();
+```
+
+### Preloading (optional)
+
+If you want the agent to initialize before the first message (e.g., load data, authenticate), call `preload()`. This is optional — `sendMessage()` triggers the run automatically if needed.
+
+```ts
+await chat.preload();
+// Agent's onPreload hook fires now, before user types anything
+const stream = await chat.sendMessage("Hello");
+```
+
+### Closing
+
+Signal the agent to exit its loop gracefully:
+
+```ts
+await chat.close();
+```
+
+Without `close()`, the agent exits on its own when its idle/suspend timeout expires.
+
+### After the agent closes the session
+
+When the agent calls [`chat.close()`](https://trigger.dev/docs/ai-chat/backend.md#ending-the-conversation), the session is closed for good. A new `AgentChat` with that session's `id` throws an `ApiError` with status 409 on its first send (`sendMessage()`, `sendAction()` or `preload()`): `Session is closed; use a different externalId to create a new session`. To start a new conversation, use a different `id`.
+
+A session that has passed its `expiresAt` fails the same way, with status 409 and `Session is expired; use a different externalId to create a new session`. Check `error.message` if you need to tell the two apart.
+
+If a late message is expected, such as a webhook task that forwards a customer's reply to a conversation the agent may have closed, catch the error:
+
+```ts
+import { ApiError } from "@trigger.dev/sdk";
+import { AgentChat } from "@trigger.dev/sdk/chat";
+
+const chat = new AgentChat({ agent: "my-agent", id: conversationId });
+try {
+  await chat.sendAction({ type: "email.reply", text });
+} catch (error) {
+  if (error instanceof ApiError && error.status === 409) {
+    // The conversation was closed or has expired, so the late message is dropped.
+    console.warn("Late message not delivered", { conversationId, reason: error.message });
+    return;
+  }
+  throw error;
+}
+```
+
+An `AgentChat` instance that started the session before the agent closed it fails with a different error on its next send, so create a new instance for a late message, as above.
+
+## Reading responses
+
+`sendMessage()` returns a `ChatStream` — a typed wrapper around the response.
+
+### Get the full text
+
+```ts
+const stream = await chat.sendMessage("What is Trigger.dev?");
+const text = await stream.text();
+```
+
+### Get structured results
+
+```ts
+const stream = await chat.sendMessage("Research this topic");
+const { text, toolCalls, toolResults } = await stream.result();
+
+for (const tc of toolCalls) {
+  console.log(`Tool: ${tc.toolName}, Input: ${JSON.stringify(tc.input)}`);
+}
+```
+
+### Stream chunks in real-time
+
+```ts
+const stream = await chat.sendMessage("Write a report");
+
+for await (const chunk of stream) {
+  if (chunk.type === "text-delta") {
+    process.stdout.write(chunk.delta);
+  }
+  if (chunk.type === "tool-input-available") {
+    console.log(`Using tool: ${chunk.toolName}`);
+  }
+}
+```
+
+## Stateless request handlers
+
+In a stateless environment (HTTP handler, serverless function), you need to persist and restore the session across requests.
+
+Each chat is backed by a durable Session row that outlives any single run. `AgentChat` exposes the persistable state via `chat.session` (the SSE resume cursor) and surfaces the current run id via the `onTriggered` callback for telemetry / dashboard linking.
+
+```ts
+import { AgentChat } from "@trigger.dev/sdk/chat";
+
+export async function POST(req: Request) {
+  const { chatId, message } = await req.json();
+  const saved = await db.sessions.find({ chatId });
+
+  const chat = new AgentChat({
+    agent: "my-agent",
+    id: chatId,
+    // Restore from previous request — `lastEventId` is the SSE resume
+    // cursor; the underlying Session is keyed on `chatId` so it's
+    // implicit and durable.
+    session: saved ? { lastEventId: saved.lastEventId } : undefined,
+    // Useful for telemetry / dashboard linking. The `runId` is the
+    // current run, which may change across continuations and upgrades.
+    onTriggered: async ({ runId }) => {
+      await db.sessions.upsert({ chatId, runId });
+    },
+    // Persist after each turn for stream resumption
+    onTurnComplete: async ({ lastEventId }) => {
+      await db.sessions.update({ chatId, lastEventId });
+    },
+  });
+
+  const stream = await chat.sendMessage(message);
+  const text = await stream.text();
+
+  return Response.json({ text });
+}
+```
+
+> [!NOTE]
+> The stream a send returns carries exactly that send's reply, streamed live, and `onTurnComplete`
+> fires once when it ends. Replies to other messages (another client's message just before yours, an
+> earlier send from the same instance, or messages a replacement run answers first) are not in it.
+> A message that [pending-message steering](https://trigger.dev/docs/ai-chat/pending-messages.md) folds into a running turn gets
+> the rest of that turn. That needs an agent deployed on a recent SDK version.
+>
+> Persist and restore `lastEventId` when you continue an existing chat: without it, `AgentChat` reads
+> the chat's retained output once to find where to start, which costs one extra request per send.
+>
+> With an older agent, a reply streams live only when `AgentChat` can tell it is yours: on a send that
+> follows one of this instance's own completed sends, or on the first send of a chat this instance
+> just created, with nothing unanswered ahead of it. A `lastEventId` you restore from storage doesn't
+> show that on its own, because a replacement run may have answered other messages after it. In
+> every other case the reply arrives all at once when the turn completes, rather than as it is
+> written, and so does a second send made while an earlier send from the same instance is still
+> unread. If the run ends mid-turn while a reply is held back, you receive the part that was
+> written, then the error. With an older agent, a custom `fetch` override takes this held path too
+> (an agent on a recent version streams live through it).
+>
+> `reconnect()` from a new process with no saved `lastEventId` can still start at an earlier turn
+> that is still retained on the stream.
+>
+> If the server, or a proxy in front of it, can't serve that read of the retained output, the stream
+> starts from the beginning of it and `AgentChat` logs one warning per instance. An agent on a recent
+> version still streams only its own reply live; with an older agent the reply is held until the turn
+> completes.
+>
+> If the `abortSignal` you pass to a send is aborted before its stream has started, `AgentChat` still
+> asks the agent to stop, so a turn nobody is reading isn't run.
+
+> [!NOTE]
+> The Session row is the run manager — a chat that was active yesterday
+> resumes against the same chatId today, even if the original run has
+> long since exited. `AgentChat` (server-side) and `TriggerChatTransport`
+> (browser) both rely on this: send a new message and the server
+> triggers a fresh continuation run on the same session, carrying the
+> conversation forward without losing history or identity.
+
+## Sub-agent tool pattern
+
+`AgentChat` can be used inside an AI SDK tool to delegate work to a durable sub-agent. `chat.forwardSubAgent` streams the sub-agent's reply to the frontend inside the tool call and resolves with its final message:
+
+```ts
+import { tool } from "ai";
+import { chat } from "@trigger.dev/sdk/ai";
+import { AgentChat } from "@trigger.dev/sdk/chat";
+import { z } from "zod";
+
+const researchTool = tool({
+  description: "Delegate research to a specialist agent.",
+  inputSchema: z.object({ topic: z.string() }),
+  execute: async ({ topic }, { toolCallId, abortSignal }) => {
+    const researcher = new AgentChat({ agent: "research-agent" });
+    try {
+      const stream = await researcher.sendMessage(topic, { abortSignal });
+      return await chat.forwardSubAgent(stream, { toolCallId });
+    } finally {
+      await researcher.close();
+    }
+  },
+  toModelOutput: ({ output: message }) => {
+    const lastText = message?.parts?.findLast(
+      (p: { type: string }) => p.type === "text"
+    ) as { text?: string } | undefined;
+    return { type: "text", value: lastText?.text ?? "Done." };
+  },
+});
+```
+
+This supports single-turn delegation, multi-turn LLM-driven conversations with persistent sub-agents, and cross-turn state that survives snapshot/restore.
+
+See the [Sub-Agents guide](https://trigger.dev/docs/ai-chat/patterns/sub-agents.md) for the full pattern including multi-turn conversations, cleanup, and what the frontend sees.
+
+## Additional methods
+
+### Steering
+
+Send a message during an active stream without interrupting it:
+
+```ts
+await chat.steer("Focus on security issues specifically");
+```
+
+### Stop generation
+
+Abort the current `streamText` call without ending the run:
+
+```ts
+await chat.stop();
+```
+
+### Raw messages
+
+For full control over the UIMessage shape:
+
+```ts
+const rawStream = await chat.sendRaw([
+  {
+    id: "msg-1",
+    role: "user",
+    parts: [
+      { type: "text", text: "Hello" },
+      { type: "file", url: "https://...", mediaType: "image/png" },
+    ],
+  },
+]);
+```
+
+### Reconnect
+
+Resume a stream subscription after a disconnect:
+
+```ts
+const stream = await chat.reconnect();
+```
+
+## AgentChat options
+
+| Option                 | Type                                                                                                      | Default                    | Description                                                                                                                                                                                                                                                               |
+| ---------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent`                | `string`                                                                                                  | required                   | The agent task ID to trigger                                                                                                                                                                                                                                              |
+| `id`                   | `string`                                                                                                  | `crypto.randomUUID()`      | Conversation ID for tagging and correlation                                                                                                                                                                                                                               |
+| `clientData`           | typed from agent                                                                                          | `undefined`                | Client data included in every request                                                                                                                                                                                                                                     |
+| `session`              | `ChatSession` (`{ lastEventId?: string }`)                                                                | `undefined`                | Restore a previous session's SSE resume cursor. The Session row itself is keyed on `chatId` (durable) — no other state to thread.                                                                                                                                         |
+| `onTriggered`          | `(event) => void`                                                                                         | `undefined`                | Called when a new run is created                                                                                                                                                                                                                                          |
+| `onTurnComplete`       | `(event) => void`                                                                                         | `undefined`                | Called when a turn's stream ends                                                                                                                                                                                                                                          |
+| `streamTimeoutSeconds` | `number`                                                                                                  | `120`                      | SSE timeout in seconds                                                                                                                                                                                                                                                    |
+| `triggerConfig`        | `SessionTriggerConfig`                                                                                    | `undefined`                | Tags, queue, machine, `maxAttempts`, `idleTimeoutInSeconds`, `basePayload` — folded into `sessions.start({...})`                                                                                                                                                          |
+| `baseURL`              | `string \| (ctx: { endpoint: "in" \| "out"; chatId: string }) => string`                                  | `apiClientManager.baseURL` | API base URL. String form applies to every endpoint; function form picks per endpoint — useful for routing `.in/append` through an edge proxy while keeping `.out` SSE direct. Defaults to whatever `@trigger.dev/sdk` was configured with (typically `TRIGGER_API_URL`). |
+| `fetch`                | `(url: string, init: RequestInit, ctx: { endpoint: "in" \| "out"; chatId: string }) => Promise<Response>` | `undefined`                | Per-request fetch override. Invoked for both `.in/append` POSTs and the `.out` SSE GET. Use for header injection, custom retries, or proxy rewrites.                                                                                                                      |
+
+## ChatStream methods
+
+| Method                   | Returns                          | Description                                                                                                         |
+| ------------------------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `text()`                 | `Promise<string>`                | Consume stream, return accumulated text                                                                             |
+| `result()`               | `Promise<ChatStreamResult>`      | Consume stream, return `{ text, toolCalls, toolResults }`                                                           |
+| `messages()`             | `AsyncGenerator<UIMessage>`      | Yield the accumulated UIMessage after each chunk. For sub-agents, pass the stream to `chat.forwardSubAgent` instead |
+| `[Symbol.asyncIterator]` | `UIMessageChunk`                 | Iterate over typed stream chunks                                                                                    |
+| `.stream`                | `ReadableStream<UIMessageChunk>` | Raw stream for AI SDK utilities                                                                                     |

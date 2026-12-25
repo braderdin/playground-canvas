@@ -1,0 +1,186 @@
+# Reference: trigger_dev_docs_webhooks_human_in_the_loop
+> Source: https://trigger.dev/docs/webhooks/human-in-the-loop.md | Category: Modern_Web_JS_Runners
+
+---
+title: "Human-in-the-loop over a channel"
+description: "Pause an agent mid-turn to get a human decision from the channel (Slack approve/deny), then resume with the answer."
+url: "https://trigger.dev/docs/webhooks/human-in-the-loop"
+last_updated: 2026-12-09
+section: "Documentation"
+group: "Agents"
+related:
+  - title: "Linear agents"
+    url: "https://trigger.dev/docs/webhooks/linear"
+    rel: previous
+  - title: "Sub-Agents"
+    url: "https://trigger.dev/docs/ai-chat/patterns/sub-agents"
+    rel: next
+  - title: "AI Agents"
+    url: "https://trigger.dev/docs/ai-chat/overview"
+    rel: sibling
+  - title: "Quick Start"
+    url: "https://trigger.dev/docs/ai-chat/quick-start"
+    rel: sibling
+  - title: "Migrate from an AI SDK route handler"
+    url: "https://trigger.dev/docs/ai-chat/migrating-from-a-route-handler"
+    rel: sibling
+  - title: "Anatomy of an agent"
+    url: "https://trigger.dev/docs/ai-chat/anatomy"
+    rel: sibling
+  - title: "Backend"
+    url: "https://trigger.dev/docs/ai-chat/backend"
+    rel: sibling
+  - title: "Lifecycle hooks"
+    url: "https://trigger.dev/docs/ai-chat/lifecycle-hooks"
+    rel: sibling
+  - title: "Tools"
+    url: "https://trigger.dev/docs/ai-chat/tools"
+    rel: sibling
+  - title: "Frontend"
+    url: "https://trigger.dev/docs/ai-chat/frontend"
+    rel: sibling
+  - title: "Server-Side Chat"
+    url: "https://trigger.dev/docs/ai-chat/server-chat"
+    rel: sibling
+  - title: "Sessions"
+    url: "https://trigger.dev/docs/ai-chat/sessions"
+    rel: sibling
+---
+
+# Human-in-the-loop over a channel
+
+> Pause an agent mid-turn to get a human decision from the channel (Slack approve/deny), then resume with the answer.
+
+**An agent on a [channel](https://trigger.dev/docs/webhooks/channels.md) can pause a turn to get a human decision, then resume once someone answers in the thread.** It posts controls into the conversation and picks up where it left off once someone clicks, with the decision merged into the turn. The click arrives as a webhook on the same endpoint as the conversation's messages, and that delivery resumes the paused run. To pause a run until any other webhook arrives, use a [waiter](https://trigger.dev/docs/webhooks/waiters.md). This is the channel counterpart of browser [human-in-the-loop](https://trigger.dev/docs/ai-chat/patterns/human-in-the-loop.md): the same no-`execute` tool, but the controls live in Slack (or your own surface) instead of a React component. The [`slack()`](https://trigger.dev/docs/webhooks/slack.md) connector includes Approve and Deny buttons.
+
+This page covers approvals for chat agents on a channel. To pause any task until a person approves, use [wait tokens](https://trigger.dev/docs/wait-for-token.md).
+
+## How it works
+
+The building block is a tool with no `execute` function. When the model calls it, the turn completes with the tool call still pending instead of resolving it. Over a channel the framework then takes over the round-trip:
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant S as Slack
+    participant A as Agent run
+    U->>S: Message in a thread
+    S->>A: Verified delivery starts a turn
+    A->>A: Model calls requestApproval (no execute)
+    A->>S: renderInteraction posts Approve and Deny
+    Note over A: Turn completes, run suspends (no compute while waiting)
+    U->>S: Clicks a button
+    S->>A: Signed block_actions callback to the same webhook URL
+    A->>A: onInteraction resolves the pending tool
+    A->>S: finalizeInteraction collapses the buttons
+    A->>A: Run resumes, model continues
+    A->>S: Reply posts back to the thread
+```
+
+Because it is a no-`execute` pause, the run suspends while it waits rather than holding compute. A human can take minutes or days to decide without burning compute or hitting [`maxDuration`](https://trigger.dev/docs/runs/max-duration.md). The mechanics are the same as the browser case, covered in [human-in-the-loop](https://trigger.dev/docs/ai-chat/patterns/human-in-the-loop.md#duration-and-cost-while-paused).
+
+## Slack approvals
+
+Out of the box, `slack()` posts Approve and Deny buttons for any pending no-`execute` tool. A click resolves to `{ approved: boolean }` and the buttons collapse to the decision. You define the tool and list the channel on the agent:
+
+```ts trigger/support-agent.ts
+import { webhooks } from "@trigger.dev/sdk";
+import { chat } from "@trigger.dev/sdk/ai";
+import { appMentions, slack, webhookSource } from "@trigger.dev/slack";
+import { tool } from "ai";
+import { anthropic } from "@ai-sdk/anthropic";
+import { z } from "zod";
+
+const slackEvents = webhooks.endpoint.define({ id: "slack", source: webhookSource() });
+
+// No execute: calling this pauses the turn for a human decision.
+const requestApproval = tool({
+  description:
+    "Request human approval before a sensitive or irreversible action. " +
+    "Call this and stop; you will receive { approved: boolean }, then proceed or decline.",
+  inputSchema: z.object({
+    action: z.string().describe("A short description of the action needing approval"),
+  }),
+});
+
+export const supportAgent = chat.agent({
+  id: "support-agent",
+  channels: [
+    slack({
+      id: "support-slack",
+      endpoint: slackEvents,
+      token: process.env.SLACK_BOT_TOKEN!,
+      startOn: appMentions(),
+    }),
+  ],
+  tools: { requestApproval },
+  run: async ({ messages, tools, streamText }) =>
+    streamText({
+      model: anthropic("claude-sonnet-5-5"),
+      messages,
+      tools,
+      system:
+        "Before any sensitive or irreversible action (refunds, cancellations, deletions), " +
+        "call requestApproval and wait. If approved, confirm it is done; if denied, decline.",
+    }),
+});
+```
+
+Button clicks arrive through Slack's interactivity, so the app needs **Interactivity & Shortcuts** turned on with the Request URL set to the **same** endpoint URL as events. The [Slack agents](https://trigger.dev/docs/webhooks/slack.md#setup) manifest already does this.
+
+When the model calls `requestApproval`, the bot posts "Approval needed" with the action and Approve and Deny buttons, and the session's status is **suspended**. Clicking **Approve** resolves the tool to `{ approved: true }`, the buttons collapse to "Approved by @you", and the agent continues and streams the outcome. **Deny** resolves `{ approved: false }`. Pressing Slack's stop button instead cancels the approval: the buttons are replaced with "Stopped" and a later click resumes nothing.
+
+## Customizing the controls
+
+For [`chat.channels.custom`](https://trigger.dev/docs/webhooks/channels.md), four hooks own the interaction round-trip:
+
+- `renderInteraction` ((pending, ctx) => ChannelMessage | null): Map the pending tool call(s) to the controls you post. `pending` is a list of `{ toolCallId, toolName, input }`, and `ctx` carries the `event` and `deliveryId` that started the turn (both absent on a bound turn, such as a `chat.turn()` action answering into the thread). Return `null` to skip posting controls.
+- `onInteraction` ((event) => { toolCallId, output } | null): Map a verified callback event to a resolution. The `output` is stitched onto the pending tool call matched by `toolCallId` and the run resumes. Return `null` to treat the event as a normal message instead (a new turn).
+- `finalizeInteraction` ((event, resolution) => void): Collapse the controls after a decision so they cannot be clicked again. Best effort: a failure here is logged and the run still resumes.
+- `cancelInteraction` ((cancelled, ctx) => void): Take the controls down when a stop (`onControl` returning `{ kind: "stop", whenIdle: "drop" }`) arrives while the session waits on them. Each cancelled call carries the `ref` its controls were posted with. The calls are already resolved as stopped. Best effort: a failure is logged.
+
+Slack encodes the tool call id and the click's output in each button's `value` so `onInteraction` can resolve the exact call (see [Approvals and buttons](https://trigger.dev/docs/webhooks/slack.md#approvals-and-buttons) to customize the buttons or give a tool its own UI), and `finalizeInteraction` posts to the interaction's `response_url` with `replace_original` to swap the buttons for the outcome. On a custom surface you choose the encoding and how you edit the controls away.
+
+```ts
+import { chat } from "@trigger.dev/sdk/ai";
+import { webhooks } from "@trigger.dev/sdk";
+
+const surface = webhooks.endpoint.define({
+  id: "my-surface",
+  source: webhooks.custom<MyEvent>({ /* verifier config */ }),
+});
+
+chat.channels.custom({
+  id: "my-surface",
+  endpoint: surface,
+  key: "{event.conversationId}",
+  inbound: (e) => e.text,
+  send: async (message, ctx) => ({ ref: await postToMySurface(ctx.event, message) }),
+  renderInteraction: (pending) => ({
+    text: `Approve: ${pending[0].input.action}?`,
+    buttons: pending.map((c) => [`${c.toolCallId}:yes`, `${c.toolCallId}:no`]),
+  }),
+  // called for every delivery: return null for anything that isn't one of these button clicks
+  onInteraction: (e) => {
+    if (typeof e.buttonValue !== "string" || !e.buttonValue.includes(":")) return null;
+    const [toolCallId, choice] = e.buttonValue.split(":");
+    return { toolCallId, output: { approved: choice === "yes" } };
+  },
+  finalizeInteraction: async (e) => {
+    await editMySurface(e.messageRef, "Decision recorded");
+  },
+});
+```
+
+The resolved `output` is whatever your tool expects to receive. The Slack default resolves `{ approved: boolean }`; if your tool needs a richer answer, supply your own `onInteraction` that returns the shape your tool reads.
+
+## The reply after a decision
+
+When the turn resumes, the channel reply shows the agent's answer, not the text it produced before pausing. The framework posts the assistant text generated after the tool call, so a preamble like "I'll need approval first" is not concatenated onto the final "done" message. The approval prompt itself already lives in the collapsed controls.
+
+## Next steps
+
+- [Channels](https://trigger.dev/docs/webhooks/channels.md): Point Slack or any surface at an agent so messages become turns.
+- [Browser human-in-the-loop](https://trigger.dev/docs/ai-chat/patterns/human-in-the-loop.md): The same no-execute pause, rendered in a React frontend.
+- [Sessions](https://trigger.dev/docs/ai-chat/sessions.md): The durable per-conversation state a channel turn runs on.
+- [Filters](https://trigger.dev/docs/webhooks/filters.md): Gate which verified deliveries reach the agent.

@@ -1,0 +1,273 @@
+# Reference: docs_fireworks_ai_structured_responses_structured_response_formatting
+> Source: https://docs.fireworks.ai/structured-responses/structured-response-formatting.md | Category: Agent_Frameworks_AI
+
+---
+agent:
+  instructions: Use this search API to find relevant content across this site with keywords or natural-language queries, instead of crawling individual pages. Results are returned in Markdown.
+  endpoint: https://docs.fireworks.ai/.well-known/search?q={query}
+  method: GET
+  documentation: https://developers.cloudflare.com/ai-search/how-to/search-for-agents/
+---
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.fireworks.ai/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# Structured outputs
+
+> Enforce Fireworks LLM output formats with JSON schemas or custom grammars, including supported schema features like pattern, length, size, and oneOf keywords.
+
+Structured outputs ensure model responses conform to your specified format, making them easy to parse and integrate into your application. Fireworks supports two methods: **JSON mode** (using JSON schemas) and **Grammar mode** (using custom BNF grammars).
+
+> [!NOTE]
+>
+> New to structured outputs? Check out the [Serverless Quickstart](https://docs.fireworks.ai/getting-started/quickstart.md#structured-outputs-json-mode) for a quick introduction.
+
+## Quick start
+
+Force model output to conform to a [JSON schema](https://json-schema.org/):
+
+```python theme={null}
+import os
+from openai import OpenAI
+from pydantic import BaseModel
+
+client = OpenAI(
+    api_key=os.environ.get("FIREWORKS_API_KEY"),
+    base_url="https://api.fireworks.ai/inference/v1"
+)
+
+# Define your schema
+class Result(BaseModel):
+    winner: str
+
+# Make the request
+response = client.chat.completions.create(
+    model="accounts/fireworks/models/kimi-k2p5",
+    response_format={
+        "type": "json_schema",
+        "json_schema": {
+            "name": "Result",
+            "schema": Result.model_json_schema()
+        }
+    },
+    messages=[{
+        "role": "user",
+        "content": "Who won the US presidential election in 2012? Reply in JSON format."
+    }]
+)
+
+print(response.choices[0].message.content)
+# Output: {"winner": "Barack Obama"}
+```
+
+> [!TIP]
+>
+> Include the schema in **both** your prompt and the `response_format` for best results. The model doesn't automatically "see" the schema—it's enforced during generation.
+
+## Response format options
+
+Fireworks supports two JSON mode variants:
+
+* **`json_object`** – Force any valid JSON output (no specific schema)
+* **`json_schema`** – Enforce a specific JSON schema (recommended)
+
+> [!WARNING]
+>
+> Always instruct the model to produce JSON in your prompt. Without this, the model may generate whitespace indefinitely until hitting token limits.
+
+> [accordion] Using arbitrary JSON mode
+>
+> To force JSON output without a specific schema:
+>
+> ```python theme={null}
+> response = client.chat.completions.create(
+>     model="accounts/fireworks/models/kimi-k2p5",
+>     response_format={"type": "json_object"},
+>     messages=[{
+>         "role": "user",
+>         "content": "List the top 3 programming languages in JSON format."
+>     }]
+> )
+> ```
+>
+> This is similar to [OpenAI's JSON mode](https://platform.openai.com/docs/guides/text-generation/json-mode).
+
+> [accordion] Important notes and limitations
+>
+> **Token limits:** If `finish_reason="length"`, the response may be truncated and invalid JSON. Increase `max_tokens` if needed.
+>
+> **Completions API:** JSON mode works with both Chat Completions and Completions APIs.
+>
+> **Function calling:** When using [Tool Calling](https://docs.fireworks.ai/guides/function-calling.md), JSON mode is enabled automatically—these guidelines don't apply.
+
+## JSON schema support
+
+Fireworks supports most [JSON Schema 2020-12](https://json-schema.org/specification) constructs, and also accepts Draft-7 keyword aliases (`definitions`) for backward compatibility:
+
+**Supported:**
+
+* Types: `string`, `number`, `integer`, `boolean`, `object`, `array`, `null`
+* Object constraints: `properties`, `required`, `additionalProperties`
+* Array constraints: `items`
+* Length/size constraints: `minLength`, `maxLength`, `minItems`, `maxItems`
+* Regular expressions: `pattern`
+* Composition: `anyOf`, `allOf`, `oneOf`
+* Reuse: `$defs` (Draft 2020-12) and `definitions` (Draft 7), referenced via `$ref`
+* Annotations: `$id`, `$schema`, `description`, `title`, `default`
+* Recursive references (self-recursive `$ref`, mutually recursive `$defs`)
+
+**Not yet supported:**
+
+* External `$ref` URIs (HTTP/file). Only in-document JSON Pointer fragments are resolved.
+
+> [!TIP]
+>
+> Fireworks automatically prevents hallucinated fields by treating schemas with `properties` as if `"unevaluatedProperties": false` is set.
+
+> [!NOTE]
+>
+> `pattern` is enforced on a best-effort basis: regexes that can be compiled into the underlying grammar are enforced, and constructs that can't (e.g. lookahead/lookbehind) are safely ignored — the field falls back to an unconstrained string and the request still succeeds.
+
+### JSON pointer references (`$ref`)
+
+`$ref` follows the [RFC 6901 JSON Pointer](https://datatracker.ietf.org/doc/html/rfc6901) syntax used by JSON Schema 2020-12. Fireworks supports two pointer forms in the same document:
+
+1. **Fully-qualified pointer (strict-spec).** A `$ref` whose fragment is a complete JSON Pointer to the definition's actual location, e.g. `#/properties/A/$defs/Foo`. Always resolves to that exact location, regardless of any other definitions in the document. This is fully portable across any conformant JSON Schema 2020-12 implementation.
+
+2. **Bare shorthand `#/$defs/Foo` (Fireworks extension).** When `Foo` is placed inside a nested subschema (e.g. `properties.A.$defs.Foo`) instead of at the document root, Fireworks lifts every nested `$defs` / `definitions` entry into a root pool so that the bare pointer resolves. Most converters (OpenAPI, Instructor, LangChain `TypeAdapter`, pydantic v2) emit this shape, so the shorthand keeps them working without rewrites. **This shorthand is not portable** — strict validators will return `PointerToNowhere` for the same pointer.
+
+**Name-collision precedence for the bare shorthand:**
+
+* **Root-level `$defs[Foo]` always wins.** If `Foo` exists at both the document root and a nested location, `#/$defs/Foo` resolves to the root entry. The fully-qualified pointer to the nested entry continues to work and addresses the nested definition.
+* **Nested vs. nested:** if `Foo` appears at multiple nested locations and there is no root entry, the first occurrence in document order wins (and the server logs a warning). If you need both, give them distinct names or hoist the shared definition to the root.
+* **`$defs` and `definitions` are independent pools** — `#/$defs/Foo` and `#/definitions/Foo` address two different schemas, exactly as the spec defines.
+
+> [!TIP]
+>
+> For maximum portability, place all `$defs` at the document root and reference them with `#/$defs/<Name>`. This is the shape OpenAI, pydantic v2, and the JSON Schema spec recommend, and works on every conformant validator.
+
+> [accordion] Example: recursive schema (linked list)
+>
+> Self-recursive and mutually recursive schemas are supported. The example below is the canonical linked-list shape and works in both `response_format` and tool calling parameters:
+>
+> ```json theme={null}
+> {
+>   "$defs": {
+>     "linked_list_node": {
+>       "type": "object",
+>       "properties": {
+>         "value": {"type": "integer"},
+>         "next": {
+>           "anyOf": [
+>             {"$ref": "#/$defs/linked_list_node"},
+>             {"type": "null"}
+>           ]
+>         }
+>       },
+>       "required": ["value"]
+>     }
+>   },
+>   "$ref": "#/$defs/linked_list_node"
+> }
+> ```
+
+> [accordion] Example: pydantic v2 schemas with `$id`
+>
+> Schemas emitted by `pydantic.BaseModel.model_json_schema()` typically carry a root `$id` annotation. This is treated as an identity annotation only — Fireworks never attempts to fetch the URI — and `#/$defs/...` references resolve correctly within the document:
+>
+> ```python theme={null}
+> from pydantic import BaseModel
+>
+> class Person(BaseModel):
+>     name: str
+>     age: int
+>
+> class Response(BaseModel):
+>     person: Person
+>
+> # Response.model_json_schema() returns a schema with `$id`, `$defs`, and `$ref`.
+> # Pass it directly into `response_format={"type": "json_schema", ...}`.
+> ```
+
+> [accordion] Advanced: Reasoning Model JSON Mode
+>
+> Some models support generating structured JSON outputs alongside their reasoning process. The [Fireworks Python SDK](https://docs.fireworks.ai/tools-sdks/python-sdk.md) exposes the model's reasoning via the `reasoning_content` field, keeping it separate from the JSON output in the `content` field.
+>
+> > [!WARNING]
+> >
+> > Using `response_format` with `json_schema` disables reasoning output. To get **both** reasoning and structured JSON, include the schema in your prompt instead and omit the `response_format` parameter.
+>
+> #### Example usage
+>
+> ````python theme={null}
+> import json
+> from fireworks import Fireworks
+> from pydantic import BaseModel
+>
+> client = Fireworks()
+>
+> # Define the output schema
+> class QAResult(BaseModel):
+>     question: str
+>     answer: str
+>
+> # Include the schema in the prompt to preserve reasoning
+> schema = QAResult.model_json_schema()
+>
+> response = client.chat.completions.create(
+>     model="accounts/fireworks/models/kimi-k2p5",
+>     messages=[{
+>         "role": "user",
+>         "content": (
+>             "Who wrote 'Pride and Prejudice'?\n\n"
+>             f"Reply in JSON matching this schema:\n{json.dumps(schema, indent=2)}"
+>         )
+>     }],
+>     max_tokens=1000
+> )
+>
+> # The Fireworks SDK separates reasoning into its own field
+> reasoning = response.choices[0].message.reasoning_content
+> content = response.choices[0].message.content
+>
+> # Strip markdown code fences if the model wraps the JSON
+> json_str = content.strip()
+> if json_str.startswith("```"):
+>     json_str = json_str.split("\n", 1)[1].rsplit("```", 1)[0].strip()
+>
+> # Parse into Pydantic model
+> qa_result = QAResult.model_validate_json(json_str)
+>
+> if reasoning:
+>     print("Reasoning:", reasoning)
+> print("Result:", qa_result.model_dump_json(indent=2))
+> ````
+>
+> > [!TIP]
+> >
+> > If you don't need reasoning and just want guaranteed schema-conformant JSON, use the `response_format` parameter as shown in the [Quick Start](#quick-start) above. The `response_format` approach enforces the schema during generation, eliminating the need to parse the JSON yourself.
+>
+> #### Use cases
+>
+> Reasoning mode is useful for:
+>
+> * **Debugging**: Understanding why the model generated specific outputs
+> * **Auditing**: Documenting the decision-making process
+> * **Complex tasks**: Scenarios where the reasoning is as valuable as the final answer
+>
+> See the [Reasoning guide](https://docs.fireworks.ai/guides/reasoning.md) for more on working with reasoning models.
+
+## Grammar mode
+
+For advanced use cases where JSON isn't sufficient, use [Grammar mode](https://docs.fireworks.ai/structured-responses/structured-output-grammar-based) to constrain outputs using custom BNF grammars. Grammar mode is ideal for:
+
+* **Classification tasks** – Limit output to a predefined list of options
+* **Language-specific output** – Force output in specific languages or character sets
+* **Custom formats** – Define arbitrary output structures beyond JSON
+
+[Learn more about Grammar mode →](https://docs.fireworks.ai/structured-responses/structured-output-grammar-based)
+
+## Related features
+
+Check out [Tool Calling](https://docs.fireworks.ai/guides/function-calling.md) for multi-turn capabilities and routing across multiple schemas.

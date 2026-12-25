@@ -1,0 +1,138 @@
+# Reference: trigger_dev_docs_oidc_infisical
+> Source: https://trigger.dev/docs/oidc/infisical.md | Category: Modern_Web_JS_Runners
+
+---
+title: "Connect to Infisical"
+description: "Read secrets from Infisical using your task's workload identity."
+url: "https://trigger.dev/docs/oidc/infisical"
+last_updated: 2026-12-16
+section: "Documentation"
+group: "Fundamentals"
+related:
+  - title: "Connect to HashiCorp Vault"
+    url: "https://trigger.dev/docs/oidc/vault"
+    rel: previous
+  - title: "Connect to Doppler"
+    url: "https://trigger.dev/docs/oidc/doppler"
+    rel: next
+  - title: "Tasks: Overview"
+    url: "https://trigger.dev/docs/tasks/overview"
+    rel: sibling
+  - title: "schemaTask"
+    url: "https://trigger.dev/docs/tasks/schemaTask"
+    rel: sibling
+  - title: "Scheduled tasks (cron)"
+    url: "https://trigger.dev/docs/tasks/scheduled"
+    rel: sibling
+  - title: "Triggering"
+    url: "https://trigger.dev/docs/triggering"
+    rel: sibling
+  - title: "Runs"
+    url: "https://trigger.dev/docs/runs"
+    rel: sibling
+  - title: "API keys"
+    url: "https://trigger.dev/docs/apikeys"
+    rel: sibling
+  - title: "Custom API key access"
+    url: "https://trigger.dev/docs/apikeys/custom-access"
+    rel: sibling
+  - title: "Leaked API keys"
+    url: "https://trigger.dev/docs/apikeys/leaked-keys"
+    rel: sibling
+  - title: "OpenID Connect (OIDC)"
+    url: "https://trigger.dev/docs/oidc"
+    rel: sibling
+  - title: "Connect to AWS"
+    url: "https://trigger.dev/docs/oidc/aws"
+    rel: sibling
+---
+
+# Connect to Infisical
+
+> Read secrets from Infisical using your task's workload identity.
+
+Infisical support was added in **4.8.4**. Use `@trigger.dev/sdk` and the Trigger.dev CLI (`trigger.dev`) **4.8.4 or later**, then follow the [OIDC prerequisites](https://trigger.dev/docs/oidc.md#prerequisites).
+
+## Configure Infisical
+
+1. In Infisical, create a **Machine Identity** and enable [OIDC Auth](https://infisical.com/docs/documentation/platform/identities/oidc-auth/general).
+
+2. Go to the [OIDC](https://cloud.trigger.dev/_/oidc) page for your Trigger.dev environment and configure the identity with:
+
+   | Infisical field        | Value                                                                                                                     |
+   | ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+   | **OIDC Discovery URL** | Your issuer URL, `https://oidc.trigger.dev/YOUR_ORG_SLUG`. Use the base URL, without `/.well-known/openid-configuration`. |
+   | **Issuer**             | The same issuer URL.                                                                                                      |
+   | **Subject**            | The exact subject copied from the dashboard. No wildcard is needed.                                                       |
+   | **Audiences**          | Your Infisical site URL, for example `https://us.infisical.com`.                                                          |
+
+   Leave **CA Certificate** blank. Set **Access Token TTL** and **Access Token Max TTL** to **900 seconds (15 minutes)** rather than relying on the defaults.
+
+3. Add the identity to your Infisical project with read access only to the environments and secrets your task needs.
+
+## Read a secret in your task
+
+```bash
+npm install @trigger.dev/sdk@latest @infisical/sdk
+```
+
+```typescript
+import { task } from "@trigger.dev/sdk";
+import { infisicalAccessToken } from "@trigger.dev/sdk/oidc/infisical";
+import { InfisicalSDK } from "@infisical/sdk";
+
+export const useSecret = task({
+  id: "use-secret",
+  run: async () => {
+    const siteUrl = "https://us.infisical.com";
+    const { accessToken } = await infisicalAccessToken({
+      identityId: "YOUR_INFISICAL_MACHINE_IDENTITY_ID",
+      siteUrl,
+    });
+    const client = new InfisicalSDK({ siteUrl });
+    client.auth().accessToken(accessToken);
+
+    const secret = await client.secrets().getSecret({
+      projectId: "YOUR_INFISICAL_PROJECT_ID",
+      environment: "prod",
+      secretName: "API_KEY",
+    });
+    // Use secret.secretValue here. Never log or return it.
+  },
+});
+```
+
+`siteUrl` defaults to `https://us.infisical.com`. Set it to `https://eu.infisical.com` for EU, or your self-hosted instance's URL. The audience defaults to `siteUrl` without a trailing slash; pass `audience` if your identity expects a different value. Optional `organizationSlug` scopes the session to an **Infisical** organization the identity can access.
+
+The helper returns `{ accessToken, tokenType, expiresAt }` and does not cache tokens. Authenticate inside `run`, and call it again before `expiresAt` if your task needs access for longer than the configured token lifetime.
+
+## Restrict access to a single task
+
+The subject identifies an environment, so by default **every task in that environment** can authenticate as the identity. To allow only one task, add a claim binding for `task_id` in the identity's OIDC Auth settings:
+
+| Infisical field | Value                                                                  |
+| --------------- | ---------------------------------------------------------------------- |
+| **Subject**     | The exact subject copied from the dashboard.                           |
+| **Audiences**   | Your Infisical site URL, for example `https://us.infisical.com`.       |
+| **Claims**      | Key `task_id`, value set to the task's `id`, for example `use-secret`. |
+
+Trigger.dev sets `task_id` from the run that is executing when the token is requested. It does not come from the payload or from options passed to the helper, so another task in the same environment cannot request a token with this value. See [token claims](https://trigger.dev/docs/oidc.md#token-claims) for the other claims you can bind.
+
+No code changes are needed. The task authenticates with the same helper as above, and its `id` must match the bound value:
+
+```typescript
+export const useSecret = task({
+  id: "use-secret", // must match the task_id claim binding
+  run: async () => {
+    const { accessToken } = await infisicalAccessToken({
+      identityId: "YOUR_INFISICAL_MACHINE_IDENTITY_ID",
+    });
+    // ...
+  },
+});
+```
+
+- Infisical treats claim values as glob patterns. A task `id` that contains `*`, `?`, `[`, `]`, `{`, or `}` can match other tasks, so bind tasks whose `id` uses only letters, digits, hyphens, and underscores.
+- The binding uses the task's `id`, not the export name. Renaming the task's `id` causes authentication to fail until you update the binding.
+- Each identity's subject covers one environment. Create a separate identity for each environment the task runs in. For Preview environments, you can match all branches in a project with a subject such as `org:YOUR_ORG_ID:project:YOUR_PROJECT_REF:env:PREVIEW:*`.
+- This protects against other tasks in the environment, not against people who can deploy: anyone who can deploy to the environment can deploy a task with the same `id`.

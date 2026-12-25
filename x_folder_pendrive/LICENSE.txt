@@ -1,0 +1,15 @@
+AI Pocket Lab — Proprietary Hardware-Bound Software
+Copyright © 2026 braderdin. All Rights Reserved.
+
+PROPRIETARY & CONFIDENTIAL NOTICE:
+This repository and its compiled binaries are maintained strictly for private 
+development and automated CI/CD build workflows. 
+
+No part of this codebase, architecture, prompt engineering, or compiled binary 
+may be copied, cloned, reverse-engineered, decompiled, translated, modified, 
+redistributed, or used in any personal or commercial project without explicit 
+written authorization from the copyright holder (braderdin).
+
+Authorized deployment is strictly bound to licensed physical USB hardware 
+activated by the author. Unauthorized duplication or transfer to other storage 
+media is strictly prohibited.

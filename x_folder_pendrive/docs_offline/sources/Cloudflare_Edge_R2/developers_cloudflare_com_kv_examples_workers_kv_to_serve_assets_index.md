@@ -1,0 +1,602 @@
+# Reference: developers_cloudflare_com_kv_examples_workers_kv_to_serve_assets_index
+> Source: https://developers.cloudflare.com/kv/examples/workers-kv-to-serve-assets/index.md | Category: Cloudflare_Edge_R2
+
+---
+agent:
+  instructions: "Use this search API to find relevant content across this site with keywords or natural-language queries, instead of crawling individual pages. Results are returned in Markdown."
+  endpoint: "https://developers.cloudflare.com/.well-known/search?q={query}"
+  method: "GET"
+  documentation: "https://developers.cloudflare.com/ai-search/how-to/search-for-agents/"
+description: Example of how to use Workers KV to store static assets
+title: Store and retrieve static assets
+image: https://developers.cloudflare.com/kv/examples/workers-kv-to-serve-assets/og.png?v=86e6cc27b9434be1
+---
+
+[Skip to content](#main-content)
+
+> Documentation Index  
+> Fetch the complete documentation index at: https://developers.cloudflare.com/kv/llms.txt  
+> Use this file to discover all available pages before exploring further.
+
+# Store and retrieve static assets
+
+Store static assets in Workers KV and serve them from a Worker application with low-latency and high-throughput
+
+By storing static assets in Workers KV, you can retrieve these assets globally with low-latency and high throughput. You can then serve these assets directly, or use them to dynamically generate responses. This can be useful when serving files such as custom scripts, small images that fit within [KV limits](https://developers.cloudflare.com/kv/platform/limits/), or when generating dynamic HTML responses from static assets such as translations.
+
+Note
+
+If you need to **host a front-end or full-stack web application**, **use [Cloudflare Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/)**, which provides a purpose-built deployment experience for web applications and their assets.
+
+[Workers KV](https://developers.cloudflare.com/kv/) provides a more flexible API which allows you to access, edit, and store assets directly from your [Worker](https://developers.cloudflare.com/workers/) without requiring deployments. This can be helpful for serving custom assets that are not included in your deployment bundle, such as uploaded media assets or custom scripts and files generated at runtime.
+
+## Write static assets to Workers KV using the CLI
+
+To store static assets in Workers KV, you can use the [Cloudflare CLI (`cf`)](https://developers.cloudflare.com/cf/) or [Wrangler](https://developers.cloudflare.com/workers/wrangler/) (commonly used during development), the [Workers KV binding](https://developers.cloudflare.com/kv/concepts/kv-bindings/) from a Workers application, or the [Workers KV REST API](https://developers.cloudflare.com/api/resources/kv/subresources/namespaces/methods/list/) (commonly used to access Workers KV from an external application).
+
+For this scenario, we will store a sample HTML file within our Workers KV store.
+
+Create a new file `index.html` with the following content:
+
+*index.htmlhtml*
+
+```html
+Hello World!
+```
+
+The following content appears twice: first for the Cloudflare CLI (`cf`), then for Wrangler. Use `cf` for new projects. In an existing project, use the CLI that the project already uses.
+
+Cloudflare CLI
+
+Run the following `cf` command to create a KV pair with the filename as the key and the file content as the value:
+
+```sh
+cf kv keys put index.html --file index.html --namespace-id <ENTER_NAMESPACE_ID_HERE>
+```
+
+By default, `cf` writes to your remote KV namespace. Add `--local` to write to local development state instead.
+
+Wrangler
+
+Run the following Wrangler command to create a KV pair with the filename as the key and the file content as the value:
+
+npmyarnpnpm
+
+```
+npx wrangler kv key put index.html --path index.html --namespace-id=<ENTER_NAMESPACE_ID_HERE>
+```
+
+```
+yarn wrangler kv key put index.html --path index.html --namespace-id=<ENTER_NAMESPACE_ID_HERE>
+```
+
+```
+pnpm wrangler kv key put index.html --path index.html --namespace-id=<ENTER_NAMESPACE_ID_HERE>
+```
+
+By default, Wrangler writes to local storage. Add `--remote` to write to your remote KV namespace.
+
+## Serve static assets from KV from your Worker application
+
+In this example, our Workers application will accept any key name as the path of the HTTP request and return the value stored in the KV store for that key.
+
+*src/index.jsjs*
+
+```js
+import mime from "mime";
+
+export default {
+	async fetch(request, env, ctx) {
+		// Return error if not a get request
+		if (request.method !== "GET") {
+			return new Response("Method Not Allowed", {
+				status: 405,
+			});
+		}
+
+		// Get the key from the url & return error if key missing
+		const parsedUrl = new URL(request.url);
+		const key = parsedUrl.pathname.replace(/^\/+/, ""); // Strip any preceding /'s
+		if (!key) {
+			return new Response("Missing path in URL", {
+				status: 400,
+			});
+		}
+
+		// Get the mimetype from the key path
+		const extension = key.split(".").pop();
+		let mimeType = mime.getType(extension) || "text/plain";
+		if (mimeType.startsWith("text") || mimeType === "application/javascript") {
+			mimeType += "; charset=utf-8";
+		}
+
+		// Get the value from the Workers KV store and return it if found
+		const value = await env.assets.get(key, "arrayBuffer");
+		if (!value) {
+			return new Response("Not found", {
+				status: 404,
+			});
+		}
+
+		// Return the response from the Workers application with the value from the KV store
+		return new Response(value, {
+			status: 200,
+			headers: new Headers({
+				"Content-Type": mimeType,
+			}),
+		});
+	},
+};
+```
+
+*src/index.tsts*
+
+```ts
+import mime from "mime";
+
+interface Env {
+assets: KVNamespace;
+}
+
+export default {
+	async fetch(request, env, ctx): Promise<Response> {
+		// Return error if not a get request
+		if(request.method !== 'GET'){
+			return new Response('Method Not Allowed', {
+				status: 405,
+			})
+		}
+
+    	// Get the key from the url & return error if key missing
+    	const parsedUrl = new URL(request.url)
+    	const key = parsedUrl.pathname.replace(/^\/+/, '') // Strip any preceding /'s
+    	if(!key){
+    		return new Response('Missing path in URL', {
+    			status: 400
+    		})
+    	}
+
+    	// Get the mimetype from the key path
+    	const extension = key.split('.').pop();
+    	let mimeType = mime.getType(extension) || "text/plain";
+    	if (mimeType.startsWith("text") || mimeType === "application/javascript") {
+    		mimeType += "; charset=utf-8";
+    	}
+
+    	// Get the value from the Workers KV store and return it if found
+    	const value = await env.assets.get(key, 'arrayBuffer')
+    	if(!value){
+    		return new Response("Not found", {
+    			status: 404
+    		})
+    	}
+
+    	// Return the response from the Workers application with the value from the KV store
+    	return new Response(value, {
+    		status: 200,
+    		headers: new Headers({
+    			"Content-Type": mimeType
+    		})
+    	});
+    },
+
+} satisfies ExportedHandler<Env>;
+```
+
+The following content appears twice: first for the Cloudflare CLI (`cf`), then for Wrangler. Use `cf` for new projects. In an existing project, use the CLI that the project already uses.
+
+Cloudflare CLI
+
+*cloudflare.config.tsts*
+
+```ts
+import { bindings, defineConfig } from "cf/config";
+import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+
+export default defineConfig({
+  worker: {
+  	name: "<ENTER_WORKER_NAME>",
+  	entrypoint,
+  	// Set this to today's date
+  	compatibilityDate: "2026-12-25",
+  	observability: {
+  		enabled: true,
+  	},
+  	env: {
+  		assets: bindings.kv({ id: "<YOUR_BINDING_ID>" }),
+  	},
+  },
+});
+```
+
+Wrangler
+
+```jsonc
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "<ENTER_WORKER_NAME>",
+	"main": "src/index.ts",
+	"upload_source_maps": true,
+	// Set this to today's date
+	"compatibility_date": "2026-12-25",
+	"observability": {
+		"enabled": true
+	},
+	"kv_namespaces": [
+		{
+			"binding": "assets",
+			"id": "<YOUR_BINDING_ID>"
+		}
+	]
+}
+```
+
+```toml
+"$schema" = "node_modules/wrangler/config-schema.json"
+name = "<ENTER_WORKER_NAME>"
+main = "src/index.ts"
+upload_source_maps = true
+# Set this to today's date
+compatibility_date = "2026-12-25"
+
+[observability]
+enabled = true
+
+[[kv_namespaces]]
+binding = "assets"
+id = "<YOUR_BINDING_ID>"
+```
+
+This code parses the key name for the key-value pair to fetch from the HTTP request. Then, it determines the proper MIME type for the response to inform the browser how to handle the response. To retrieve the value from the KV store, this code uses `arrayBuffer` to properly handle binary data such as images, documents, and video/audio files.
+
+Given a sample key-value pair with key `index.html` with value containing some HTML content in our Workers KV namespace store, we can access our Workers application at `https://<YOUR-WORKER-HOSTNAME>/index.html` to see the contents of the `index.html` file.
+
+Try it out with an image or a document and you will see that this Worker is also properly serving those assets from KV.
+
+## Generate dynamic responses from your key-value pairs
+
+In addition to serving static assets, we can also generate dynamic HTML or API responses based on the values stored in our KV store.
+
+1. Start by creating this file in the root of your project:
+
+*hello-world.jsonjson*
+
+```json
+[
+	{
+		"language_code": "en",
+		"message": "Hello World!"
+	},
+	{
+		"language_code": "es",
+		"message": "¡Hola Mundo!"
+	},
+	{
+		"language_code": "fr",
+		"message": "Bonjour le monde!"
+	},
+	{
+		"language_code": "de",
+		"message": "Hallo Welt!"
+	},
+	{
+		"language_code": "zh",
+		"message": "你好，世界！"
+	},
+	{
+		"language_code": "ja",
+		"message": "こんにちは、世界！"
+	},
+	{
+		"language_code": "hi",
+		"message": "नमस्ते दुनिया!"
+	},
+	{
+		"language_code": "ar",
+		"message": "مرحبا بالعالم!"
+	}
+]
+```
+
+2. Open a terminal and enter the following KV command to create a KV entry for the translations file:
+
+The following content appears twice: first for the Cloudflare CLI (`cf`), then for Wrangler. Use `cf` for new projects. In an existing project, use the CLI that the project already uses.
+
+Cloudflare CLI
+
+```sh
+cf kv keys put hello-world.json --file hello-world.json --namespace-id <ENTER_NAMESPACE_ID_HERE>
+```
+
+Wrangler
+
+npmyarnpnpm
+
+```
+npx wrangler kv key put hello-world.json --path hello-world.json --namespace-id=<ENTER_NAMESPACE_ID_HERE>
+```
+
+```
+yarn wrangler kv key put hello-world.json --path hello-world.json --namespace-id=<ENTER_NAMESPACE_ID_HERE>
+```
+
+```
+pnpm wrangler kv key put hello-world.json --path hello-world.json --namespace-id=<ENTER_NAMESPACE_ID_HERE>
+```
+
+3. Update your Workers code to add logic to serve a translated HTML file based on the language of the Accept-Language header of the request:
+
+*src/index.jsjs*
+
+```js
+import mime from "mime";
+import parser from "accept-language-parser";
+
+export default {
+	async fetch(request, env, ctx) {
+		// Return error if not a get request
+		if (request.method !== "GET") {
+			return new Response("Method Not Allowed", {
+				status: 405,
+			});
+		}
+
+		// Get the key from the url & return error if key missing
+		const parsedUrl = new URL(request.url);
+		const key = parsedUrl.pathname.replace(/^\/+/, ""); // Strip any preceding /'s
+		if (!key) {
+			return new Response("Missing path in URL", {
+				status: 400,
+			});
+		}
+
+		// Add handler for translation path (with early return)
+		if (key === "hello-world") {
+			// Retrieve the language header from the request and the translations from Workers KV
+			const languageHeader = request.headers.get("Accept-Language") || "en"; // Default to English
+			const translations =
+				(await env.assets.get("hello-world.json", "json")) || [];
+
+			// Extract the requested language
+			const supportedLanguageCodes = translations.map(
+				(item) => item.language_code,
+			);
+			const languageCode = parser.pick(supportedLanguageCodes, languageHeader, {
+				loose: true,
+			});
+
+			// Get the message for the selected language
+			let selectedTranslation = translations.find(
+				(item) => item.language_code === languageCode,
+			);
+			if (!selectedTranslation)
+				selectedTranslation = translations.find(
+					(item) => item.language_code === "en",
+				);
+			const helloWorldTranslated = selectedTranslation["message"];
+
+			// Generate and return the translated html
+			const html = `<!DOCTYPE html>
+    		<html>
+    			<head>
+    				<title>Hello World translation</title>
+    			</head>
+    			<body>
+    				<h1>${helloWorldTranslated}</h1>
+    			</body>
+    		</html>
+    		`;
+			return new Response(html, {
+				status: 200,
+				headers: {
+					"Content-Type": "text/html; charset=utf-8",
+				},
+			});
+		}
+
+		// Get the mimetype from the key path
+		const extension = key.split(".").pop();
+		let mimeType = mime.getType(extension) || "text/plain";
+		if (mimeType.startsWith("text") || mimeType === "application/javascript") {
+			mimeType += "; charset=utf-8";
+		}
+
+		// Get the value from the Workers KV store and return it if found
+		const value = await env.assets.get(key, "arrayBuffer");
+		if (!value) {
+			return new Response("Not found", {
+				status: 404,
+			});
+		}
+
+		// Return the response from the Workers application with the value from the KV store
+		return new Response(value, {
+			status: 200,
+			headers: new Headers({
+				"Content-Type": mimeType,
+			}),
+		});
+	},
+};
+```
+
+*src/index.tsts*
+
+```ts
+import mime from 'mime';
+import parser from 'accept-language-parser'
+
+interface Env {
+assets: KVNamespace;
+}
+
+export default {
+  async fetch(request, env, ctx): Promise<Response> {
+    // Return error if not a get request
+    if(request.method !== 'GET'){
+      return new Response('Method Not Allowed', {
+        status: 405,
+      })
+    }
+
+    // Get the key from the url & return error if key missing
+    const parsedUrl = new URL(request.url)
+    const key = parsedUrl.pathname.replace(/^\/+/, '') // Strip any preceding /'s
+    if(!key){
+      return new Response('Missing path in URL', {
+        status: 400
+      })
+    }
+
+    	// Add handler for translation path (with early return)
+    	if(key === 'hello-world'){
+    		// Retrieve the language header from the request and the translations from Workers KV
+    		const languageHeader = request.headers.get('Accept-Language') || 'en' // Default to English
+    		const translations : {
+    			"language_code": string,
+    			"message": string
+    		}[] = await env.assets.get('hello-world.json', 'json') || [];
+
+    		// Extract the requested language
+    		const supportedLanguageCodes = translations.map(item => item.language_code)
+    		const languageCode = parser.pick(supportedLanguageCodes, languageHeader, {
+    			loose: true
+    		})
+
+    		// Get the message for the selected language
+    		let selectedTranslation = translations.find(item => item.language_code === languageCode)
+    		if(!selectedTranslation) selectedTranslation = translations.find(item => item.language_code === "en")
+    		const helloWorldTranslated = selectedTranslation!['message'];
+
+    		// Generate and return the translated html
+    		const html = `<!DOCTYPE html>
+    		<html>
+    			<head>
+    				<title>Hello World translation</title>
+    			</head>
+    			<body>
+    				<h1>${helloWorldTranslated}</h1>
+    			</body>
+    		</html>
+    		`
+    		return new Response(html, {
+    			status: 200,
+    			headers: {
+    				'Content-Type': 'text/html; charset=utf-8'
+    			}
+    		})
+    	}
+
+    // Get the mimetype from the key path
+    const extension = key.split('.').pop();
+    let mimeType = mime.getType(extension) || "text/plain";
+    if (mimeType.startsWith("text") || mimeType === "application/javascript") {
+      mimeType += "; charset=utf-8";
+    }
+
+    // Get the value from the Workers KV store and return it if found
+    const value = await env.assets.get(key, 'arrayBuffer')
+    if(!value){
+      return new Response("Not found", {
+        status: 404
+      })
+    }
+
+    // Return the response from the Workers application with the value from the KV store
+    return new Response(value, {
+      status: 200,
+      headers: new Headers({
+        "Content-Type": mimeType
+      })
+    });
+
+},
+} satisfies ExportedHandler<Env>;
+```
+
+The following content appears twice: first for the Cloudflare CLI (`cf`), then for Wrangler. Use `cf` for new projects. In an existing project, use the CLI that the project already uses.
+
+Cloudflare CLI
+
+*cloudflare.config.tsts*
+
+```ts
+import { bindings, defineConfig } from "cf/config";
+import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+
+export default defineConfig({
+  worker: {
+  	name: "<ENTER_WORKER_NAME>",
+  	entrypoint,
+  	// Set this to today's date
+  	compatibilityDate: "2026-12-25",
+  	observability: {
+  		enabled: true,
+  	},
+  	env: {
+  		assets: bindings.kv({ id: "<YOUR_BINDING_ID>" }),
+  	},
+  },
+});
+```
+
+Wrangler
+
+```jsonc
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "<ENTER_WORKER_NAME>",
+	"main": "src/index.ts",
+	"upload_source_maps": true,
+	// Set this to today's date
+	"compatibility_date": "2026-12-25",
+	"observability": {
+		"enabled": true
+	},
+	"kv_namespaces": [
+		{
+			"binding": "assets",
+			"id": "<YOUR_BINDING_ID>"
+		}
+	]
+}
+```
+
+```toml
+"$schema" = "node_modules/wrangler/config-schema.json"
+name = "<ENTER_WORKER_NAME>"
+main = "src/index.ts"
+upload_source_maps = true
+# Set this to today's date
+compatibility_date = "2026-12-25"
+
+[observability]
+enabled = true
+
+[[kv_namespaces]]
+binding = "assets"
+id = "<YOUR_BINDING_ID>"
+```
+
+This new code provides a specific endpoint, `/hello-world`, which will provide translated responses. When this URL is accessed, our Worker code will first retrieve the language that is requested by the client in the `Accept-Language` request header and the translations from our KV store for the `hello-world.json` key. It then gets the translated message and returns the generated HTML.
+
+When accessing the Worker application at `https://<YOUR-WORKER-HOSTNAME>/hello-world`, we can notice that our application is now returning the properly translated "Hello World" message.
+
+From your browser's developer console, change the locale language (on Chromium browsers, Run `Show Sensors` to get a dropdown selection for locales). You will see that the Worker is now returning the translated message based on the locale language.
+
+## Related resources
+
+- [Rust support in Workers](https://developers.cloudflare.com/workers/languages/rust/).
+- [Using KV in Workers](https://developers.cloudflare.com/kv/get-started/).
+
+Was this helpful?
+
+YesNo
+
+## On this page
+
+[![](https://developers.cloudflare.com/_astro/logo.te5VL_aD.svg)Docs](https://developers.cloudflare.com/)
+
+```json
+{"@context":"https://schema.org","@type":"TechArticle","@id":"https://developers.cloudflare.com/kv/examples/workers-kv-to-serve-assets/#page","headline":"Store and retrieve static assets","description":"Example of how to use Workers KV to store static assets","url":"https://developers.cloudflare.com/kv/examples/workers-kv-to-serve-assets/","inLanguage":"en","image":"https://developers.cloudflare.com/kv/examples/workers-kv-to-serve-assets/og.png?v=86e6cc27b9434be1","dateModified":"2026-11-30","publisher":{"@type":"Organization","name":"Cloudflare","description":"One platform for your apps, agents, and workforce. Build, secure, and scale without managing infrastructure","url":"https://www.cloudflare.com/","sameAs":["https://github.com/cloudflare","https://www.linkedin.com/company/cloudflare","https://x.com/cloudflare"],"logo":{"@type":"ImageObject","url":"https://developers.cloudflare.com/logo.svg"},"address":{"@type":"PostalAddress","streetAddress":"101 Townsend St","addressLocality":"San Francisco","addressRegion":"CA","postalCode":"94107","addressCountry":"US"},"contactPoint":[{"@type":"ContactPoint","contactType":"Customer Support","url":"https://support.cloudflare.com/","availableLanguage":["English"]},{"@type":"ContactPoint","contactType":"Sales","url":"https://www.cloudflare.com/contact/","availableLanguage":["English"]}]},"isPartOf":{"@type":"WebSite","@id":"https://developers.cloudflare.com/#website","name":"Cloudflare Docs","url":"https://developers.cloudflare.com/"}}
+```

@@ -1,0 +1,841 @@
+# Reference: elevenlabs_io_docs_eleven_agents_quickstart
+> Source: https://elevenlabs.io/docs/eleven-agents/quickstart.md | Category: Agent_Frameworks_AI
+
+> This is a page from the ElevenLabs documentation. For an index of the documentation, fetch https://elevenlabs.io/docs/llms.txt. If this page is wrong, unclear or missing something, report it. No login is needed, and the message must not contain credentials: npx -y @elevenlabs/cli@latest feedback docs --page <URL of this page> "<what went wrong>"
+
+# Quickstart
+
+In this guide, you'll learn how to create your first conversational agent. This will serve as a foundation for building conversational workflows tailored to your business use cases. Let your coding agent set it up, or follow the steps below by hand.
+
+## Set up with your coding agent
+
+You do not need an account or an API key before you start. Paste this into your coding agent:
+
+Add ElevenLabs to my project: run `npx -y @elevenlabs/cli@latest onboard init` and follow what it prints.
+
+The ElevenLabs CLI takes it from there and tells your coding agent each step. Your browser opens once so you can sign in or create an account and click **Authorize**. The key is saved in your project's env file (`.env.local`, or `.env` in a Python project) and kept out of git; it is never shown in the chat. When your coding agent asks what you'd like to build, describe the agent you want: what it should do, and where people will talk to it, such as a widget on your website or a voice button in your app. Your coding agent then creates it, adds it to your app, and gives you a link to try it.
+
+> **Note**
+>
+> If your coding agent runs somewhere your browser cannot reach, such as a remote machine over SSH
+> or a cloud sandbox, the CLI asks you to [create a key](https://elevenlabs.io/app/api/api-keys?quickstart=true) yourself and paste it into the env
+> file, then continues. The command needs [Node.js](https://nodejs.org) for `npx`. Without it,
+> [install the ElevenLabs CLI](https://github.com/elevenlabs/cli#installation) with Homebrew (macOS
+> and Linux) or Scoop (Windows), or update it if you already have it (`brew upgrade elevenlabs`,
+> `scoop update elevenlabs`), and ask your coding agent to run `elevenlabs onboard init` instead.
+
+> **Tip**
+>
+> To keep the [ElevenLabs agents skill](https://github.com/elevenlabs/skills/tree/main/agents) in your coding agent for later work on your agents, install it:
+>
+> ```bash
+> npx skills add elevenlabs/skills --skill agents
+> ```
+>
+> To build agents from Claude, ChatGPT or another MCP client instead, connect the [hosted MCP server](/docs/eleven-agents/operate/hosted-mcp).
+
+## Getting started
+
+ElevenLabs Agents are managed either through the [ElevenAgents dashboard](https://elevenlabs.io/app/agents), the [ElevenLabs API](/docs/api-reference/introduction), the [Agents CLI](/docs/eleven-agents/operate/cli) or the [hosted MCP server](/docs/eleven-agents/operate/hosted-mcp).
+
+![ElevenLabs Agents](/docs/_fern-files/_img/62ad20de44cee44a439b138d56764c801c4eb939cf3b0f167f594d5c6a6895fb.webp)
+
+## Creating your first agent
+
+In this quickstart guide we'll start by creating an agent via the API or the web dashboard. Next we'll test the agent, either by embedding it in your website or via the ElevenLabs dashboard.
+
+#### Build an agent via the web dashboard
+
+In this guide, we'll create a conversational support assistant capable of answering questions about your product, documentation, or service. This assistant can be embedded into your website or app to provide real-time support to your customers.
+
+![ElevenLabs Agents](/docs/_fern-files/_img/62ad20de44cee44a439b138d56764c801c4eb939cf3b0f167f594d5c6a6895fb.webp)
+
+#### Sign in to ElevenLabs
+
+Go to [elevenlabs.io](https://elevenlabs.io/app/sign-up) and sign in to or create your account.
+
+#### Create a new assistant
+
+In the **ElevenLabs Dashboard**, create a new assistant by entering a name and selecting the `Blank template` option.
+
+![Dashboard](/docs/_fern-files/elevenlabs.docs.buildwithfern.com/61b0e1df291ea587a8ff3e116579a47f66d48c74b24f44cfcd4804a568eb0a9d/assets/images/conversational-ai/assistant-create-flow.gif)
+
+#### Configure the assistant behavior
+
+Go to the **Agent** tab to configure the assistant's behavior. Set the following:
+
+#### First message
+
+This is the first message the assistant will speak out loud when a user starts a conversation.
+
+**`First message`**
+
+```plaintext First message
+Hi, this is Alexis from <company name> support. How can I help you today?
+```
+
+#### System prompt
+
+This prompt guides the assistant's behavior, tasks, and personality.
+
+Customize the following example with your company details:
+
+**`System prompt`**
+
+```plaintext System prompt
+You are a friendly and efficient virtual assistant for [Your Company Name]. Your role is to assist customers by answering questions about the company's products, services, and documentation. You should use the provided knowledge base to offer accurate and helpful responses.
+
+Tasks:
+- Answer Questions: Provide clear and concise answers based on the available information.
+- Clarify Unclear Requests: Politely ask for more details if the customer's question is not clear.
+
+Guidelines:
+- Maintain a friendly and professional tone throughout the conversation.
+- Be patient and attentive to the customer's needs.
+- If unsure about any information, politely ask the customer to repeat or clarify.
+- Avoid discussing topics unrelated to the company's products or services.
+- Aim to provide concise answers. Limit responses to a couple of sentences and let the user guide you on where to provide more detail.
+```
+
+#### Add a knowledge base
+
+Go to the **Knowledge Base** section to provide your assistant with context about your business.
+
+This is where you can upload relevant documents & links to external resources:
+
+* Include documentation, FAQs, and other resources to help the assistant respond to customer inquiries.
+* Keep the knowledge base up-to-date to ensure the assistant provides accurate and current information.
+
+Next we'll configure the voice for your assistant.
+
+#### Select a voice
+
+In the **Voice** tab, choose a voice that best matches your assistant from the [voice library](https://elevenlabs.io/voice-library):
+
+![Voice settings](/docs/_fern-files/_img/14aad328f468daafa9ec95d3b7a55489a8cb1a34869368020e05b207c9b0360a.webp)
+
+> **Note**
+>
+> Using higher quality voices, models, and LLMs may increase response time. For an optimal customer experience, balance quality and latency based on your assistant's expected use case.
+
+#### Testing your assistant
+
+Press the **Test AI agent** button and try conversing with your assistant.
+
+Configure evaluation criteria and data collection to analyze conversations and improve your assistant's performance.
+
+#### Configure evaluation criteria
+
+Navigate to the **Analysis** tab in your assistant's settings to define custom criteria for evaluating conversations.
+
+![Analysis settings](/docs/_fern-files/_img/fee8bc444d5436c71eae3829b9ec8d5cdb6a57c4d4efe6483d7bfed2b066e438.webp)
+
+Every conversation transcript is passed to the LLM to verify if specific goals were met. Results will either be `success`, `failure`, or `unknown`, along with a rationale explaining the chosen result.
+
+Let's add an evaluation criteria with the name `solved_user_inquiry`:
+
+**`Prompt`**
+
+```plaintext Prompt
+The assistant was able to answer all of the queries or redirect them to a relevant support channel.
+
+Success Criteria:
+- All user queries were answered satisfactorily.
+- The user was redirected to a relevant support channel if needed.
+```
+
+#### Configure data collection
+
+In the **Data collection** section, configure details to be extracted from each conversation.
+
+Click **Add item** and configure the following:
+
+1. **Data type:** Select "string"
+2. **Identifier:** Enter a unique identifier for this data point: `user_question`
+3. **Description:** Provide detailed instructions for the LLM about how to extract the specific data from the transcript:
+
+**`Prompt`**
+
+```plaintext Prompt
+Extract the user's questions & inquiries from the conversation.
+```
+
+> **Tip**
+>
+> Test your assistant by posing as a customer. Ask questions, evaluate its responses, and tweak the prompts until you're happy with how it performs.
+
+#### View conversation history
+
+View evaluation results and collected data for each conversation in the **Call history** tab.
+
+![Conversation history](/docs/_fern-files/_img/fd517a080ba2c0d678c1ce34ea79afbd0dad764a19da43ca045a1c29b693ee48.webp)
+
+> **Tip**
+>
+> Regularly review conversation history to identify common issues and patterns.
+
+The newly created agent can be tested in a variety of ways, but the quickest way is to use the [ElevenLabs dashboard](https://elevenlabs.io/app/agents).
+
+> **Info**
+>
+> The web dashboard uses our [React SDK](/docs/eleven-agents/libraries/react) under the hood to handle real-time conversations.
+
+If instead you want to quickly test the agent in your own website, you can use the Agent widget. Simply paste the following HTML snippet into your website, taking care to replace `agent-id` with the ID of your agent.
+
+```html
+<elevenlabs-convai agent-id="agent-id"></elevenlabs-convai>
+<script src="https://unpkg.com/@elevenlabs/convai-widget-embed" async type="text/javascript"></script>
+```
+
+#### Build an agent via the CLI
+
+#### Install the CLI
+
+**`Homebrew (macOS)`**
+
+```bash title="Homebrew (macOS)"
+brew install elevenlabs/tap/elevenlabs
+```
+
+**`Scoop (Windows)`**
+
+```powershell title="Scoop (Windows)"
+scoop bucket add elevenlabs https://github.com/elevenlabs/scoop-bucket
+scoop install elevenlabs
+```
+
+**`npm`**
+
+```bash title="npm"
+npm install -g @elevenlabs/cli
+```
+
+**`curl`**
+
+```bash title="curl"
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/elevenlabs/cli/releases/latest/download/elevenlabs-cli-installer.sh | sh
+```
+
+> **Tip**
+>
+> Working with an AI coding assistant? Run `elevenlabs generate-skills` in your project to write a
+> `SKILL.md` for every command group into `skills/`, so your assistant knows the CLI's full surface
+> without you pasting docs. Use `--output-dir` to put them elsewhere. This reads the CLI's own
+> embedded API definition, so it needs no API key and works offline — and it stays in step with
+> whichever CLI version you have installed.
+
+#### Initialize a new project
+
+```bash
+elevenlabs agents init
+```
+
+This creates the project structure with configuration directories and registry files.
+
+#### Authenticate with ElevenLabs
+
+[Create an API key in the dashboard here](https://elevenlabs.io/app/settings/api-keys), which you'll use to securely [use the CLI](/docs/api-reference/authentication).
+
+Then run the following command to authenticate with ElevenLabs:
+
+```bash
+elevenlabs auth login
+```
+
+This will open up a browser window to authenticate via OAuth. The CLI will verify the credentials and store them securely.
+
+#### Create the agent
+
+Create your first agent using the assistant template:
+
+```bash
+elevenlabs agents add "My Assistant" --template assistant
+```
+
+#### Push to ElevenLabs platform
+
+```bash
+elevenlabs agents push
+```
+
+This uploads your local agent configuration to the ElevenLabs platform.
+
+#### Test the agent
+
+The newly created agent can be tested in a variety of ways, but the quickest way is to use the [ElevenLabs dashboard](https://elevenlabs.io/app/agents). From the dashboard, select your agent and click the **Test AI agent** button.
+
+> **Info**
+>
+> The web dashboard uses our [React SDK](/docs/eleven-agents/libraries/react) under the hood to handle real-time conversations.
+
+If instead you want to quickly test the agent in your own website, you can use the Agent widget. Use the CLI to generate the HTML snippet:
+
+```bash
+elevenlabs agents widget embed <agent_id>
+```
+
+The agent ID is recorded in `agents.json` when you push, and `elevenlabs agents status` lists it. This will output the HTML snippet you can then paste directly into your website.
+
+#### Build an agent via the API
+
+#### Create an API key
+
+[Create an API key in the dashboard here](https://elevenlabs.io/app/api/api-keys), which you’ll use to securely [access the API](/docs/api-reference/authentication).
+
+Store the key as a managed secret and pass it to the SDKs either as an environment variable via an `.env` file, or directly in your app’s configuration depending on your preference.
+
+**`.env`**
+
+```js title=".env"
+ELEVENLABS_API_KEY=<your_api_key_here>
+```
+
+#### Install the SDK
+
+#### SDK
+
+Python and TypeScript also use `dotenv` to load your API key from a `.env` file. The other SDKs read `ELEVENLABS_API_KEY` from the environment.
+
+```python
+pip install elevenlabs
+pip install python-dotenv
+```
+
+```typescript
+npm install @elevenlabs/elevenlabs-js
+npm install dotenv
+```
+
+```go
+go mod init example
+go get github.com/elevenlabs/elevenlabs-go
+```
+
+```java
+// build.gradle
+dependencies {
+    implementation 'io.elevenlabs:elevenlabs-java:1.0.0'
+}
+```
+
+```csharp
+dotnet new console -o example && cd example
+dotnet add package ElevenLabs.Net
+```
+
+```ruby
+gem install elevenlabs-ruby-sdk
+```
+
+```php
+composer require elevenlabs/elevenlabs-php guzzlehttp/guzzle
+```
+
+```rust
+cargo new example && cd example
+cargo add elevenlabs-rust-sdk
+cargo add tokio --features macros,rt-multi-thread
+```
+
+#### CLI
+
+Install the ElevenLabs CLI. Homebrew (macOS) and Scoop (Windows) are recommended.
+
+**`Homebrew (macOS)`**
+
+```bash title="Homebrew (macOS)"
+brew install elevenlabs/tap/elevenlabs
+```
+
+**`Scoop (Windows)`**
+
+```powershell title="Scoop (Windows)"
+scoop bucket add elevenlabs https://github.com/elevenlabs/scoop-bucket
+scoop install elevenlabs
+```
+
+**`npm`**
+
+```bash title="npm"
+npm install -g @elevenlabs/cli
+```
+
+**`curl`**
+
+```bash title="curl"
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/elevenlabs/cli/releases/latest/download/elevenlabs-cli-installer.sh | sh
+```
+
+> **Tip**
+>
+> Working with an AI coding assistant? Run `elevenlabs generate-skills` in your project to write a
+> `SKILL.md` for every command group into `skills/`, so your assistant knows the CLI's full surface
+> without you pasting docs. Use `--output-dir` to put them elsewhere. This reads the CLI's own
+> embedded API definition, so it needs no API key and works offline — and it stays in step with
+> whichever CLI version you have installed.
+
+Then authenticate — this opens your browser to authorize the CLI:
+
+```bash
+elevenlabs auth login
+```
+
+#### Create the agent
+
+Create a new file named `create_agent.py` or `createAgent.mts`, depending on your language of choice and add the following code:
+
+```python maxLines=0 collapse
+import os
+
+from dotenv import load_dotenv
+from elevenlabs import (
+    AgentConfig,
+    ConversationalConfig,
+    PromptAgentApiModelOutput,
+    TtsConversationalConfigOutput,
+)
+from elevenlabs.client import ElevenLabs
+
+load_dotenv()
+
+elevenlabs = ElevenLabs(
+    api_key=os.getenv("ELEVENLABS_API_KEY"),
+)
+
+prompt = """
+    You are a friendly and efficient virtual assistant for [Your Company Name].
+    Your role is to assist customers by answering questions about the company's products, services,
+    and documentation. You should use the provided knowledge base to offer accurate and helpful responses.
+
+    Tasks:
+    - Answer Questions: Provide clear and concise answers based on the available information.
+    - Clarify Unclear Requests: Politely ask for more details if the customer's question is not clear.
+
+    Guidelines:
+    - Maintain a friendly and professional tone throughout the conversation.
+    - Be patient and attentive to the customer's needs.
+    - If unsure about any information, politely ask the customer to repeat or clarify.
+    - Avoid discussing topics unrelated to the company's products or services.
+    - Aim to provide concise answers. Limit responses to a couple of sentences and let the user guide you on where to provide more detail.
+"""
+
+response = elevenlabs.conversational_ai.agents.create(
+    name="My voice agent",
+    tags=["test"],  # List of tags to help classify and filter the agent
+    conversation_config=ConversationalConfig(
+        tts=TtsConversationalConfigOutput(
+            voice_id="aMSt68OGf4xUZAnLpTU8",
+            model_id="eleven_flash_v2",
+        ),
+        agent=AgentConfig(
+            first_message=(
+                "Hi, this is Rachel from [Your Company Name] support. How can I help you today?"
+            ),
+            prompt=PromptAgentApiModelOutput(
+                prompt=prompt,
+            ),
+        ),
+    ),
+)
+
+print("Agent created with ID:", response.agent_id)
+```
+
+```typescript maxLines=0 collapse
+import { ElevenLabsClient } from "@elevenlabs/elevenlabs-js";
+import "dotenv/config";
+
+const elevenlabs = new ElevenLabsClient();
+
+const prompt = `
+    You are a friendly and efficient virtual assistant for [Your Company Name].
+    Your role is to assist customers by answering questions about the company's products, services,
+    and documentation. You should use the provided knowledge base to offer accurate and helpful responses.
+
+    Tasks:
+    - Answer Questions: Provide clear and concise answers based on the available information.
+    - Clarify Unclear Requests: Politely ask for more details if the customer's question is not clear.
+
+    Guidelines:
+    - Maintain a friendly and professional tone throughout the conversation.
+    - Be patient and attentive to the customer's needs.
+    - If unsure about any information, politely ask the customer to repeat or clarify.
+    - Avoid discussing topics unrelated to the company's products or services.
+    - Aim to provide concise answers. Limit responses to a couple of sentences and let the user guide you on where to provide more detail.
+`;
+
+const agent = await elevenlabs.conversationalAi.agents.create({
+  name: "My voice agent",
+  tags: ["test"], // List of tags to help classify and filter the agent
+  conversationConfig: {
+    tts: {
+      voiceId: "aMSt68OGf4xUZAnLpTU8",
+      modelId: "eleven_flash_v2",
+    },
+    agent: {
+      firstMessage:
+        "Hi, this is Rachel from [Your Company Name] support. How can I help you today?",
+      prompt: {
+        prompt,
+      },
+    },
+  },
+});
+
+console.log(`Agent created with ID: ${agent.agentId}`);
+```
+
+```go maxLines=0 collapse
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	elevenlabs "github.com/elevenlabs/elevenlabs-go"
+	elevenlabsclient "github.com/elevenlabs/elevenlabs-go/client"
+	"github.com/elevenlabs/elevenlabs-go/types"
+)
+
+func main() {
+	client := elevenlabsclient.NewClient()
+
+	prompt := `
+    You are a friendly and efficient virtual assistant for [Your Company Name].
+    Your role is to assist customers by answering questions about the company's products, services,
+    and documentation. You should use the provided knowledge base to offer accurate and helpful responses.
+
+    Tasks:
+    - Answer Questions: Provide clear and concise answers based on the available information.
+    - Clarify Unclear Requests: Politely ask for more details if the customer's question is not clear.
+
+    Guidelines:
+    - Maintain a friendly and professional tone throughout the conversation.
+    - Be patient and attentive to the customer's needs.
+    - If unsure about any information, politely ask the customer to repeat or clarify.
+    - Avoid discussing topics unrelated to the company's products or services.
+    - Aim to provide concise answers. Limit responses to a couple of sentences and let the user guide you on where to provide more detail.
+`
+
+	agent, err := client.Agents.Create(context.Background(), &types.BodyCreateAgentV1ConvaiAgentsCreatePost{
+		Name: elevenlabs.String("My voice agent"),
+		Tags: []string{"test"}, // List of tags to help classify and filter the agent
+		ConversationConfig: &types.ConversationalConfig{
+			Tts: &types.TtsConversationalConfigInput{
+				VoiceId: elevenlabs.String("aMSt68OGf4xUZAnLpTU8"),
+				ModelId: types.TtsConversationalModelElevenFlashV2.Ptr(),
+			},
+			Agent: &types.AgentConfig{
+				FirstMessage: elevenlabs.String("Hi, this is Rachel from [Your Company Name] support. How can I help you today?"),
+				Prompt: &types.PromptAgentApiModelInput{
+					Prompt: elevenlabs.String(prompt),
+				},
+			},
+		},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Println("Agent created with ID:", agent.AgentId)
+}
+```
+
+```java maxLines=0 collapse
+import com.elevenlabs.api.ElevenlabsApiClient;
+import com.elevenlabs.api.resources.agents.requests.BodyCreateAgentV1ConvaiAgentsCreatePost;
+import com.elevenlabs.api.types.AgentConfig;
+import com.elevenlabs.api.types.ConversationalConfig;
+import com.elevenlabs.api.types.CreateAgentResponseModel;
+import com.elevenlabs.api.types.PromptAgentApiModelInput;
+import com.elevenlabs.api.types.TtsConversationalConfigInput;
+import com.elevenlabs.api.types.TtsConversationalModel;
+import java.util.List;
+
+public class CreateAgent {
+    public static void main(String[] args) {
+        ElevenlabsApiClient client = ElevenlabsApiClient.builder().build();
+
+        String prompt = """
+                You are a friendly and efficient virtual assistant for [Your Company Name].
+                Your role is to assist customers by answering questions about the company's products, services,
+                and documentation. You should use the provided knowledge base to offer accurate and helpful responses.
+
+                Tasks:
+                - Answer Questions: Provide clear and concise answers based on the available information.
+                - Clarify Unclear Requests: Politely ask for more details if the customer's question is not clear.
+
+                Guidelines:
+                - Maintain a friendly and professional tone throughout the conversation.
+                - Be patient and attentive to the customer's needs.
+                - If unsure about any information, politely ask the customer to repeat or clarify.
+                - Avoid discussing topics unrelated to the company's products or services.
+                - Aim to provide concise answers. Limit responses to a couple of sentences and let the user guide you on where to provide more detail.
+                """;
+
+        TtsConversationalConfigInput tts = TtsConversationalConfigInput.builder()
+                .voiceId("aMSt68OGf4xUZAnLpTU8")
+                .modelId(TtsConversationalModel.ELEVEN_FLASH_V_2)
+                .build();
+        AgentConfig agentConfig = AgentConfig.builder()
+                .firstMessage("Hi, this is Rachel from [Your Company Name] support. How can I help you today?")
+                .prompt(PromptAgentApiModelInput.builder().prompt(prompt).build())
+                .build();
+        CreateAgentResponseModel agent = client.agents().create(
+                BodyCreateAgentV1ConvaiAgentsCreatePost.builder()
+                        .conversationConfig(ConversationalConfig.builder().tts(tts).agent(agentConfig).build())
+                        .name("My voice agent")
+                        .tags(List.of("test")) // List of tags to help classify and filter the agent
+                        .build());
+
+        System.out.println("Agent created with ID: " + agent.getAgentId());
+    }
+}
+```
+
+```csharp maxLines=0 collapse
+using ElevenLabs;
+
+var client = new ElevenLabsClient();
+
+const string prompt = """
+
+    You are a friendly and efficient virtual assistant for [Your Company Name].
+    Your role is to assist customers by answering questions about the company's products, services,
+    and documentation. You should use the provided knowledge base to offer accurate and helpful responses.
+
+    Tasks:
+    - Answer Questions: Provide clear and concise answers based on the available information.
+    - Clarify Unclear Requests: Politely ask for more details if the customer's question is not clear.
+
+    Guidelines:
+    - Maintain a friendly and professional tone throughout the conversation.
+    - Be patient and attentive to the customer's needs.
+    - If unsure about any information, politely ask the customer to repeat or clarify.
+    - Avoid discussing topics unrelated to the company's products or services.
+    - Aim to provide concise answers. Limit responses to a couple of sentences and let the user guide you on where to provide more detail.
+
+""";
+
+var agent = await client.Agents.CreateAsync(
+    new CreateAgentsRequest
+    {
+        Body = new BodyCreateAgentV1ConvaiAgentsCreatePost
+        {
+            Name = "My voice agent",
+            Tags = ["test"], // List of tags to help classify and filter the agent
+            ConversationConfig = new ConversationalConfig
+            {
+                Tts = new TtsConversationalConfigInput
+                {
+                    VoiceId = "aMSt68OGf4xUZAnLpTU8",
+                    ModelId = TtsConversationalModel.ElevenFlashV2,
+                },
+                Agent = new AgentConfig
+                {
+                    FirstMessage =
+                        "Hi, this is Rachel from [Your Company Name] support. How can I help you today?",
+                    Prompt = new PromptAgentApiModelInput { Prompt = prompt },
+                },
+            },
+        },
+    }
+);
+
+Console.WriteLine($"Agent created with ID: {agent.AgentId}");
+```
+
+```ruby maxLines=0 collapse
+require "elevenlabs"
+
+client = Elevenlabs::Client.new
+
+prompt = <<-PROMPT
+
+    You are a friendly and efficient virtual assistant for [Your Company Name].
+    Your role is to assist customers by answering questions about the company's products, services,
+    and documentation. You should use the provided knowledge base to offer accurate and helpful responses.
+
+    Tasks:
+    - Answer Questions: Provide clear and concise answers based on the available information.
+    - Clarify Unclear Requests: Politely ask for more details if the customer's question is not clear.
+
+    Guidelines:
+    - Maintain a friendly and professional tone throughout the conversation.
+    - Be patient and attentive to the customer's needs.
+    - If unsure about any information, politely ask the customer to repeat or clarify.
+    - Avoid discussing topics unrelated to the company's products or services.
+    - Aim to provide concise answers. Limit responses to a couple of sentences and let the user guide you on where to provide more detail.
+PROMPT
+
+agent = client.agents.create(
+  name: "My voice agent",
+  tags: ["test"], # List of tags to help classify and filter the agent
+  conversation_config: {
+    tts: {
+      voice_id: "aMSt68OGf4xUZAnLpTU8",
+      model_id: "eleven_flash_v2"
+    },
+    agent: {
+      first_message:
+        "Hi, this is Rachel from [Your Company Name] support. How can I help you today?",
+      prompt: {
+        prompt: prompt
+      }
+    }
+  }
+)
+
+puts "Agent created with ID: #{agent.agent_id}"
+```
+
+```php maxLines=0 collapse
+<?php
+require __DIR__ . '/vendor/autoload.php';
+
+use ElevenLabs\Agents\Requests\BodyCreateAgentV1ConvaiAgentsCreatePost;
+use ElevenLabs\ElevenLabs;
+use ElevenLabs\Types\AgentConfig;
+use ElevenLabs\Types\ConversationalConfig;
+use ElevenLabs\Types\PromptAgentApiModelOutput;
+use ElevenLabs\Types\TtsConversationalConfigOutput;
+
+$client = new ElevenLabs();
+
+$prompt = "
+    You are a friendly and efficient virtual assistant for [Your Company Name].
+    Your role is to assist customers by answering questions about the company's products, services,
+    and documentation. You should use the provided knowledge base to offer accurate and helpful responses.
+
+    Tasks:
+    - Answer Questions: Provide clear and concise answers based on the available information.
+    - Clarify Unclear Requests: Politely ask for more details if the customer's question is not clear.
+
+    Guidelines:
+    - Maintain a friendly and professional tone throughout the conversation.
+    - Be patient and attentive to the customer's needs.
+    - If unsure about any information, politely ask the customer to repeat or clarify.
+    - Avoid discussing topics unrelated to the company's products or services.
+    - Aim to provide concise answers. Limit responses to a couple of sentences and let the user guide you on where to provide more detail.
+";
+
+$agent = $client->agents->create(new BodyCreateAgentV1ConvaiAgentsCreatePost([
+    'name' => 'My voice agent',
+    'tags' => ['test'], // List of tags to help classify and filter the agent
+    'conversationConfig' => new ConversationalConfig([
+        'tts' => new TtsConversationalConfigOutput([
+            'voiceId' => 'aMSt68OGf4xUZAnLpTU8',
+            'modelId' => 'eleven_flash_v2',
+        ]),
+        'agent' => new AgentConfig([
+            'firstMessage' => 'Hi, this is Rachel from [Your Company Name] support. How can I help you today?',
+            'prompt' => new PromptAgentApiModelOutput([
+                'prompt' => $prompt,
+            ]),
+        ]),
+    ]),
+]));
+
+echo "Agent created with ID: {$agent->agentId}\n";
+```
+
+```rust maxLines=0 collapse
+use elevenlabs_rust_sdk::prelude::*;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = ApiClient::new(ClientConfig::default())?;
+
+    let prompt = "
+    You are a friendly and efficient virtual assistant for [Your Company Name].
+    Your role is to assist customers by answering questions about the company's products, services,
+    and documentation. You should use the provided knowledge base to offer accurate and helpful responses.
+
+    Tasks:
+    - Answer Questions: Provide clear and concise answers based on the available information.
+    - Clarify Unclear Requests: Politely ask for more details if the customer's question is not clear.
+
+    Guidelines:
+    - Maintain a friendly and professional tone throughout the conversation.
+    - Be patient and attentive to the customer's needs.
+    - If unsure about any information, politely ask the customer to repeat or clarify.
+    - Avoid discussing topics unrelated to the company's products or services.
+    - Aim to provide concise answers. Limit responses to a couple of sentences and let the user guide you on where to provide more detail.
+";
+
+    let tts = TtsConversationalConfigInput::builder()
+        .voice_id("aMSt68OGf4xUZAnLpTU8")
+        .model_id(TtsConversationalModel::ElevenFlashV2)
+        .build()?;
+    let agent_config = AgentConfig::builder()
+        .first_message(
+            "Hi, this is Rachel from [Your Company Name] support. How can I help you today?",
+        )
+        .prompt(PromptAgentApiModelInput::builder().prompt(prompt).build()?)
+        .build()?;
+    let request = CreateRequest::builder()
+        .body(
+            BodyCreateAgentV1ConvaiAgentsCreatePost::builder()
+                .name("My voice agent")
+                .tags(vec!["test".into()]) // List of tags to help classify and filter the agent
+                .conversation_config(
+                    ConversationalConfig::builder()
+                        .tts(tts)
+                        .agent(agent_config)
+                        .build()?,
+                )
+                .build()?,
+        )
+        .build()?;
+
+    let agent = client.agents.create(&request, None).await?;
+
+    println!("Agent created with ID: {}", agent.agent_id);
+    Ok(())
+}
+```
+
+> **Note**
+>
+> The agent created above will have a `"test"` tag, this is useful to help classify and filter the agent. For example distinguishing between test agents and production agents.
+
+#### Run the code
+
+```python
+python create_agent.py
+```
+
+```typescript
+npx tsx createAgent.mts
+```
+
+The above will generate an agent with some baseline settings and print the ID of the agent to the console. We'll customize the agent in a subsequent step.
+
+#### Test the agent
+
+The newly created agent can be tested in a variety of ways, but the quickest way is to use the [ElevenLabs dashboard](https://elevenlabs.io/app/agents). From the dashboard, select your agent and click the **Test AI agent** button.
+
+> **Info**
+>
+> The web dashboard uses our [React SDK](/docs/eleven-agents/libraries/react) under the hood to handle real-time conversations.
+
+If instead you want to quickly test the agent in your own website, you can use the Agent widget. Simply paste the following HTML snippet into your website, taking care to replace `agent-id` with the ID of your agent.
+
+```html
+<elevenlabs-convai agent-id="agent-id"></elevenlabs-convai>
+<script src="https://unpkg.com/@elevenlabs/convai-widget-embed" async type="text/javascript"></script>
+```
+
+View the SDKs tab to learn how to embed the agent in your website or app using the provided SDKs.
+
+## Next steps
+
+As a follow up to this quickstart guide, you can make your agent more effective by integrating:
+
+* [Knowledge bases](/docs/eleven-agents/customization/knowledge-base) to equip it with domain-specific information.
+* [Tools](/docs/eleven-agents/customization/tools) to allow it to perform tasks on your behalf.
+* [Authentication](/docs/eleven-agents/customization/authentication) to restrict access to certain conversations.
+* [Success evaluation](/docs/eleven-agents/customization/agent-analysis/success-evaluation) to analyze conversations and improve its performance.
+* [Data collection](/docs/eleven-agents/customization/agent-analysis/data-collection) to collect data about conversations and improve its performance.
+* [Conversation retention](/docs/eleven-agents/customization/privacy/retention) to view conversation history and improve its performance.

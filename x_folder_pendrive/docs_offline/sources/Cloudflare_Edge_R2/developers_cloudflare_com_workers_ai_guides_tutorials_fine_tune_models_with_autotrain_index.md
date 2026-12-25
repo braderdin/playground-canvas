@@ -1,0 +1,162 @@
+# Reference: developers_cloudflare_com_workers_ai_guides_tutorials_fine_tune_models_with_autotrain_index
+> Source: https://developers.cloudflare.com/workers-ai/guides/tutorials/fine-tune-models-with-autotrain/index.md | Category: Cloudflare_Edge_R2
+
+---
+agent:
+  instructions: "Use this search API to find relevant content across this site with keywords or natural-language queries, instead of crawling individual pages. Results are returned in Markdown."
+  endpoint: "https://developers.cloudflare.com/.well-known/search?q={query}"
+  method: "GET"
+  documentation: "https://developers.cloudflare.com/ai-search/how-to/search-for-agents/"
+description: Fine-tuning AI models with LoRA adapters on Workers AI allows adding custom training data, like for LLM finetuning.
+title: Fine Tune Models With AutoTrain from HuggingFace
+image: https://developers.cloudflare.com/workers-ai/guides/tutorials/fine-tune-models-with-autotrain/og.png?v=b0b15ca1c67a6587
+---
+
+[Skip to content](#main-content)
+
+> Documentation Index  
+> Fetch the complete documentation index at: https://developers.cloudflare.com/workers-ai/llms.txt  
+> Use this file to discover all available pages before exploring further.
+
+# Fine Tune Models With AutoTrain from HuggingFace
+
+Fine tuning an AI model gives you the opportunity to add additional training data to the model. Workers AI allows for [Low-Rank Adaptation, LoRA, adapters](https://developers.cloudflare.com/workers-ai/features/fine-tunes/loras/) that will allow you to finetune our models.
+
+In this tutorial, we will explore how to create our own LoRAs. We will focus on [LLM Finetuning using AutoTrain ↗︎](https://huggingface.co/docs/autotrain/llm_finetuning).
+
+## 1. Create a CSV file with your training data
+
+Start by creating a CSV, Comma Separated Values, file. This file will only have one column named `text`. Set the header by adding the word `text` on a line by itself.
+
+Now you need to figure out what you want to add to your model.
+
+Example formats are below:
+
+```text
+### Human: What is the meaning of life? ### Assistant: 42.
+```
+
+If your training row contains newlines, you should wrap it with quotes.
+
+```text
+"human: What is the meaning of life? \n bot: 42."
+```
+
+Different models, like Mistral, will provide a specific [chat template/instruction format ↗︎](https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.1#instruction-format)
+
+```text
+<s>[INST] What is the meaning of life? [/INST] 42</s>
+```
+
+## 2. Configure the HuggingFace Autotrain Advanced Notebook
+
+Open the [HuggingFace Autotrain Advanced Notebook ↗︎](https://colab.research.google.com/github/huggingface/autotrain-advanced/blob/main/colabs/AutoTrain_LLM.ipynb)
+
+In order to give your AutoTrain ample memory, you will need to choose a different Runtime. From the menu at the top of the Notebook choose Runtime > Change Runtime Type. Choose A100.
+
+Note
+
+These GPUs will cost money. A typical AutoTrain session typically costs less than $1 USD.
+
+The notebook contains a few interactive sections that we will need to change.
+
+### Project Config
+
+Modify the following fields
+
+- **project\_name**: Choose a descriptive name for you to remember later
+- **model\_name**: Choose from one of the official HuggingFace base models that we support:
+  - `mistralai/Mistral-7B-Instruct-v0.2`
+  - `google/gemma-2b-it`
+  - `google/gemma-7b-it`
+  - `meta-llama/llama-2-7b-chat-hf`
+
+### Optional Section: Push to Hub
+
+Although not required to use AutoTrain, creating a [HuggingFace account ↗︎](https://huggingface.co/join) will help you keep your finetune artifacts in a handy repository for you to refer to later.
+
+If you do not perform the HuggingFace setup you can still download your files from the Notebook.
+
+Follow the instructions [in the notebook ↗︎](https://colab.research.google.com/github/huggingface/autotrain-advanced/blob/main/colabs/AutoTrain_LLM.ipynb) to create an account and token if necessary.
+
+### Section: Hyperparameters
+
+We only need to change a few of these fields to ensure things work on Cloudflare Workers AI.
+
+- **quantization**: Change the drop down to `none`
+- **lora-r**: Change the value to `8`
+
+Caution
+
+At the time of this writing, changing the quantization field breaks the code generation. You may need to edit the code and put quotes around the value.
+
+Change the line that says `quantization = none` to `quantization = "none"`.
+
+## 3. Upload your CSV file to the Notebook
+
+Notebooks have a folder structure which you can access by clicking the folder icon on the left hand navigation bar.
+
+Create a folder named data.
+
+You can drag your CSV file into the notebook.
+
+Ensure that it is named **train.csv**
+
+## 4. Execute the Notebook
+
+In the Notebook menu, choose Runtime > Run All.
+
+It will run through each cell of the notebook, first doing installations, then configuring and running your AutoTrain session.
+
+This might take some time depending on the size of your train.csv file.
+
+If you encounter the following error, it is caused by an Out of Memory error. You might want to change your runtime to a bigger GPU backend.
+
+```bash
+subprocess.CalledProcessError: Command '['/usr/bin/python3', '-m', 'autotrain.trainers.clm', '--training_config', 'blog-instruct/training_params.json']' died with <Signals.SIGKILL: 9>.
+```
+
+## 5. Download The LoRA
+
+### Optional: HuggingFace
+
+If you pushed to HuggingFace you will find your new model card that you named in **project\_name** above. Your model card is private by default. Navigate to the files and download the files listed below.
+
+### Notebook
+
+In your Notebook you can also find the needed files. A new folder that matches your **project\_name** will be there.
+
+Download the following files:
+
+- `adapter_model.safetensors`
+- `adapter_config.json`
+
+## 6. Update Adapter Config
+
+You need to add one line to your `adapter_config.json` that you downloaded.
+
+`"model_type": "mistral"`
+
+Where `model_type` is the architecture. Current valid values are `mistral`, `gemma`, and `llama`.
+
+## 7. Upload the Fine Tune to your Cloudflare Account
+
+Now that you have your files, you can add them to your account.
+
+You can use the [CLI or REST API](https://developers.cloudflare.com/workers-ai/features/fine-tunes/loras/).
+
+## 8. Use your Fine Tune in your Generations
+
+After you have your new fine tune all set up, you are ready to [put it to use in your inference requests](https://developers.cloudflare.com/workers-ai/features/fine-tunes/loras/#running-inference-with-loras).
+
+Was this helpful?
+
+YesNo
+
+## On this page
+
+[![](https://developers.cloudflare.com/_astro/logo.te5VL_aD.svg)Docs](https://developers.cloudflare.com/)
+
+```json
+{"@context":"https://schema.org","@type":"TechArticle","@id":"https://developers.cloudflare.com/workers-ai/guides/tutorials/fine-tune-models-with-autotrain/#page","headline":"Fine Tune Models With AutoTrain from HuggingFace","description":"Fine-tuning AI models with LoRA adapters on Workers AI allows adding custom training data, like for LLM finetuning.","url":"https://developers.cloudflare.com/workers-ai/guides/tutorials/fine-tune-models-with-autotrain/","inLanguage":"en","image":"https://developers.cloudflare.com/workers-ai/guides/tutorials/fine-tune-models-with-autotrain/og.png?v=b0b15ca1c67a6587","dateModified":"2026-12-08","publisher":{"@type":"Organization","name":"Cloudflare","description":"One platform for your apps, agents, and workforce. Build, secure, and scale without managing infrastructure","url":"https://www.cloudflare.com/","sameAs":["https://github.com/cloudflare","https://www.linkedin.com/company/cloudflare","https://x.com/cloudflare"],"logo":{"@type":"ImageObject","url":"https://developers.cloudflare.com/logo.svg"},"address":{"@type":"PostalAddress","streetAddress":"101 Townsend St","addressLocality":"San Francisco","addressRegion":"CA","postalCode":"94107","addressCountry":"US"},"contactPoint":[{"@type":"ContactPoint","contactType":"Customer Support","url":"https://support.cloudflare.com/","availableLanguage":["English"]},{"@type":"ContactPoint","contactType":"Sales","url":"https://www.cloudflare.com/contact/","availableLanguage":["English"]}]},"isPartOf":{"@type":"WebSite","@id":"https://developers.cloudflare.com/#website","name":"Cloudflare Docs","url":"https://developers.cloudflare.com/"},"keywords":["AI","LLM"]}
+```

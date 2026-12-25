@@ -1,0 +1,52 @@
+# Reference: developers_cloudflare_com_style_guide_documentation_content_strategy_component_attributes_dynam
+> Source: https://developers.cloudflare.com/style-guide/documentation-content-strategy/component-attributes/dynamic-lists/index.md | Category: Cloudflare_Edge_R2
+
+---
+agent:
+  instructions: "Use this search API to find relevant content across this site with keywords or natural-language queries, instead of crawling individual pages. Results are returned in Markdown."
+  endpoint: "https://developers.cloudflare.com/.well-known/search?q={query}"
+  method: "GET"
+  documentation: "https://developers.cloudflare.com/ai-search/how-to/search-for-agents/"
+description: Use dynamic lists in documentation.
+title: Dynamic lists
+image: https://developers.cloudflare.com/style-guide/documentation-content-strategy/component-attributes/dynamic-lists/og.png?v=0b9f5d193ffab163
+---
+
+[Skip to content](#main-content)
+
+> Documentation Index  
+> Fetch the complete documentation index at: https://developers.cloudflare.com/style-guide/llms.txt  
+> Use this file to discover all available pages before exploring further.
+
+# Dynamic lists
+
+## Definition
+
+Dynamic lists automatically add or remove elements based on set criteria.
+
+## Used in
+
+When at all possible, Cloudflare seeks to avoid creating static representations of dynamic options.
+
+## Structure
+
+Potential examples include:
+
+- Exhaustive listing of fields
+- Replicating API content in developer docs
+- Maintaining lists of potential options in the UI (i.e., Alert types)
+- Verified Bots
+
+The preferred approach would be speak more generally to the categories or specific, high-value fields.
+
+Was this helpful?
+
+YesNo
+
+## On this page
+
+[![](https://developers.cloudflare.com/_astro/logo.te5VL_aD.svg)Docs](https://developers.cloudflare.com/)
+
+```json
+{"@context":"https://schema.org","@type":"TechArticle","@id":"https://developers.cloudflare.com/style-guide/documentation-content-strategy/component-attributes/dynamic-lists/#page","headline":"Dynamic lists","description":"Use dynamic lists in documentation.","url":"https://developers.cloudflare.com/style-guide/documentation-content-strategy/component-attributes/dynamic-lists/","inLanguage":"en","image":"https://developers.cloudflare.com/style-guide/documentation-content-strategy/component-attributes/dynamic-lists/og.png?v=0b9f5d193ffab163","dateModified":"2026-04-24","publisher":{"@type":"Organization","name":"Cloudflare","description":"One platform for your apps, agents, and workforce. Build, secure, and scale without managing infrastructure","url":"https://www.cloudflare.com/","sameAs":["https://github.com/cloudflare","https://www.linkedin.com/company/cloudflare","https://x.com/cloudflare"],"logo":{"@type":"ImageObject","url":"https://developers.cloudflare.com/logo.svg"},"address":{"@type":"PostalAddress","streetAddress":"101 Townsend St","addressLocality":"San Francisco","addressRegion":"CA","postalCode":"94107","addressCountry":"US"},"contactPoint":[{"@type":"ContactPoint","contactType":"Customer Support","url":"https://support.cloudflare.com/","availableLanguage":["English"]},{"@type":"ContactPoint","contactType":"Sales","url":"https://www.cloudflare.com/contact/","availableLanguage":["English"]}]},"isPartOf":{"@type":"WebSite","@id":"https://developers.cloudflare.com/#website","name":"Cloudflare Docs","url":"https://developers.cloudflare.com/"}}
+```

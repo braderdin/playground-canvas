@@ -1,0 +1,220 @@
+# Reference: trigger_dev_docs_ai_observability
+> Source: https://trigger.dev/docs/ai/observability.md | Category: Modern_Web_JS_Runners
+
+---
+title: "LLM observability"
+description: "Capture Vercel AI SDK calls in a task as spans in the run trace, with model, token usage, cost, and latency. Link calls to prompt versions and query usage across runs."
+url: "https://trigger.dev/docs/ai/observability"
+last_updated: 2026-12-10
+section: "Documentation"
+group: "Agents"
+related:
+  - title: "Prompts"
+    url: "https://trigger.dev/docs/ai/prompts"
+    rel: previous
+  - title: "Build evals with tasks"
+    url: "https://trigger.dev/docs/ai/evals"
+    rel: next
+  - title: "AI Agents"
+    url: "https://trigger.dev/docs/ai-chat/overview"
+    rel: sibling
+  - title: "Quick Start"
+    url: "https://trigger.dev/docs/ai-chat/quick-start"
+    rel: sibling
+  - title: "Migrate from an AI SDK route handler"
+    url: "https://trigger.dev/docs/ai-chat/migrating-from-a-route-handler"
+    rel: sibling
+  - title: "Anatomy of an agent"
+    url: "https://trigger.dev/docs/ai-chat/anatomy"
+    rel: sibling
+  - title: "Backend"
+    url: "https://trigger.dev/docs/ai-chat/backend"
+    rel: sibling
+  - title: "Lifecycle hooks"
+    url: "https://trigger.dev/docs/ai-chat/lifecycle-hooks"
+    rel: sibling
+  - title: "Tools"
+    url: "https://trigger.dev/docs/ai-chat/tools"
+    rel: sibling
+  - title: "Frontend"
+    url: "https://trigger.dev/docs/ai-chat/frontend"
+    rel: sibling
+  - title: "Server-Side Chat"
+    url: "https://trigger.dev/docs/ai-chat/server-chat"
+    rel: sibling
+  - title: "Sessions"
+    url: "https://trigger.dev/docs/ai-chat/sessions"
+    rel: sibling
+---
+
+# LLM observability
+
+> Capture Vercel AI SDK calls in a task as spans in the run trace, with model, token usage, cost, and latency. Link calls to prompt versions and query usage across runs.
+
+**LLM observability turns a Vercel AI SDK call inside a task into its own span in the run trace, next to your logs and other spans.** Each span carries the model, provider, input, output, and total token counts, cost, and latency, so you can see what each generation did and what it cost without leaving the run.
+
+Everything shows up inline in the run trace you already use to debug runs. There is no separate product and no dashboard to set up.
+
+> [!NOTE]
+> Observability only covers [Vercel AI SDK](https://ai-sdk.dev) functions (`generateText`, `streamText`, `generateObject`). On AI SDK 5 and 6 it's opt-in per call. On AI SDK 7, once the `@ai-sdk/otel` adapter is registered, every call is traced, including its prompts and responses, unless you pass `telemetry: { isEnabled: false }`. Calls you make with a raw `fetch`, a provider's own SDK, or any other HTTP client are not captured automatically.
+
+## Turn it on
+
+There is nothing to configure on the Trigger.dev side. What you add to your code depends on your AI SDK version.
+
+### AI SDK 7
+
+AI SDK 7 moved span emission out of `ai` core into the `@ai-sdk/otel` adapter. In a task, install `@ai-sdk/otel` and register it once yourself with `registerTelemetry()`, for example at the top of your task file. Then set `telemetry: { isEnabled: true }` on the AI SDK call.
+
+```ts /trigger/summarize.ts
+import { task } from "@trigger.dev/sdk";
+import { generateText, registerTelemetry } from "ai";
+import { OpenTelemetry } from "@ai-sdk/otel";
+import { openai } from "@ai-sdk/openai";
+
+registerTelemetry(new OpenTelemetry());
+
+export const summarize = task({
+  id: "summarize",
+  run: async (payload: { text: string }) => {
+    const result = await generateText({
+      model: openai("gpt-6-luna"),
+      prompt: `Summarize the following text:\n\n${payload.text}`,
+      telemetry: { isEnabled: true },
+    });
+
+    return { summary: result.text };
+  },
+});
+```
+
+Once the adapter is registered, AI SDK 7 traces every call by default, so the per-call flag is optional. To leave a call out, pass `telemetry: { isEnabled: false }`. `telemetry` is the non-deprecated name for `experimental_telemetry`, which AI SDK 7 still accepts.
+
+Register the adapter the same way in projects with [`chat.agent()`](https://trigger.dev/docs/ai-chat/overview.md) runs too: the static import is what includes `@ai-sdk/otel` in your deployed bundle. `chat.agent()` detects the existing registration and won't add a second one.
+
+### AI SDK 5 and 6
+
+On AI SDK 5 and 6, `ai` core emits spans directly and no adapter is needed. Set `experimental_telemetry: { isEnabled: true }` on the call instead. These versions don't have the `telemetry` option.
+
+### See the span
+
+Trigger the task and open the run. The `generateText` call appears as a span in the trace. `streamText` and `generateObject` work the same way. On AI SDK 5 and 6, add the same `experimental_telemetry` flag to each call you want captured.
+
+## What each span shows
+
+Open an AI generation span in the run trace to get a dedicated inspector with three tabs:
+
+- **Overview**: model, provider, token usage, cost, and a preview of the input and output.
+- **Messages**: the full message thread, including the system prompt and any tool results.
+- **Tools**: the tool definitions passed to the model, plus every tool call the model made with its arguments.
+
+A fourth **Prompt** tab appears when the call is linked to an [AI Prompt](https://trigger.dev/docs/ai/prompts.md) (see below).
+
+## Link a call to its prompt
+
+If you manage prompts with [AI Prompts](https://trigger.dev/docs/ai/prompts.md), resolve the prompt and spread `toAISDKTelemetry()` into the call. This sets `experimental_telemetry` for you and links the span back to the exact prompt version that produced it.
+
+> [!NOTE]
+> Prompt linking currently works on AI SDK 5 and 6. On AI SDK 7, the metadata from `toAISDKTelemetry()` doesn't reach the span yet, so the call is traced but isn't linked to its prompt version or given the custom attributes.
+
+```ts /trigger/support.ts
+import { task, prompts } from "@trigger.dev/sdk";
+import { generateText } from "ai";
+import { openai } from "@ai-sdk/openai";
+import type { supportPrompt } from "./prompts";
+
+export const handleSupport = task({
+  id: "handle-support",
+  run: async (payload: { name: string; plan: string; issue: string }) => {
+    const resolved = await prompts.resolve<typeof supportPrompt>("customer-support", {
+      customerName: payload.name,
+      plan: payload.plan,
+      issue: payload.issue,
+    });
+
+    const result = await generateText({
+      model: openai(resolved.model ?? "gpt-6-luna"),
+      system: resolved.text,
+      prompt: payload.issue,
+      ...resolved.toAISDKTelemetry(),
+    });
+
+    return { response: result.text };
+  },
+});
+```
+
+The span's **Prompt** tab now shows the linked template, its version, and the input variables the prompt was resolved with.
+
+Pass custom attributes to `toAISDKTelemetry()` to tag the span with your own metadata:
+
+```ts
+const result = await generateText({
+  model: openai(resolved.model ?? "gpt-6-luna"),
+  system: resolved.text,
+  prompt: payload.issue,
+  ...resolved.toAISDKTelemetry({
+    "task.type": "summarization",
+    "customer.tier": "enterprise",
+  }),
+});
+```
+
+Custom attributes are stored on the span's `metadata`, so you can filter or group by them in TRQL, for example `metadata['task.type']`.
+
+> [!NOTE]
+> When you build an agent with `chat.agent()` and store a prompt with `chat.prompt.set()`, `chat.toStreamTextOptions()` sets `experimental_telemetry` for you, so those generations are captured without adding the flag by hand. Without a stored prompt, set `experimental_telemetry` on the call yourself. See [Prompts](https://trigger.dev/docs/ai/prompts.md#using-with-chat-agent).
+
+## Query usage across runs
+
+Every captured generation is also written to the `llm_metrics` table, which you can query with [TRQL](https://trigger.dev/docs/observability/query.md). This lets you aggregate token usage, cost, and latency across many runs rather than inspecting one span at a time.
+
+Cost and token usage by model:
+
+```sql
+SELECT
+  response_model,
+  gen_ai_system AS provider,
+  count() AS calls,
+  sum(total_tokens) AS tokens,
+  round(sum(total_cost), 4) AS cost_usd
+FROM llm_metrics
+GROUP BY response_model, gen_ai_system
+ORDER BY cost_usd DESC
+LIMIT 20
+```
+
+Spend per task:
+
+```sql
+SELECT
+  task_identifier,
+  sum(input_tokens) AS input_tokens,
+  sum(output_tokens) AS output_tokens,
+  round(sum(total_cost), 4) AS cost_usd
+FROM llm_metrics
+GROUP BY task_identifier
+ORDER BY cost_usd DESC
+LIMIT 20
+```
+
+Cost by prompt version, when calls are linked to an [AI Prompt](https://trigger.dev/docs/ai/prompts.md):
+
+```sql
+SELECT
+  prompt_slug,
+  prompt_version,
+  count() AS calls,
+  round(sum(total_cost), 4) AS cost_usd
+FROM llm_metrics
+WHERE prompt_slug != ''
+GROUP BY prompt_slug, prompt_version
+ORDER BY prompt_slug, prompt_version
+```
+
+Set the time window with the query's [period filter](https://trigger.dev/docs/observability/query.md#time-ranges) rather than in the SQL itself. Run these from the [Query dashboard](https://trigger.dev/docs/observability/query.md#using-the-query-dashboard), the SDK with `query.execute()`, or the REST API. `llm_metrics` also exposes `ms_to_first_chunk` and `tokens_per_second` for latency and throughput, plus `finish_reason`, `request_model`, `cached_read_tokens`, `reasoning_tokens`, and per-direction `input_cost` / `output_cost` for finer breakdowns.
+
+## Next steps
+
+- [Prompts](https://trigger.dev/docs/ai/prompts.md): Version prompts as code and link generations to the exact prompt version that produced them.
+- [Query (TRQL)](https://trigger.dev/docs/observability/query.md): Write custom queries against your runs, metrics, and LLM usage.

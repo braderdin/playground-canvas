@@ -505,3 +505,54 @@ button {
   body { height: auto; overflow: auto; }
   .topbar { flex-wrap: wrap; }
 }
+
+/* KAD LESEN BERSIH & FOOTER HAK CIPTA */
+.lic-panel {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lic-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+.lic-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px 10px;
+}
+.lic-card span {
+  display: block;
+  font-size: 9.5px;
+  color: var(--muted);
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+.lic-card strong {
+  font-size: 12px;
+  color: var(--text);
+}
+.lic-notice-box {
+  background: #0d1420;
+  border: 1px solid #263854;
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  padding: 9px 11px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+.app-footer {
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  padding: 4px 12px;
+  font-size: 10px;
+  color: var(--muted);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

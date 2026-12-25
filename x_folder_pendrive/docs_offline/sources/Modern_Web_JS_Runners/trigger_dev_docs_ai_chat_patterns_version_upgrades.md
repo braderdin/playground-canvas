@@ -1,0 +1,350 @@
+# Reference: trigger_dev_docs_ai_chat_patterns_version_upgrades
+> Source: https://trigger.dev/docs/ai-chat/patterns/version-upgrades.md | Category: Modern_Web_JS_Runners
+
+---
+title: "Version upgrades"
+description: "Move chat agent sessions to a new deployment: follow the pin with versionSkew (follow, follow-mid-turn, hold), upgrade on your own rule with chat.requestUpgrade(), or hand over with chat.endAndContinue()."
+url: "https://trigger.dev/docs/ai-chat/patterns/version-upgrades"
+last_updated: 2026-11-26
+section: "Documentation"
+group: "Agents"
+related:
+  - title: "Sub-Agents"
+    url: "https://trigger.dev/docs/ai-chat/patterns/sub-agents"
+    rel: previous
+  - title: "Moving a running turn"
+    url: "https://trigger.dev/docs/ai-chat/patterns/mid-turn-handover"
+    rel: next
+  - title: "AI Agents"
+    url: "https://trigger.dev/docs/ai-chat/overview"
+    rel: sibling
+  - title: "Quick Start"
+    url: "https://trigger.dev/docs/ai-chat/quick-start"
+    rel: sibling
+  - title: "Migrate from an AI SDK route handler"
+    url: "https://trigger.dev/docs/ai-chat/migrating-from-a-route-handler"
+    rel: sibling
+  - title: "Anatomy of an agent"
+    url: "https://trigger.dev/docs/ai-chat/anatomy"
+    rel: sibling
+  - title: "Backend"
+    url: "https://trigger.dev/docs/ai-chat/backend"
+    rel: sibling
+  - title: "Lifecycle hooks"
+    url: "https://trigger.dev/docs/ai-chat/lifecycle-hooks"
+    rel: sibling
+  - title: "Tools"
+    url: "https://trigger.dev/docs/ai-chat/tools"
+    rel: sibling
+  - title: "Frontend"
+    url: "https://trigger.dev/docs/ai-chat/frontend"
+    rel: sibling
+  - title: "Server-Side Chat"
+    url: "https://trigger.dev/docs/ai-chat/server-chat"
+    rel: sibling
+  - title: "Sessions"
+    url: "https://trigger.dev/docs/ai-chat/sessions"
+    rel: sibling
+---
+
+# Version upgrades
+
+> Move chat agent sessions to a new deployment: follow the pin with versionSkew (follow, follow-mid-turn, hold), upgrade on your own rule with chat.requestUpgrade(), or hand over with chat.endAndContinue().
+
+Chat agent runs are pinned to the worker version they started on. When you deploy a new version, suspended runs resume on the **old** code. If your deploy includes breaking changes (new tools, changed schemas, updated API contracts), this can cause issues.
+
+`chat.requestUpgrade()` is the managed upgrade signal for `chat.agent()` and the `chat.createSession()` iterator. Fully hand-rolled custom agents use `chat.endAndContinue()` between turns to immediately hand the Session to a new run.
+
+## Which tool to use
+
+| Tool                                                                                                  | Moves a session when                                                                                                                                                                                                           | Use it for                                                                                                                  |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| [Version skew protection](https://trigger.dev/docs/deployment/atomic-deployment.md#chat-sessions)     | The app re-pins the session to the deployment its build names                                                                                                                                                                  | Keeping each conversation on the agent version its frontend expects                                                         |
+| [`versionSkew`](https://trigger.dev/docs/ai-chat/patterns/version-upgrades.md#staying-put)            | `"follow"` (default): at the next turn after the pin changes. `"follow-mid-turn"`: also [moves a running turn](https://trigger.dev/docs/ai-chat/patterns/mid-turn-handover.md) below the threshold. `"hold"`: never on its own | Choosing, per agent, how eagerly it follows                                                                                 |
+| [`chat.requestUpgrade()`](https://trigger.dev/docs/ai-chat/patterns/version-upgrades.md#how-it-works) | Your code decides                                                                                                                                                                                                              | Your own rule, like a [contract version](https://trigger.dev/docs/ai-chat/patterns/version-upgrades.md#contract-versioning) |
+| [Skew protection threshold](https://trigger.dev/docs/deployment/skew-protection-threshold.md)         | Once, for every session below a version                                                                                                                                                                                        | Moving everything older after a deployment that fixes a break                                                               |
+
+> [!NOTE]
+> If your sessions are pinned by [version skew
+> protection](https://trigger.dev/docs/deployment/atomic-deployment.md#chat-sessions), you do not need this page to move a
+> conversation onto a new deployment. A pinned session follows its pin on its own: when the stored
+> `externalDeploymentId` stops naming the deployment a run is on, the agent hands over at the next
+> turn boundary. Set [`versionSkew: "hold"`](https://trigger.dev/docs/ai-chat/patterns/version-upgrades.md#staying-put) to turn that off for one agent.
+>
+> Read on for the cases that are still yours to decide: leaving a pin for a version nobody named,
+> a session that was never pinned, and hand-rolled custom agents.
+
+To move every older session in an environment to the current deployment once, whatever it's pinned
+to (after a deployment that fixes a break, for example), set the [skew protection
+threshold](https://trigger.dev/docs/deployment/skew-protection-threshold.md).
+
+## How it works
+
+When `chat.requestUpgrade()` is called in `onTurnStart` or `onValidateMessages`:
+
+1. `run()` is **skipped**, so no response is generated on old code
+2. The agent calls the server-side `endAndContinueSession` endpoint, which atomically swaps the Session's `currentRunId` to a freshly-triggered run on the latest deployment (optimistic-claim against `currentRunVersion`)
+3. The new run picks up the conversation and produces the response
+4. The transport's existing SSE subscription to `session.out` keeps receiving chunks across the swap, with no client-side reconnect
+
+The new run lives on the **same Session** as the old one. `chatId` is the durable identity; only the underlying `currentRunId` rotates. The audit log records the new run with `reason: "upgrade"`.
+
+### What "the latest deployment" means
+
+The handoff clears the session's [external deployment id](https://trigger.dev/docs/deployment/atomic-deployment.md#chat-sessions) so the new run can land on the current version: re-applying the pin the agent just rejected would make the upgrade impossible. The cleared pin is persisted on the session, so the next continuation doesn't fall back to it either.
+
+To move to a specific deployment rather than to whatever is current, name it:
+
+```ts
+chat.requestUpgrade({ externalDeploymentId: clientData.commitSha });
+```
+
+That is usually what you want when the client told you which build it is on: it upgrades to the version the client expects instead of merely to the newest one.
+
+> [!WARNING]
+> `lockToVersion` is a different thing and is **never** cleared. A session started with an explicit
+> `lockToVersion` re-applies it on every run including upgrade handoffs, so `chat.requestUpgrade()`
+> cannot escape it: the new run lands on the same version the old one did. Use the external
+> deployment id if you want a pin an agent can opt out of.
+
+Called during a turn (from `run()`, a tool or `chat.defer()`), the turn stops after the step it is on and the new run continues the same reply, as described in [moving a running turn](https://trigger.dev/docs/ai-chat/patterns/mid-turn-handover.md). If no step follows, or `streamText` doesn't get the agent's step hook, the turn finishes and the next message starts the continuation on the same session.
+
+```mermaid
+sequenceDiagram
+  participant User
+  participant Transport
+  participant Session as session.in
+  participant RunV1 as Run (v1)
+  participant RunV2 as Run (v2)
+
+  User->>Transport: send message
+  Transport->>Session: append message
+  Session->>RunV1: input stream
+  RunV1->>RunV1: onTurnStart → requestUpgrade()
+  RunV1->>RunV2: end-and-continue triggers the successor
+  RunV1-->>Transport: trigger:upgrade-required (filtered, no re-send)
+  RunV1->>RunV1: exit (run() never called, message left unacknowledged)
+  Session->>RunV2: same message, replayed on boot
+  RunV2-->>Transport: response stream (same session.out)
+  Transport-->>User: response (seamless)
+```
+
+## Contract versioning
+
+Define an explicit version for the contract between your frontend and agent. The frontend sends a `protocolVersion` via `clientData`, and the agent declares which versions it supports. When a breaking change ships (new tools, changed data parts, updated response format), bump the version.
+
+This gives you full control: the frontend can be backwards-compatible across multiple agent versions, and the agent only upgrades when it sees a version it doesn't support.
+
+```tsx title="app/components/Chat.tsx"
+import { useTriggerChatTransport } from "@trigger.dev/sdk/chat/react";
+import { useChat } from "@ai-sdk/react";
+
+export function Chat() {
+  const transport = useTriggerChatTransport({
+    task: "my-chat",
+    accessToken: ({ chatId }) => mintChatAccessToken(chatId),
+    startSession: ({ chatId, clientData }) =>
+      startChatSession({ chatId, clientData }),
+    // Bump this when you ship a breaking change to the chat UI or tools
+    clientData: { userId: user.id, protocolVersion: "v2" },
+  });
+
+  const { messages, sendMessage } = useChat({ transport });
+  // ...
+}
+```
+
+On the agent side, declare which versions the current code supports:
+
+```ts
+import { chat } from "@trigger.dev/sdk/ai";
+
+import { anthropic } from "@ai-sdk/anthropic";
+
+// The set of frontend protocol versions this agent code supports.
+// When you deploy a breaking change, remove old versions from this set.
+const SUPPORTED_VERSIONS = new Set(["v2", "v3"]);
+
+export const myChat = chat
+  .withClientData({
+    schema: z.object({
+      userId: z.string(),
+      protocolVersion: z.string(),
+    }),
+  })
+  .agent({
+    id: "my-chat",
+    onTurnStart: async ({ clientData }) => {
+      if (clientData?.protocolVersion && !SUPPORTED_VERSIONS.has(clientData.protocolVersion)) {
+        chat.requestUpgrade();
+      }
+    },
+    run: async ({ messages, signal, streamText }) => {
+      return streamText({ model: anthropic("claude-sonnet-5-5"), messages, abortSignal: signal });
+    },
+  });
+```
+
+The transport includes `clientData` in every payload (the initial trigger and subsequent records on the session's `.in` channel), so the agent always has the current value.
+
+This pattern is useful when:
+
+- Your frontend is backwards-compatible across several agent versions, but occasionally ships breaking changes
+- You want explicit control over when upgrades happen rather than upgrading on every deploy
+- Multiple frontend versions may be active at the same time (e.g., users with cached tabs)
+
+## Auto-detect from build ID (Next.js / Vercel)
+
+> [!WARNING]
+> You probably don't need this any more. If your sessions are pinned, following the pin is the
+> built-in behaviour and it needs no `clientData` and no `chat.local`. Reach for the recipe below
+> only when you want to upgrade on a signal the pin doesn't carry: a frontend build id that moves
+> independently of the deployment your app names.
+
+For automatic upgrade on every deploy, pass your platform's build ID via `clientData` instead of a manual version. The agent stores the ID from the first message and upgrades when it changes:
+
+```tsx title="app/components/Chat.tsx"
+// Vercel sets this at build time, or use your own build ID
+const APP_VERSION = process.env.NEXT_PUBLIC_VERCEL_DEPLOYMENT_ID
+  ?? process.env.NEXT_PUBLIC_BUILD_ID
+  ?? "dev";
+
+export function Chat() {
+  const transport = useTriggerChatTransport({
+    task: "my-chat",
+    accessToken: ({ chatId }) => mintChatAccessToken(chatId),
+    startSession: ({ chatId, clientData }) =>
+      startChatSession({ chatId, clientData }),
+    clientData: { userId: user.id, appVersion: APP_VERSION },
+  });
+  // ...
+}
+```
+
+```ts title="trigger/chat.ts"
+const initialAppVersion = chat.local<{ version: string }>({ id: "appVersion" });
+
+export const myChat = chat
+  .withClientData({
+    schema: z.object({
+      userId: z.string(),
+      appVersion: z.string(),
+    }),
+  })
+  .agent({
+    id: "my-chat",
+    onBoot: async ({ clientData }) => {
+      initialAppVersion.init({ version: clientData.appVersion });
+    },
+    onTurnStart: async ({ clientData }) => {
+      if (clientData?.appVersion && clientData.appVersion !== initialAppVersion.version) {
+        chat.requestUpgrade();
+      }
+    },
+    run: async ({ messages, signal, streamText }) => {
+      return streamText({ model: anthropic("claude-sonnet-5-5"), messages, abortSignal: signal });
+    },
+  });
+```
+
+This upgrades on **every** deploy, not just breaking changes. Good for fast-moving projects where you always want the latest code.
+
+## Staying put
+
+A pinned session follows its pin by default. To keep one agent where it is (a long tool chain you
+don't want interrupted, or a conversation you'd rather move on your own terms), set `versionSkew`:
+
+```ts
+export const myChat = chat.agent({
+  id: "my-chat",
+  versionSkew: "hold",
+  run: async ({ messages, signal }) => { ... },
+});
+```
+
+`"hold"` only stops the automatic handoff. `chat.requestUpgrade()` still works, so you can keep the
+decision and still get the seamless swap.
+
+Two cases never follow a pin automatically, whatever `versionSkew` says:
+
+- **A session with no pin.** There is nothing to compare against, and an unpinned session already
+  lands on the current version every time it starts a run.
+- **A session using `lockToVersion`.** That pin outranks the external deployment id and
+  `chat.requestUpgrade()` cannot escape it, so handing over would land on the same version and
+  repeat.
+
+A running turn moved by the [skew protection threshold](https://trigger.dev/docs/ai-chat/patterns/version-upgrades.md#moving-a-running-turn) is a different
+path: it moves pinned and unpinned sessions alike.
+
+## Moving a running turn
+
+By default a turn that is already running finishes on the version it started on, and the
+conversation moves at the next message. With `versionSkew: "follow-mid-turn"`, a turn running below
+the [skew protection threshold](https://trigger.dev/docs/deployment/skew-protection-threshold.md) stops after the step it is
+on, and a run on the current deployment continues the same reply:
+
+```ts
+export const support = chat.agent({
+  id: "support",
+  versionSkew: "follow-mid-turn",
+  run: async ({ messages, signal }) =>
+    streamText({
+      ...chat.toStreamTextOptions(),
+      model: anthropic("claude-sonnet-5-5"),
+      messages,
+      abortSignal: signal,
+    }),
+});
+```
+
+[Mid-turn handover](https://trigger.dev/docs/ai-chat/patterns/mid-turn-handover.md) covers what your code sees, the SDK
+versions it needs, and the contract a `chat.createSession()` loop has to follow.
+
+> [!NOTE]
+> Following the pin costs one session read per turn on pinned chats, and the handoff happens at a
+> turn boundary. A turn that is running moves only below the [skew protection
+> threshold](https://trigger.dev/docs/deployment/skew-protection-threshold.md) with [`versionSkew:
+>   "follow-mid-turn"`](https://trigger.dev/docs/ai-chat/patterns/mid-turn-handover.md), or when your code calls
+> [`chat.requestUpgrade()`](https://trigger.dev/docs/ai-chat/patterns/version-upgrades.md#how-it-works) during the turn. If the pin names a deployment that
+> hasn't landed yet, the successor
+> parks: your messages stay durable, and the transport emits `run-pending-version` with
+> `source: "upgrade"` so you can say so in the UI. See [parked
+> chats](https://trigger.dev/docs/deployment/atomic-deployment.md#chat-sessions).
+
+## Custom agents
+
+Use `chat.requestUpgrade()` with `chat.agent()`. With `chat.createSession()`, call `chat.requestUpgrade()`, then advance the iterator once more so it can exit normally. For an immediate handoff, close the iterator before calling `chat.endAndContinue()`. In a fully hand-rolled `chat.customAgent()` task, detach input listeners, persist the completed turn, write its boundary, then call `chat.endAndContinue()` and return immediately:
+
+Close a `chat.createSession()` iterator between reads. If `return()` races a `next()` that is already waiting for input, it waits for that read to settle before the handoff can continue. Input dispatched while the iterator is closing is not yielded as a turn and remains available to the continuation unless you write another turn-complete boundary.
+
+```ts
+// Detach any chat.messages.on() subscriptions you created.
+stop.cleanup();
+await persistMessages(conversation.uiMessages);
+await chat.writeTurnComplete();
+await chat.endAndContinue();
+return;
+```
+
+The continuation uses the same durable Session and receives `.in` records that the old run has not consumed. It starts on the latest deployed task version only if the Session is unpinned. A Session carrying `lockToVersion` or an `externalDeploymentId` re-applies that pin, so the continuation lands where the Session says rather than on the newest build.
+
+If input has been dispatched to the old run but should be processed by the continuation, detach the old listeners and skip the final `chat.writeTurnComplete()`. A turn-complete boundary acknowledges the latest input dispatched to the old run, so writing one after that dispatch would cause the continuation to resume past the input.
+
+> [!WARNING]
+> `chat.endAndContinue()` starts the successor but does not stop the calling run. Perform no more Session reads or writes after calling it, and return from the task. If the handoff fails, the promise rejects.
+
+## Interaction with recovery boot
+
+When `chat.requestUpgrade()` is handled before a turn starts, the SDK immediately hands the Session to a new run, which processes the same input on the latest version. When it is requested during a turn, including through `chat.createSession()`, the turn stops after the step it is on and the new run continues the same reply. If no step follows, the turn finishes and the old run exits; the next input starts the continuation run.
+
+Both are graceful exits. [`onRecoveryBoot`](https://trigger.dev/docs/ai-chat/patterns/recovery-boot.md) does not fire: the hook is reserved for mid-stream interruptions (cancel, crash, or OOM) where a partial assistant exists on the tail.
+
+## See also
+
+- [Version skew protection](https://trigger.dev/docs/deployment/atomic-deployment.md#chat-sessions): pin a session to the deployment matching the app build that started it
+- [Skew protection threshold](https://trigger.dev/docs/deployment/skew-protection-threshold.md): move every older session in an environment to the current deployment
+- [Mid-turn handover](https://trigger.dev/docs/ai-chat/patterns/mid-turn-handover.md): move a turn that is still running
+- [Lifecycle hooks](https://trigger.dev/docs/ai-chat/lifecycle-hooks.md): where `onTurnStart` and `onChatResume` fit in the turn cycle
+- [Recovery boot](https://trigger.dev/docs/ai-chat/patterns/recovery-boot.md): the sibling hook for mid-stream interruptions (does NOT fire on `requestUpgrade`)
+- [Database persistence](https://trigger.dev/docs/ai-chat/patterns/database-persistence.md): how continuations interact with session state
+- [Client Protocol](https://trigger.dev/docs/ai-chat/client-protocol.md#continuations): how clients handle continuations at the wire level

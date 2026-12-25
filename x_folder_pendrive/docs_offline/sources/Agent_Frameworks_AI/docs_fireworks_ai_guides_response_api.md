@@ -1,0 +1,318 @@
+# Reference: docs_fireworks_ai_guides_response_api
+> Source: https://docs.fireworks.ai/guides/response-api.md | Category: Agent_Frameworks_AI
+
+---
+agent:
+  instructions: Use this search API to find relevant content across this site with keywords or natural-language queries, instead of crawling individual pages. Results are returned in Markdown.
+  endpoint: https://docs.fireworks.ai/.well-known/search?q={query}
+  method: GET
+  documentation: https://developers.cloudflare.com/ai-search/how-to/search-for-agents/
+---
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.fireworks.ai/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# Responses API
+
+> Use the Fireworks Responses API for stateful model calls with reasoning, tool calls, and persisted conversation state as an OpenAI-compatible alternative.
+
+The Responses API is an OpenAI-compatible endpoint for stateful, tool-using applications. Unlike chat completions, it can store conversation state server-side and execute MCP tools on your behalf.
+
+> [!WARNING]
+>
+> **Data Retention Policy**
+>
+> The Responses API has a different data retention policy than the chat completions endpoint. See [Data Privacy & security](https://docs.fireworks.ai/guides/security_compliance/data_handling.md#response-api-data-retention).
+
+## Endpoint and authentication
+
+The Responses API is served at `https://api.fireworks.ai/inference/v1/responses`. Authenticate with your Fireworks API key as a bearer token, and set `model` to a Fireworks model resource name.
+
+```python OpenAI SDK theme={null}
+import os
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="https://api.fireworks.ai/inference/v1",
+    api_key=os.environ["FIREWORKS_API_KEY"],
+)
+
+response = client.responses.create(
+    model="accounts/fireworks/models/qwen3-235b-a22b",
+    input="What is the capital of France?",
+)
+
+print(response.output_text)
+```
+
+```bash cURL theme={null}
+curl -X POST https://api.fireworks.ai/inference/v1/responses \
+  -H "Authorization: Bearer $FIREWORKS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "accounts/fireworks/models/qwen3-235b-a22b",
+    "input": "What is the capital of France?"
+  }'
+```
+
+> [!NOTE]
+>
+> The OpenAI SDK base URL includes `/v1`; the SDK appends `/responses`. Only `model` and `input` are required.
+
+## Streaming
+
+Set `stream=True` to receive semantic events as the response is produced.
+
+```python OpenAI SDK theme={null}
+stream = client.responses.create(
+    model="accounts/fireworks/models/qwen3-235b-a22b",
+    input="Give me 5 interesting facts about the Model Context Protocol.",
+    stream=True,
+)
+
+for event in stream:
+    if event.type == "response.output_text.delta":
+        print(event.delta, end="", flush=True)
+```
+
+Events follow the OpenAI Responses event vocabulary, including `response.created`, `response.output_text.delta`, `response.output_text.done`, the `response.web_search_call.*` and `response.reasoning_summary_text.*` families, and a terminal `response.completed`.
+
+## Conversation state
+
+By default responses are stored, and you can continue a conversation by referencing the previous response instead of resending the full history.
+
+```python OpenAI SDK theme={null}
+first = client.responses.create(
+    model="accounts/fireworks/models/qwen3-235b-a22b",
+    input="What are the key features of reward-kit?",
+)
+
+second = client.responses.create(
+    model="accounts/fireworks/models/qwen3-235b-a22b",
+    input="How do I install it?",
+    previous_response_id=first.id,
+)
+
+print(second.output_text)
+```
+
+Set `store=False` to opt out of storage. Responses created with `store=False` cannot be referenced by `previous_response_id`, so you must manage history yourself by passing prior turns in `input`.
+
+> [!WARNING]
+>
+> **Stored responses can expire early**
+>
+> Stored responses are kept for up to 30 days, but they are held in a cache and can be evicted much sooner, often within about an hour. `previous_response_id` and `GET /v1/responses/{response_id}` are reliable for turns that follow closely, not for conversations with long gaps.
+>
+> If a request returns `404` with `"Response not found"`, resend the conversation history in `input` instead. To keep resent history cheap, set the same `prompt_cache_key` on every request in a conversation (for example, your conversation ID) so repeated prefixes are served from the [prompt cache](https://docs.fireworks.ai/guides/prompt-caching.md). For long-running conversations, managing history yourself with `store=False` avoids depending on server-side storage entirely.
+
+### Managing stored responses
+
+| Operation | Endpoint |
+| - | - |
+| Retrieve a response | `GET /v1/responses/{response_id}` |
+| List responses | `GET /v1/responses` |
+| Delete a response | `DELETE /v1/responses/{response_id}` |
+
+Listing responses is a Fireworks extension; OpenAI does not offer it.
+
+```bash cURL theme={null}
+curl -X DELETE "https://api.fireworks.ai/inference/v1/responses/$RESPONSE_ID" \
+  -H "Authorization: Bearer $FIREWORKS_API_KEY"
+```
+
+> [!WARNING]
+>
+> Deletion is permanent. Once a response is deleted it cannot be recovered.
+
+## Tools
+
+Tools fall into two groups, and you can mix them in a single request:
+
+* **Server-executed** (`mcp`, `sse`, `web_search`, `python`) run on Fireworks. The results come back in the output array and the model continues automatically.
+* **Client-executed** (`function`, and Codex `namespace`) are returned to you as `function_call` items. You run them and send the results back.
+
+Use `max_tool_calls` to cap the total number of tool calls in a single response.
+
+### MCP servers
+
+Pass an MCP server and Fireworks will discover its tools, call them, and feed the results back to the model.
+
+```python OpenAI SDK theme={null}
+response = client.responses.create(
+    model="accounts/fireworks/models/qwen3-235b-a22b",
+    input="Summarize the README of modelcontextprotocol/python-sdk.",
+    tools=[{"type": "mcp", "server_url": "https://mcp.deepwiki.com/mcp"}],
+)
+
+print(response.output_text)
+```
+
+Use `{"type": "sse", "server_url": "..."}` for servers that speak the SSE transport. Server-executed calls appear in `output` as `mcp_call` items.
+
+### Client-side functions
+
+```python OpenAI SDK theme={null}
+response = client.responses.create(
+    model="accounts/fireworks/models/qwen3-235b-a22b",
+    input="What is the weather in Paris?",
+    tools=[{
+        "type": "function",
+        "name": "get_weather",
+        "description": "Get the current weather for a city.",
+        "parameters": {
+            "type": "object",
+            "properties": {"city": {"type": "string"}},
+            "required": ["city"],
+        },
+    }],
+)
+
+for item in response.output:
+    if item.type == "function_call":
+        print(item.name, item.arguments)
+```
+
+### Web search
+
+Add the built-in `web_search` tool to let the model search the web. Results appear as `web_search_call` items in the output array.
+
+```python OpenAI SDK theme={null}
+response = client.responses.create(
+    model="accounts/fireworks/models/qwen3-235b-a22b",
+    input="What happened in AI research this week?",
+    tools=[{"type": "web_search"}],
+)
+```
+
+Web search must be enabled for your account. If it is not, the request fails with a `403`.
+
+### Codex namespace tools
+
+Codex packs MCP tools into `type: "namespace"` wrappers. Fireworks expands these into individual callable tools, exposing them to the model as `<namespace>__<tool>` and splitting the call back into `{namespace, name}` in the response so Codex can dispatch it.
+
+```json theme={null}
+{
+  "type": "namespace",
+  "name": "mcp__jira__",
+  "tools": [{ "type": "function", "name": "search", "parameters": {} }]
+}
+```
+
+Two constraints apply:
+
+* Nested entries must be `function` tools. Other nested types are rejected.
+* Flattened names must be unique. If two namespaces collapse to the same flat name, or a flat name collides with a top-level `function` tool, the request is rejected rather than silently mis-dispatched.
+
+The reserved Codex namespaces `multi_tool_use`, `functions`, `web`, and `python` are passed through without expansion.
+
+> [!NOTE]
+>
+> `defer_loading` has no effect on the Responses API — there is no tool-search protocol here, so deferred tools are exposed to the model eagerly. Deferred tool loading *is* supported on the [Anthropic-compatible Messages API](https://docs.fireworks.ai/tools-sdks/anthropic-compatibility.md#tool-search-and-deferred-tool-loading).
+
+## Reasoning
+
+Set `reasoning.effort` to control how much the model thinks. Reasoning appears in the output array as `reasoning` items with `summary_text` parts.
+
+```python OpenAI SDK theme={null}
+response = client.responses.create(
+    model="accounts/fireworks/models/qwen3-235b-a22b",
+    input="Prove that the square root of 2 is irrational.",
+    reasoning={"effort": "high"},
+)
+```
+
+`reasoning.summary` is not configurable — summaries are always included when the model produces reasoning content.
+
+## Structured output
+
+Constrain output to a JSON schema with `text.format`:
+
+```python OpenAI SDK theme={null}
+response = client.responses.create(
+    model="accounts/fireworks/models/qwen3-235b-a22b",
+    input="Extract the city and country from: 'The Eiffel Tower is in Paris, France.'",
+    text={
+        "format": {
+            "type": "json_schema",
+            "name": "location",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "city": {"type": "string"},
+                    "country": {"type": "string"},
+                },
+                "required": ["city", "country"],
+            },
+        }
+    },
+)
+```
+
+`{"type": "json_object"}` is also supported for unconstrained JSON. See [Structured outputs](https://docs.fireworks.ai/structured-responses/structured-output-grammar-based) for schema guidance.
+
+## Logprobs
+
+Set `top_logprobs` and request `include=["message.output_text.logprobs"]` to get token log probabilities attached to `output_text` content parts. `message.output_text.logprobs` is the only supported `include` value.
+
+## Errors
+
+Errors use the OpenAI Responses error envelope:
+
+```json theme={null}
+{
+  "error": {
+    "type": "not_found_error",
+    "code": "NOT_FOUND",
+    "message": "Model not found, inaccessible, and/or not deployed",
+    "param": "model"
+  }
+}
+```
+
+Status codes are preserved from the underlying inference call, so a `429` stays a `429` and client SDK retry logic behaves normally. Once a streaming response begins, subsequent errors are reported as SSE error events.
+
+See [Inference error codes](https://docs.fireworks.ai/guides/inference-error-codes.md) for the shared status-code catalog.
+
+## Compatibility with OpenAI
+
+Supported request fields: `model`, `input`, `instructions`, `stream`, `store`, `previous_response_id`, `include`, `tools`, `tool_choice`, `parallel_tool_calls`, `max_tool_calls`, `max_output_tokens`, `metadata`, `reasoning`, `text`, `temperature`, `top_p`, `top_logprobs`, `truncation`, `user`, and `prompt_cache_key`.
+
+Not currently supported:
+
+| Feature | Status |
+| - | - |
+| `code_interpreter`, `file_search`, `image_generation` tools | Not supported |
+| `refusal` content parts | Not supported |
+| `GET /v1/responses/{id}/input_items` | Not supported |
+| `include` values other than `message.output_text.logprobs` | Not supported |
+| `reasoning.summary` configuration | Always on when reasoning content exists |
+
+For the full request and response schema, see the [Responses API reference](https://docs.fireworks.ai/api-reference/post-responses.md).
+
+## Use with Codex
+
+Configure Codex to use Fireworks by adding a provider to `~/.codex/config.toml`:
+
+```toml theme={null}
+model = "accounts/fireworks/models/qwen3-235b-a22b"
+model_provider = "fireworks"
+
+[model_providers.fireworks]
+name = "Fireworks"
+base_url = "https://api.fireworks.ai/inference/v1"
+env_key = "FIREWORKS_API_KEY"
+wire_api = "responses"
+```
+
+Set `wire_api = "responses"` so Codex targets this endpoint rather than chat completions, and export `FIREWORKS_API_KEY` in your shell.
+
+### Troubleshooting
+
+| Symptom | Cause and fix |
+| - | - |
+| `404` "Model not found, inaccessible, and/or not deployed" | `model` is not a Fireworks model resource name, or it is not deployed to your account. Use the full `accounts/<account>/models/<model>` form. |
+| MCP tools never get called | The namespace wrapper was rejected or its nested entries are not `function` tools. Check the error body for the offending namespace. |
+| Ambiguous flattened tool name | Two namespaces expand to the same `<namespace>__<tool>` name. Rename one of the MCP servers. |

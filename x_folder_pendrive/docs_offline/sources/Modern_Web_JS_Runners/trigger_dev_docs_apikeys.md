@@ -1,0 +1,333 @@
+# Reference: trigger_dev_docs_apikeys
+> Source: https://trigger.dev/docs/apikeys.md | Category: Modern_Web_JS_Runners
+
+---
+title: "API keys"
+description: "Authenticate backend requests with environment-specific API keys."
+url: "https://trigger.dev/docs/apikeys"
+last_updated: 2026-12-14
+section: "Documentation"
+group: "Fundamentals"
+related:
+  - title: "Runs"
+    url: "https://trigger.dev/docs/runs"
+    rel: previous
+  - title: "Custom API key access"
+    url: "https://trigger.dev/docs/apikeys/custom-access"
+    rel: next
+  - title: "Tasks: Overview"
+    url: "https://trigger.dev/docs/tasks/overview"
+    rel: sibling
+  - title: "schemaTask"
+    url: "https://trigger.dev/docs/tasks/schemaTask"
+    rel: sibling
+  - title: "Scheduled tasks (cron)"
+    url: "https://trigger.dev/docs/tasks/scheduled"
+    rel: sibling
+  - title: "Triggering"
+    url: "https://trigger.dev/docs/triggering"
+    rel: sibling
+  - title: "Leaked API keys"
+    url: "https://trigger.dev/docs/apikeys/leaked-keys"
+    rel: sibling
+  - title: "OpenID Connect (OIDC)"
+    url: "https://trigger.dev/docs/oidc"
+    rel: sibling
+  - title: "Connect to AWS"
+    url: "https://trigger.dev/docs/oidc/aws"
+    rel: sibling
+  - title: "Connect to Microsoft Azure"
+    url: "https://trigger.dev/docs/oidc/azure"
+    rel: sibling
+  - title: "Connect to Google Cloud"
+    url: "https://trigger.dev/docs/oidc/gcp"
+    rel: sibling
+  - title: "Connect to Anthropic"
+    url: "https://trigger.dev/docs/oidc/anthropic"
+    rel: sibling
+---
+
+# API keys
+
+> Authenticate backend requests with environment-specific API keys.
+
+**API keys authenticate backend requests to a specific Trigger.dev project and environment.** Each environment can have multiple keys, with optional scopes and restrictions attached.
+
+> [!WARNING]
+> API keys grant access to your Trigger.dev environment. Store them in a secret manager or backend
+> environment variable, never commit them to source control, and never expose them in frontend code.
+
+> [!TIP]
+> To access AWS or another external service from a deployed task without stored cloud keys, use
+> [workload identity](https://trigger.dev/docs/oidc.md). Trigger.dev API keys cannot mint OIDC tokens.
+
+## Create an API key
+
+Create a separate named key for each service or integration that accesses Trigger.dev.
+
+API keys belong to one environment. A Development key cannot access Production, and a Production key cannot access Staging. Every team member has their own Development environment, so create local-development keys in your own environment.
+
+> [!NOTE]
+> Creating and revoking keys requires permission to manage API keys for the selected environment.
+> The dashboard disables these actions when your role does not have permission.
+
+### 1. Open the API keys page
+
+Select the project and environment the integration needs to access, then open [**API keys**](https://cloud.trigger.dev/_/apikeys).
+
+\[Dashboard: The API keys page in the dashboard, with API keys selected in the side menu under Security and the Create API key button at the top right. A table lists each key's name, masked secret key, status (Active), access preset (No restrictions, Trigger only, Observer), allowed IPs, who created it, when it was created and last used, and when it expires. The Root API key is marked Legacy. Marked 1: nav, 2: create.]
+
+### 2. Create the key
+
+Click **Create API key**, enter a descriptive name, and choose when it expires: in 30 days, 90
+days (the default), or 1 year, on a custom date, or never. Names can contain up to 64 characters. To
+[restrict the key to your servers](https://trigger.dev/docs/apikeys.md#restrict-a-key-to-ip-addresses), list their IP addresses.
+
+### 3. Choose its access
+
+Select the narrowest access preset that supports the integration. For task-aware presets, choose
+all tasks or up to 10 task identifiers. When no single preset fits, switch to
+[Custom](https://trigger.dev/docs/apikeys/custom-access.md) and combine presets or set each area's level.
+
+### 4. Copy and store the secret
+
+Copy the key into your secret manager or backend environment. Trigger.dev shows the complete
+value only once.
+
+## Configure the SDK
+
+Set `TRIGGER_SECRET_KEY` in your backend environment. The SDK reads it automatically for operations such as triggering tasks and retrieving runs.
+
+```bash .env
+TRIGGER_SECRET_KEY="tr_prod_sk_…"
+```
+
+To configure the SDK in code, pass the key to `configure`:
+
+```ts Your backend code
+import { configure, tasks } from "@trigger.dev/sdk";
+import type { sendEmail } from "./trigger/send-email";
+
+configure({
+  accessToken: process.env.TRIGGER_SECRET_KEY,
+  previewBranch: "my-branch", // Only needed for preview branches
+  baseURL: "https://mytrigger.example.com", // Optional
+});
+
+await tasks.trigger<typeof sendEmail>("send-email", {
+  to: "user@example.com",
+});
+```
+
+If you self-host Trigger.dev, set `TRIGGER_API_URL` or pass `baseURL` to `configure`:
+
+```bash .env
+TRIGGER_SECRET_KEY="tr_prod_sk_…"
+TRIGGER_API_URL="https://trigger.example.com"
+```
+
+The default API URL is `https://api.trigger.dev`.
+
+## Access presets
+
+Access presets define what a key can do. Every preset is available on every plan.
+
+| Preset              | Access                                                                                                                                                                                                     |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Trigger only**    | Trigger runs and batches for all or selected tasks, and upload large payloads. Trigger responses include scoped public access tokens for the runs and batches they create                                  |
+| **Task operator**   | Trigger all or selected tasks, upload large payloads, and inspect or operate on their runs                                                                                                                 |
+| **Observer**        | Read runs, tasks, batches, logs, traces, queues, errors, webhooks, sessions, and prompts                                                                                                                   |
+| **Operator**        | Observe and operate on runs, queues, errors, webhooks, sessions, and waitpoints, close sessions, send to and wait on input streams, read tagged runs and prompts, upload large payloads, and trigger tasks |
+| **Webhooks only**   | Read and write [webhooks](https://trigger.dev/docs/webhooks/overview.md). Replaying deliveries that trigger tasks and creating webhook waiters require task or waitpoint scopes                            |
+| **Waitpoints only** | Create, read, and complete [waitpoint tokens](https://trigger.dev/docs/wait-for-token.md), and create and cancel webhook waiters. No task or run access                                                    |
+| **Deploy only**     | Deploy versions, sync environment variables, and manage Preview branches                                                                                                                                   |
+| **Variables only**  | Read and write environment variables in this environment                                                                                                                                                   |
+| **No restrictions** | Full access to the environment                                                                                                                                                                             |
+
+**Trigger only** and **Task operator** can be restricted to selected tasks, up to 10 tasks per key. Task restrictions use task identifiers, such as `send-email`. A request involving multiple tasks (such as a batch trigger) succeeds only when the key can access every task in the request, so a task-restricted key can batch-trigger only its selected tasks.
+
+When no single preset fits, such as a CI key that operates on runs and also deploys, build the key's access with [custom access](https://trigger.dev/docs/apikeys/custom-access.md). Your organization can also save custom access as its own preset.
+
+## Deploy with an API key
+
+Set a key in `TRIGGER_ACCESS_TOKEN` to authenticate `trigger deploy` without logging in.
+
+**npm**
+
+```bash npm
+TRIGGER_ACCESS_TOKEN="tr_prod_sk_…" npx trigger.dev@latest deploy --env prod
+```
+
+The key must belong to the target environment. Use a Production key with `--env prod`, a Staging key with `--env staging`, or a key from the Preview environment with `--env preview`. If you leave out `--env`, the CLI deploys to the key's environment, and a `--env` that doesn't match the key is an error. A Preview deployment key can create and archive Preview branches and sync their environment variables.
+
+> [!NOTE]
+> The deploy CLI reads environment API keys from `TRIGGER_ACCESS_TOKEN`, not
+> `TRIGGER_SECRET_KEY`. Setting an API key in `TRIGGER_ACCESS_TOKEN` takes precedence over a saved
+> CLI login.
+
+## Use other CLI commands with an API key
+
+`dev`, `dev archive`, `env`, `runs`, `tasks trigger`, `webhooks secret` and `report` also accept an environment API key in `TRIGGER_ACCESS_TOKEN`. Each command acts on the key's environment, so pass a matching `--env`. This needs CLI 4.9.2 or later: earlier versions of these commands only accept a personal access token in `TRIGGER_ACCESS_TOKEN`.
+
+For `dev`, use a key with no restrictions from a Development environment. Your tasks receive this key as `TRIGGER_SECRET_KEY` while they run, so it needs the same access as the environment's secret key. Dev branches created with `dev --branch` belong to the member who owns that Development environment, and count toward their branch limit. The key can archive only those branches.
+
+**npm**
+
+```bash npm
+TRIGGER_ACCESS_TOKEN="tr_dev_sk_…" npx trigger.dev@latest dev --branch agent-1
+```
+
+## Restrict a key to IP addresses
+
+Give a key a list of allowed IP addresses to limit where it can be used. Requests using the key from any other address are rejected, so a leaked key is useless outside your network. They get the same `Invalid API key` error as a key that doesn't exist, so the response never confirms the key is real. If a working key suddenly returns that error, check its allowed IP addresses.
+
+- Add IPv4 or IPv6 addresses or CIDR ranges, for example `203.0.113.9` or `203.0.113.0/24`. Press Enter, comma or space after each one, or paste a list. A key can have up to 50 ranges.
+- Leave the list empty to allow any IP address.
+- Private and reserved ranges, such as `10.0.0.0/8` or `192.168.0.0/16`, are not accepted. Use the public addresses your requests come from.
+- Set the list when you create the key, or change it later with **Edit allowed IPs** in the key's menu. Changes take effect immediately.
+- The API keys page shows the IP address each key was last used from, so you can check it before saving a list.
+- **Test an IP**, beside the list, checks whether an address would be allowed before you save.
+- [Public Access Tokens](https://trigger.dev/docs/realtime/auth.md) created with the key are not IP-restricted, since they are meant for browsers. Creating one still requires an allowed IP address.
+
+> [!TIP]
+> Give each backend its own IP-restricted key and move your applications to those keys. The
+> dashboard shows only the last four characters of the root key, but masking doesn't stop it from
+> working. To invalidate a root key your apps no longer use, choose **Regenerate…** and revoke
+> the previous key immediately.
+
+When you regenerate a root key, the previous key keeps working for 24 hours unless you choose **Revoke the previous key immediately**. The API keys page doesn't list the previous key during those 24 hours, so note when you regenerated.
+
+## Change a key's access
+
+To change what an existing key can do, click the key on the API keys page to open its details, then click **Edit access**. The key's menu has the same option. Pick another preset or switch to **Custom**, then click **Save access**. The dialog lists what the key gains and loses before you confirm.
+
+The key's secret doesn't change, so nothing needs redeploying, and the new access applies to the key's next request. Name, expiry and allowed IP addresses stay as they are. Editing access needs permission to manage API keys in that environment. The root key and revoked or expired keys can't be edited.
+
+To remove access a key never uses, click **Narrow to what it used** in the key's details. See [See what a key uses](https://trigger.dev/docs/apikeys/custom-access.md#see-what-a-key-uses).
+
+### When a key's access differs from its preset
+
+A key keeps the access it was created with. If a preset later grants more or less, keys created before the change don't follow it. When a preset now grants more than a key has, the API keys page marks the key with a dot after the preset name in the **Access** column. Click the key to see which areas the preset now grants, then click **Update to current preset** and **Save access** to update the key.
+
+## Duplicate a key
+
+To make another key with the same settings, open the key's menu on the API keys page and click **Duplicate**. The new key is created straight away, named after the original with "(copy)" added, and has the same access, selected tasks, note and allowed IP addresses.
+
+The new key has its own secret, shown once in a dialog as soon as the key is created: copy it before you click **Done**. Its expiration date isn't copied. The new key lasts as many days as the original was created to last, counted from today, so duplicating a 90-day key gives a key that expires in 90 days. A key that never expires gives a copy that never expires.
+
+Only active keys can be duplicated, not the root key or a revoked, expired or quarantined key. Duplicating needs permission to manage API keys in that environment.
+
+## Expire and revoke keys
+
+Set an expiration date when creating a key if the integration only needs temporary access. A key with a custom date works until the end of that day in UTC. An expired key stops authenticating automatically.
+
+Revoking a key takes effect immediately and cannot be reversed. Requests using the key fail, and the key can no longer create public access tokens. Create a replacement before revoking a key when you need to rotate it without interrupting the integration.
+
+If GitHub finds one of your keys in a public repository, we quarantine or revoke it automatically. If you find a leaked key yourself, revoke it right away. See [Leaked API keys](https://trigger.dev/docs/apikeys/leaked-keys.md#if-you-find-a-leak-yourself).
+
+Removing a team member does not revoke keys they created. Review and revoke their keys separately when their access changes.
+
+## Create public access tokens
+
+API keys can be used to create scoped [Public Access Tokens](https://trigger.dev/docs/realtime/auth.md) using `auth.createPublicToken()`.
+
+Use `@trigger.dev/sdk` version 4.5.8 or later to create public tokens with environment API keys. Public tokens have the following restrictions:
+
+- The token must request at least one scope.
+- Its scopes cannot exceed the key's access.
+- Its expiration cannot exceed 30 days (the default is 15 minutes).
+
+> [!NOTE]
+> Revoking or expiring an API key does not revoke tokens it already created. Those tokens remain valid until their own expiration.
+
+## Target Preview and Development branches
+
+Preview and named Development branches use their parent environment's keys. Select the branch by setting `TRIGGER_PREVIEW_BRANCH` alongside the environment key:
+
+```bash .env
+TRIGGER_SECRET_KEY="tr_preview_sk_…"
+TRIGGER_PREVIEW_BRANCH="feature/new-checkout"
+```
+
+The SDK sends the branch automatically. When calling the API directly, send the same value in the `x-trigger-branch` header.
+
+## Key format
+
+> [!WARNING]
+> **Rolling out.** This feature is being enabled gradually and may not be available for your organization yet.
+
+A key's prefix tells you which environment it belongs to:
+
+| Prefix        | Environment |
+| ------------- | ----------- |
+| `tr_dev_`     | Development |
+| `tr_stg_`     | Staging     |
+| `tr_prod_`    | Production  |
+| `tr_preview_` | Preview     |
+
+The environment's secret key has only the environment prefix, such as `tr_prod_`. API keys you create add `sk_`, such as `tr_prod_sk_`. Personal access tokens start with `tr_pat_`, and the organization access tokens Trigger.dev creates for builds start with `tr_oat_`.
+
+Newer keys end in a 6 character checksum. It lets secret scanners, such as GitHub secret scanning, recognize a Trigger.dev key without calling our API, with very few false positives. The checksum isn't secret and doesn't make the key any harder to guess.
+
+| Credential                            | Characters after the prefix (newer keys)     | Characters after the prefix (earlier keys) |
+| ------------------------------------- | -------------------------------------------- | ------------------------------------------ |
+| Secret key and API key                | 30: 24 random, then the 6 character checksum | 20 or 24                                   |
+| Personal or organization access token | 42: 36 random, then the 6 character checksum | 40                                         |
+
+Every character after the prefix is a letter or a digit (`0-9`, `A-Z`, `a-z`).
+
+### Checksum
+
+The checksum is calculated over everything before it, prefix included:
+
+1. Take the CRC32 (IEEE 802.3, the same CRC32 as zlib and gzip) of the key's first characters as ASCII bytes, as an unsigned 32-bit number.
+2. Write that number in base 62 with the digits `0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz`, most significant digit first.
+3. Pad it on the left with `0` to 6 characters.
+
+For example, for a key that starts `tr_prod_CaqP2y042TOouoWsf9hsSdXF`, the CRC32 is `2330631573` and the checksum is `2Xj5jp`, so the full key is those two parts joined together.
+
+```ts
+import { crc32 } from "node:zlib"; // Node.js 20.15 or later
+
+const ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+function checksum(payload: string): string {
+  let n = crc32(payload);
+  let out = "";
+  do {
+    out = ALPHABET[n % 62] + out;
+    n = Math.floor(n / 62);
+  } while (n > 0);
+  return out.padStart(6, "0");
+}
+
+function hasValidChecksum(key: string): boolean {
+  return checksum(key.slice(0, -6)) === key.slice(-6);
+}
+```
+
+Earlier keys keep working, and you don't need to replace them. If your own code checks the format of a key, accept both lengths. Newer keys keep the same prefixes, so every CLI and SDK version accepts them.
+
+## Self-hosting
+
+Self-hosted installations support multiple keys with **No restrictions**. The restricted access presets, custom access, saved presets and key usage are available in Trigger.dev Cloud.
+
+IP allowlists use the last address in the `X-Forwarded-For` header, so run the webapp behind a reverse proxy that appends the client IP to that header. To allow private ranges because your clients reach the instance over a private network, set `API_KEY_ALLOW_PRIVATE_IP_RANGES=1`.
+
+Keep your instance and SDK current before creating keys. Calling a public-token API with a key on a server that does not support server-minted tokens returns an upgrade error. Upgrade the instance before creating public tokens with an environment API key.
+
+## Security recommendations
+
+- Create one key per service or integration instead of sharing keys.
+- Choose the narrowest access preset and task selection that supports the integration.
+- Restrict keys used from servers with fixed IP addresses to those addresses.
+- Store keys in a secret manager and inject them as backend environment variables.
+- Set expiration dates for temporary integrations and deployment credentials.
+- Revoke keys when an integration or team member no longer needs access.
+- Never put an API key in frontend code. Use scoped [Public Access Tokens](https://trigger.dev/docs/realtime/auth.md) for client-side access.
+- If a key is published by mistake, follow [Leaked API keys](https://trigger.dev/docs/apikeys/leaked-keys.md) to replace it.
+
+## Next steps
+
+- [Trigger tasks](https://trigger.dev/docs/triggering.md): Trigger tasks from your backend with an environment API key.
+- [Realtime authentication](https://trigger.dev/docs/realtime/auth.md): Create scoped public tokens for frontend and realtime access.

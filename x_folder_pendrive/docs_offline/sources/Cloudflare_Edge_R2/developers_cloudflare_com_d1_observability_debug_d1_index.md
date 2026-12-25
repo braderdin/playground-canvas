@@ -1,0 +1,190 @@
+# Reference: developers_cloudflare_com_d1_observability_debug_d1_index
+> Source: https://developers.cloudflare.com/d1/observability/debug-d1/index.md | Category: Cloudflare_Edge_R2
+
+---
+agent:
+  instructions: "Use this search API to find relevant content across this site with keywords or natural-language queries, instead of crawling individual pages. Results are returned in Markdown."
+  endpoint: "https://developers.cloudflare.com/.well-known/search?q={query}"
+  method: "GET"
+  documentation: "https://developers.cloudflare.com/ai-search/how-to/search-for-agents/"
+description: Capture exceptions and log error messages returned from D1 database queries.
+title: Debug D1
+image: https://developers.cloudflare.com/d1/observability/debug-d1/og.png?v=16a486104ffa018f
+---
+
+[Skip to content](#main-content)
+
+> Documentation Index  
+> Fetch the complete documentation index at: https://developers.cloudflare.com/d1/llms.txt  
+> Use this file to discover all available pages before exploring further.
+
+# Debug D1
+
+D1 allows you to capture exceptions and log errors returned when querying a database. To debug D1, you will use the same tools available when [debugging Workers](https://developers.cloudflare.com/workers/observability/).
+
+D1's [`stmt.`](https://developers.cloudflare.com/d1/worker-api/prepared-statements/) and [`db.`](https://developers.cloudflare.com/d1/worker-api/d1-database/) methods throw an [Error object ↗︎](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error) whenever an error occurs. To capture exceptions, log the `e.message` value.
+
+For example, the code below has a query with an invalid keyword - `INSERTZ` instead of `INSERT`:
+
+```js
+try {
+    // This is an intentional misspelling
+    await db.exec("INSERTZ INTO my_table (name, employees) VALUES ()");
+} catch (e: any) {
+    console.error({
+        message: e.message
+    });
+}
+```
+
+The code above throws the following error message:
+
+```json
+{
+	"message": "D1_EXEC_ERROR: Error in line 1: INSERTZ INTO my_table (name, employees) VALUES (): sql error: near \"INSERTZ\": syntax error in INSERTZ INTO my_table (name, employees) VALUES () at offset 0"
+}
+```
+
+Note
+
+Prior to [`wrangler` 3.1.1 ↗︎](https://github.com/cloudflare/workers-sdk/releases/tag/wrangler%403.1.1), D1 JavaScript errors used the [cause property ↗︎](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error/cause) for detailed error messages.
+
+To inspect these errors when using older versions of `wrangler`, you should log `error?.cause?.message`.
+
+## Error list
+
+D1 returns the following error constants, in addition to the extended (detailed) error message:
+
+| Error message | Description | Recommended action |
+| --- | --- | --- |
+| `D1_ERROR` | Prefix of a specific D1 error. | Refer to "List of D1\_ERRORs" below for more detail about your specific error. |
+| `D1_EXEC_ERROR` | Exec error in line x: y error. | |
+| `D1_TYPE_ERROR` | Returned when there is a mismatch in the type between a column and a value. A common cause is supplying an `undefined` variable (unsupported) instead of `null`. | Ensure the type of the value and the column match. |
+| `D1_COLUMN_NOTFOUND` | Column not found. | Ensure you have selected a column which exists in the database. |
+
+The following table lists specific instances of `D1_ERROR`.
+
+### List of D1\_ERRORs
+
+Retry operations
+
+While some D1 errors can be resolved by retrying the operation, retrying is only safe if your query is idempotent (produces the same result when executed multiple times).
+
+Before retrying any failed operation:
+
+- Verify your query is idempotent (for example, read-only operations, or queries such as `CREATE TABLE IF NOT EXISTS`).
+- Consider [implementing application-level checks](https://developers.cloudflare.com/d1/best-practices/retry-queries/) to identify if the operation can be retried, and retrying only when it is safe and necessary.
+
+| `D1_ERROR` type | Description | Recommended action |
+| --- | --- | --- |
+| `No SQL statements detected.` | The input query does not contain any SQL statements. | App action: Ensure the query contains at least one valid SQL statement. |
+| `Your account has exceeded D1's maximum account storage limit, please contact Cloudflare to raise your limit` | The total storage across all D1 databases in the account has exceeded the [account storage limit](https://developers.cloudflare.com/d1/platform/limits/). | App action: Delete unused databases, or upgrade your account to a paid plan. |
+| `Exceeded maximum DB size.` | The D1 database has exceeded its [storage limit](https://developers.cloudflare.com/d1/platform/limits/). | App action: Delete data rows from the database, or shard your data into multiple databases. |
+| `Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue. See https://developers.cloudflare.com/d1/platform/limits/ for more details.` | Your account has reached its daily D1 Free tier row read limit. | App action: Wait until midnight UTC for the limit to reset, or upgrade your account to a paid plan. Refer to [Limits](https://developers.cloudflare.com/d1/platform/limits/). |
+| `Your account has exceeded D1's free tier daily row write limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue. See https://developers.cloudflare.com/d1/platform/limits/ for more details.` | Your account has reached its daily D1 Free tier row write limit. | App action: Wait until midnight UTC for the limit to reset, or upgrade your account to a paid plan. Refer to [Limits](https://developers.cloudflare.com/d1/platform/limits/). |
+| `D1 DB reset because its code was updated.` | Cloudflare has updated the code for D1 (or the underlying Durable Object), and the Durable Object which contains the D1 database is restarting. | Retry the operation. |
+| `Internal error while starting up D1 DB storage caused object to be reset.` | The Durable Object containing the D1 database is failing to start. | Retry the operation. |
+| `Network connection lost.` | A network error affecting the specific D1 database instance. Each D1 database runs as its own Durable Object. A disruption to one database does not affect other databases on the account. D1 automatically retries read-only queries up to two additional times. Write queries are not retried automatically. | Retry the operation. For write queries, use idempotent application-level retry logic — refer to [Retry queries](https://developers.cloudflare.com/d1/best-practices/retry-queries/). |
+| `Replica disconnected from primary.` | A network error between the read replica and its primary instance. | Retry the operation. Refer to the "Retry operation" note above. |
+| `Internal error in D1 DB storage caused object to be reset.` | An error has caused the D1 database to restart. | Retry the operation. |
+| `Cannot resolve D1 DB due to transient issue on remote node.` | The query cannot reach the Durable Object containing the D1 database. | Retry the operation. Refer to the "Retry operation" note above. |
+| `Can't read from request stream because client disconnected.` | The client disconnected while D1 read the request body. | App action: Keep the connection open when sending the request. Before retrying, check whether you can safely repeat the operation. |
+| `D1 DB storage operation exceeded timeout which caused object to be reset.` | A query is trying to write a large amount of information (e.g. GBs), and is taking too long. | App action: Optimize the queries (so that each query takes less time), send fewer requests by spreading the load over time, or shard the queries. If retrying a write after a timeout, use idempotent write logic — refer to [Timeouts, aborts, and idempotent writes](https://developers.cloudflare.com/d1/best-practices/retry-queries/#timeouts-aborts-and-idempotent-writes). |
+| `D1 DB is overloaded. Requests queued for too long.` | The requests to the D1 database are queued for too long, either because there are too many requests, or the queued requests are taking too long. | App action: Optimize the queries (so that each query takes less time), send fewer requests by spreading the load over time, or shard the queries. |
+| `D1 DB is overloaded. Too many requests queued.` | The request queue to the D1 database is too long, either because there are too many requests, or the queued requests are taking too long. | App action: Optimize the queries (so that each query takes less time), send fewer requests by spreading the load over time, or shard the queries. |
+| `D1 DB is overloaded. Too many resources consumed within a 10 second window` | D1 rate limited the database after it consumed excessive CPU and memory resources over a ten-second period. Very large responses, frequent table scans over many rows, and slow queries can cause excessive resource consumption. | App action: Find and remediate slow and expensive queries. Refer to [Find expensive queries](https://developers.cloudflare.com/d1/observability/find-expensive-queries/). |
+| `D1 DB's isolate exceeded its memory limit and was reset.` | A query loaded too much into memory, causing the D1 database to crash. | App action: Optimize the queries (so that each query takes less time), send fewer requests by spreading the load over time, or shard the queries. |
+| `D1 DB exceeded its CPU time limit and was reset.` | A query is taking up a lot of CPU time (e.g. scanning over 9 GB table, or attempting a large import/export). | App action: Split the query into smaller shards. |
+| `D1 query result exceeded the maximum response size limit of 50 MB` | The query returned a result larger than the [maximum query result size](https://developers.cloudflare.com/d1/platform/limits/) of 50 MB. This limit is enforced from 2026-11-04. | App action: Select only the columns you need instead of using `SELECT *`, or paginate large result sets with `LIMIT` and `OFFSET`. |
+
+## Automatic retries
+
+D1 detects read-only queries and automatically attempts up to two retries to execute those queries in the event of failures with retryable errors.
+
+D1 ensures that any retry attempt does not cause database writes, making the automatic retries safe from side-effects, even if a query causing modifications slips through the read-only detection. D1 achieves this by checking for modifications after every query execution, and if any write occurred due to a retry attempt, the query is rolled back.
+
+Note
+
+Only read-only queries (queries containing only the following SQLite keywords: `SELECT`, `EXPLAIN`, `WITH`) are retried. Queries containing any [SQLite keyword ↗︎](https://sqlite.org/lang_keywords.html) that leads to database writes are not retried.
+
+## View logs
+
+The following content appears twice: first for the Cloudflare CLI (`cf`), then for Wrangler. Use `cf` for new projects. In an existing project, use the CLI that the project already uses.
+
+Cloudflare CLI
+
+View a stream of live logs from your Worker with `cf observability tail` (requires [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) enabled via `observability: { enabled: true }` in `cloudflare.config.ts` and deployed) or via the [Cloudflare dashboard](https://developers.cloudflare.com/workers/observability/logs/real-time-logs/#view-logs-from-the-dashboard):
+
+```sh
+cf observability tail --worker <WORKER_NAME>
+```
+
+Wrangler
+
+View a stream of live logs from your Worker by using [`wrangler tail`](https://developers.cloudflare.com/workers/observability/logs/real-time-logs/#view-logs-using-wrangler-tail) or via the [Cloudflare dashboard](https://developers.cloudflare.com/workers/observability/logs/real-time-logs/#view-logs-from-the-dashboard).
+
+## Report issues
+
+- To report bugs or request features, go to the [Cloudflare Community Forums ↗︎](https://community.cloudflare.com/c/developers/d1/85).
+- To give feedback, go to the [D1 Discord channel ↗︎](https://discord.com/invite/cloudflaredev).
+- If you are having issues with the CLI, report issues in the [Cloudflare CLI GitHub repository ↗︎](https://github.com/cloudflare/cf/issues) (for `cf`) or the [Wrangler GitHub repository ↗︎](https://github.com/cloudflare/workers-sdk/issues/new/choose) (for Wrangler).
+
+You should include as much of the following in any bug report:
+
+- The ID of your database. Use `cf d1 list` or `wrangler d1 list` to match a database name to its ID.
+- The query (or queries) you ran when you encountered an issue. Ensure you redact any personally identifying information (PII).
+- The Worker code that makes the query, including any calls to `bind()` using the [Workers Binding API](https://developers.cloudflare.com/d1/worker-api/).
+- The full error text, including the content of [`error.cause.message`](#error-list).
+
+## Related resources
+
+- For general Worker troubleshooting, refer to [Workers Observability](https://developers.cloudflare.com/workers/observability/).
+- For accessing Worker and D1 logs, refer to [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/).
+- Use [`cf dev`](https://developers.cloudflare.com/cf/projects/#start-development) or [`wrangler dev`](https://developers.cloudflare.com/workers/wrangler/commands/general/#dev) to run your Worker and D1 locally and [debug issues before deploying](https://developers.cloudflare.com/workers/local-development/).
+
+## D1 binding timeout behavior
+
+The [D1 Workers binding](https://developers.cloudflare.com/d1/worker-api/d1-database/) does not accept a per-query timeout or `AbortSignal`. For limits on the Worker itself, refer to [Workers limits](https://developers.cloudflare.com/workers/platform/limits/).
+
+If your application times out waiting for a write, do not assume D1 rolled it back. Only [retry the write](https://developers.cloudflare.com/d1/best-practices/retry-queries/#timeouts-aborts-and-idempotent-writes) if you can safely repeat it.
+
+## API error codes
+
+In addition to the `D1_ERROR` constants in the [Error list](#error-list), D1 returns numeric error codes on certain failures. Use the following table to identify the cause and recommended action.
+
+| Code | Name | Common cause | Recommended action |
+| --- | --- | --- | --- |
+| 7403 | Service authorization failure | The API token or CLI OAuth session does not have sufficient scope for the operation. | Verify the token has the required permission for the endpoint. Run `cf auth login` or `wrangler login` to refresh your OAuth session. |
+| 7404 | Database not found | The database UUID does not exist in the account, or the binding is misconfigured. | Confirm the database ID in `cloudflare.config.ts` or your Wrangler configuration file matches the database UUID shown in the Cloudflare dashboard. |
+| 7406 | Limit exceeded | The account has reached the maximum number of D1 databases allowed on its plan. | Review your [current limits](https://developers.cloudflare.com/d1/platform/limits/). Enterprise accounts with a custom database limit should contact Cloudflare support if the limit is not reflected. |
+| 7429 | DB overloaded | Too many concurrent requests are queued, or queued requests are taking too long to complete. | Retry with exponential backoff and jitter. If the error recurs while SQL execution time (`queryBatchTimeMs`) is fast and your workload is low, check the [Cloudflare System Status ↗︎](https://www.cloudflarestatus.com/) page. |
+| 7500 | D1 error | Can report a platform failure or a SQLite error, such as `SQLITE_AUTH` for a disallowed `PRAGMA`. | Inspect the full error message. Fix SQL or permission errors before retrying. For a transient platform failure, check [Cloudflare System Status ↗︎](https://www.cloudflarestatus.com/) and retry with exponential backoff. Contact [Cloudflare Support](https://developers.cloudflare.com/support/contacting-cloudflare-support/) if the database remains unavailable after the incident is resolved. |
+| 10000 | Authentication error | The API token does not have the required scope for the endpoint. | Check the required permission for the endpoint in the [API reference](https://developers.cloudflare.com/api/resources/d1/) and create a token with the correct scope. Refer to [Error 10000 and token permissions](#error-10000-and-token-permissions). |
+
+### Error 7429 and analytics
+
+If you receive error 7429 while your analytics show fast SQL execution times, the error may originate from a server-side platform event rather than your application's workload. The `queryBatchTimeMs` metric measures only SQL execution time inside the database, not the total time a request spends waiting to reach SQL. Check the [Cloudflare System Status ↗︎](https://www.cloudflarestatus.com/) page before reducing application concurrency. If the error recurs and you suspect slow or expensive queries are contributing, refer to [Find slow and expensive queries](https://developers.cloudflare.com/d1/observability/find-expensive-queries/) to identify the databases and queries using the most resources.
+
+### Error 10000 and token permissions
+
+Error 10000 is an authentication error that occurs when the API token does not have the required permission for the endpoint. It is not specific to the export endpoint.
+
+The most common cause for error 10000 during export is using a **D1 Read** token instead of a **D1 Write** token. The export operation requires D1 Write permission because it locks the database until the export completes — it is not a read-only operation.
+
+To resolve this:
+
+1. Go to **API Tokens** in your Cloudflare dashboard. [Go to **API Tokens** ↗](https://dash.cloudflare.com/profile/api-tokens)
+2. Create a new token with D1 Write permission — or check the [API reference](https://developers.cloudflare.com/api/resources/d1/) for the required permission for the specific endpoint you are calling.
+3. Use that token for the request.
+
+Was this helpful?
+
+YesNo
+
+## On this page
+
+[![](https://developers.cloudflare.com/_astro/logo.te5VL_aD.svg)Docs](https://developers.cloudflare.com/)
+
+```json
+{"@context":"https://schema.org","@type":"TechArticle","@id":"https://developers.cloudflare.com/d1/observability/debug-d1/#page","headline":"Debug D1","description":"Capture exceptions and log error messages returned from D1 database queries.","url":"https://developers.cloudflare.com/d1/observability/debug-d1/","inLanguage":"en","image":"https://developers.cloudflare.com/d1/observability/debug-d1/og.png?v=16a486104ffa018f","dateModified":"2026-12-08","publisher":{"@type":"Organization","name":"Cloudflare","description":"One platform for your apps, agents, and workforce. Build, secure, and scale without managing infrastructure","url":"https://www.cloudflare.com/","sameAs":["https://github.com/cloudflare","https://www.linkedin.com/company/cloudflare","https://x.com/cloudflare"],"logo":{"@type":"ImageObject","url":"https://developers.cloudflare.com/logo.svg"},"address":{"@type":"PostalAddress","streetAddress":"101 Townsend St","addressLocality":"San Francisco","addressRegion":"CA","postalCode":"94107","addressCountry":"US"},"contactPoint":[{"@type":"ContactPoint","contactType":"Customer Support","url":"https://support.cloudflare.com/","availableLanguage":["English"]},{"@type":"ContactPoint","contactType":"Sales","url":"https://www.cloudflare.com/contact/","availableLanguage":["English"]}]},"isPartOf":{"@type":"WebSite","@id":"https://developers.cloudflare.com/#website","name":"Cloudflare Docs","url":"https://developers.cloudflare.com/"}}
+```

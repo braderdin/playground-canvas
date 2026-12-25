@@ -1,0 +1,399 @@
+# Reference: trigger_dev_docs_ai_chat_sessions
+> Source: https://trigger.dev/docs/ai-chat/sessions.md | Category: Modern_Web_JS_Runners
+
+---
+title: "Sessions"
+description: "A Session is a stateful execution of an agent, with two-way streaming and durable compute. A single Session can have multiple runs associated with it."
+url: "https://trigger.dev/docs/ai-chat/sessions"
+last_updated: 2026-12-09
+section: "Documentation"
+group: "Agents"
+related:
+  - title: "Server-Side Chat"
+    url: "https://trigger.dev/docs/ai-chat/server-chat"
+    rel: previous
+  - title: "Side channels"
+    url: "https://trigger.dev/docs/ai-chat/side-channels"
+    rel: next
+  - title: "AI Agents"
+    url: "https://trigger.dev/docs/ai-chat/overview"
+    rel: sibling
+  - title: "Quick Start"
+    url: "https://trigger.dev/docs/ai-chat/quick-start"
+    rel: sibling
+  - title: "Migrate from an AI SDK route handler"
+    url: "https://trigger.dev/docs/ai-chat/migrating-from-a-route-handler"
+    rel: sibling
+  - title: "Anatomy of an agent"
+    url: "https://trigger.dev/docs/ai-chat/anatomy"
+    rel: sibling
+  - title: "Backend"
+    url: "https://trigger.dev/docs/ai-chat/backend"
+    rel: sibling
+  - title: "Lifecycle hooks"
+    url: "https://trigger.dev/docs/ai-chat/lifecycle-hooks"
+    rel: sibling
+  - title: "Tools"
+    url: "https://trigger.dev/docs/ai-chat/tools"
+    rel: sibling
+  - title: "Frontend"
+    url: "https://trigger.dev/docs/ai-chat/frontend"
+    rel: sibling
+  - title: "chat.local"
+    url: "https://trigger.dev/docs/ai-chat/chat-local"
+    rel: sibling
+  - title: "Types"
+    url: "https://trigger.dev/docs/ai-chat/types"
+    rel: sibling
+---
+
+# Sessions
+
+> A Session is a stateful execution of an agent, with two-way streaming and durable compute. A single Session can have multiple runs associated with it.
+
+**A Session is a stateful execution of an agent.** It includes two-way streaming and durable compute, and a single Session can have multiple runs associated with it.
+
+The **two-way streaming** is a pair of durable streams. The input stream (`.in`) carries incoming user messages to your task. The output stream (`.out`) carries everything the agent produces back to your clients: AI generation parts (text, reasoning, tool calls) and any custom data parts you write.
+
+The **durable compute** is the runs that process those streams. A Session is keyed on your stable id (`externalId` — for chat, the `chatId`) and owns its current run: when a run suspends, idles out, or hands off to a new version, the Session starts or swaps to a fresh run and the streams carry on. Clients keep sending and reading against the same id; they never know a run changed underneath.
+
+```mermaid
+flowchart LR
+  C[Browser / backend clients] -- "user messages" --> IN([Session .in])
+  IN --> R["current run<br/>(runs come and go)"]
+  R -- "text, reasoning, tool calls,<br/>data parts" --> OUT([Session .out])
+  OUT --> C
+```
+
+`chat.agent` is built on Sessions. You can also use them directly for any pattern that needs durable bi-directional streaming across runs: long-lived agent inboxes, multi-step approval flows, server-to-server pipelines that survive worker restarts.
+
+## A minimal example
+
+A task that echoes whatever lands on its input stream, and a backend that starts the session, sends a message, and reads the reply:
+
+```ts trigger/inbox.ts
+import { task, sessions } from "@trigger.dev/sdk";
+
+export const inboxAgent = task({
+  id: "inbox-agent",
+  run: async (payload: { sessionId: string }) => {
+    const session = sessions.open(payload.sessionId);
+
+    while (true) {
+      // Suspends the run (no compute billed) until a record arrives.
+      const next = await session.in.wait<{ text: string }>({ timeout: "1h" });
+      if (!next.ok) return;
+      await session.out.append({ type: "reply", text: `echo: ${next.output.text}` });
+    }
+  },
+});
+```
+
+```ts Your backend
+import { sessions } from "@trigger.dev/sdk";
+
+// Atomically create the session AND trigger its first run.
+await sessions.start({
+  type: "inbox",
+  externalId: userId,
+  taskIdentifier: "inbox-agent",
+  triggerConfig: { basePayload: { sessionId: userId } },
+});
+
+const session = sessions.open(userId);
+await session.in.send({ text: "hello" });
+
+const stream = await session.out.read({ signal: AbortSignal.timeout(30_000) });
+for await (const chunk of stream) {
+  console.log(chunk); // { type: "reply", text: "echo: hello" }
+}
+```
+
+The run can suspend, crash, or be replaced between the `send` and the `read` — the streams are durable, so nothing is lost and the client code doesn't change.
+
+## Sessions and runs
+
+One Session spans many runs over its lifetime. The Session row tracks `currentRunId`; the runs do the work:
+
+- **First run**: created atomically by `sessions.start` (no gap where the session exists but nothing is listening).
+- **Idle suspend**: a run blocked on `in.wait` suspends and frees compute. A new record on `.in` wakes it.
+- **Continuation**: when a run ends (idle timeout, `chat.endRun`, a crash, a version upgrade), the next incoming record triggers a fresh run against the same Session. The new run picks up the streams where the old one left off.
+
+This is what makes a Session the durable identity for a conversation: runs are an execution detail, the Session (and its `externalId`) is what your clients address. See [How it works](https://trigger.dev/docs/ai-chat/how-it-works.md) for how `chat.agent` drives this loop.
+
+### New runs of a raw session task
+
+A `task()` that loops on `session.in.wait()` reads the session's input from the start when it gets a new run: after a crash, a cancel, or a move to a newer deployment by the [skew protection threshold](https://trigger.dev/docs/deployment/skew-protection-threshold.md). It sees every earlier record again before the new one. `chat.agent` tracks what it has handled and doesn't. Keep your own record of the last input you handled, and skip anything at or before it.
+
+### Seeing a session's runs in the dashboard
+
+A session's page in the dashboard has a **Trace** tab next to **Conversation**. It shows every run of the session on one timeline:
+
+- Each run is a row, numbered from the session's first run, with when it started, how long it took and its status. A badge says why a run started when it wasn't a plain continuation, for example a crash restart or a move to a new version.
+- Runs share one time axis, so idle gaps between runs show at their real length. Drag across the timeline to zoom into a range, and use **Reset zoom** to see all the loaded runs again.
+- Expand a run to load its spans; opening a run zooms the timeline to it. Long sessions show only the most recent runs at first; use **Load earlier runs** to add older ones.
+- While a run is live, **View live run** opens it and new spans stream in.
+- Search and **Errors only** work across the runs you've loaded. Use **Load all** in the search bar to load and search every run shown.
+- Select a run or span to see its details in the side panel. **View run** opens the run's own page.
+
+A run whose logs were deleted under your plan's log retention says so. A run whose trace can't be drawn here has a **Trace available on run page** badge that links to it.
+
+On a self-hosted instance, runs load their spans in the Trace tab only when run events are stored in ClickHouse. The default Docker setup stores them in PostgreSQL, so each run shows on the timeline and links to its run page instead. To see spans in the tab, [store task events in ClickHouse](https://trigger.dev/docs/self-hosting/docker.md#task-events). Runs from before the switch keep linking to their run page.
+
+## When to reach for Sessions directly
+
+`chat.agent` handles 90% of chat-shaped workloads — message accumulation, the turn loop, stop signals, lifecycle hooks. Use the raw `sessions` API when you need any of:
+
+- **Non-chat conversational state**: an agent inbox where each "turn" is a webhook event rather than a UI message.
+- **Server-to-server bi-directional streaming** where an external service produces records the task consumes (and vice-versa) over the same durable channel.
+- **A custom turn loop** where the agent abstraction doesn't fit but you still want session-survival across runs.
+
+For chat use cases, prefer [`chat.agent`](https://trigger.dev/docs/ai-chat/backend.md#chat-agent) or [`chat.createSession`](https://trigger.dev/docs/ai-chat/custom-agents.md#managed-loop-chat-createsession).
+
+## `sessions` namespace
+
+```ts
+import { sessions } from "@trigger.dev/sdk";
+```
+
+### `sessions.start(body, requestOptions?)`
+
+Atomically create a Session row and trigger its first run. Idempotent on `(env, externalId)` — two concurrent calls with the same `externalId` converge to one session.
+
+```ts
+const { id, runId, publicAccessToken, isCached } = await sessions.start({
+  type: "chat.agent",
+  externalId: chatId,
+  taskIdentifier: "my-chat",
+  triggerConfig: {
+    tags: [`chat:${chatId}`],
+    basePayload: { /* whatever your task's payload shape is */ },
+  },
+});
+```
+
+| Field            | Type                       | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`           | `string`                   | Free-form discriminator. `chat.agent` uses `"chat.agent"`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `externalId`     | `string?`                  | Your stable identity. Cannot start with `session_` (reserved).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `taskIdentifier` | `string`                   | Task this session triggers runs against.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `triggerConfig`  | `SessionTriggerConfig`     | Trigger options applied to every run: `tags` (up to 10, same as [run tags](https://trigger.dev/docs/tags.md); the chat helpers such as `chat.createStartSessionAction` and `AgentChat` add a `chat:{chatId}` tag themselves, which uses one slot. Direct `sessions.start` callers get all 10 and must add any chat tag themselves), `queue`, `machine`, `maxAttempts`, `maxDuration`, `region`, `idleTimeoutInSeconds`, `basePayload`, and the version pins `lockToVersion` / [`externalDeploymentId`](https://trigger.dev/docs/deployment/atomic-deployment.md#chat-sessions). |
+| `tags`           | `string[]?`                | Up to 10 tags on the Session row (separate from `triggerConfig.tags`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `metadata`       | `Record<string, unknown>?` | Arbitrary JSON.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `expiresAt`      | `Date?`                    | Hard retention deadline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+
+Returns `CreatedSessionResponseBody`:
+
+| Field               | Type      | Notes                                                            |
+| ------------------- | --------- | ---------------------------------------------------------------- |
+| `id`                | `string`  | Server-assigned `session_*` friendlyId.                          |
+| `runId`             | `string`  | The first run created alongside the session.                     |
+| `publicAccessToken` | `string`  | Session-scoped PAT (`read:sessions:{id} + write:sessions:{id}`). |
+| `isCached`          | `boolean` | `true` if the session already existed (idempotent upsert).       |
+
+### `sessions.retrieve(idOrExternalId, requestOptions?)`
+
+Retrieve a Session by either its server-assigned `session_*` id or your user-supplied `externalId`. The server disambiguates via the `session_` prefix.
+
+```ts
+const session = await sessions.retrieve(chatId);
+console.log(session.currentRunId, session.tags, session.closedAt);
+```
+
+### `sessions.update(idOrExternalId, body, requestOptions?)`
+
+Mutate `tags` or `metadata` on an existing Session. `externalId` is read-only after create: it cannot be changed or cleared (it keys the session's durable streams and token scope), so sending a different value returns `422`.
+
+### `sessions.close(idOrExternalId, body?, requestOptions?)`
+
+Mark a Session as closed. Terminal and idempotent. The optional `reason` is stored on the row.
+
+```ts
+await sessions.close(chatId, { reason: "user signed out" });
+```
+
+Closing tells a live run too: the close lands on the session's input channel, so an idle or suspended agent exits its loop on the next wake rather than waiting out its idle timeout. After it lands, appends to `.in` are refused with HTTP 409 and `code: "session_closed"`.
+
+To close from inside the agent instead, call [`chat.close()`](https://trigger.dev/docs/ai-chat/backend.md#ending-the-conversation). It writes a terminal record to the response stream so the browser learns the reason, then closes the row.
+
+### `sessions.list(options?, requestOptions?)`
+
+Cursor-paginated list of Sessions in the current environment. Returns a `CursorPagePromise` you can iterate with `for await`.
+
+```ts
+for await (const s of sessions.list({
+  type: "chat.agent",
+  tag: `user:${userId}`,
+  status: "ACTIVE",
+  limit: 50,
+})) {
+  console.log(s.id, s.externalId, s.createdAt);
+}
+```
+
+| Filter                       | Type                                | Notes                                                                                                                                                                                                                                                       |
+| ---------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`                       | `string \| string[]`                | e.g. `"chat.agent"`                                                                                                                                                                                                                                         |
+| `tag`                        | `string \| string[]`                | Matches the session's own `tags` (the `tags` you pass to `sessions.start`, `chat.createStartSessionAction` or `sessions.update`). It doesn't match `triggerConfig.tags`, including the automatic `chat:{chatId}` run tag. An array matches any of the tags. |
+| `taskIdentifier`             | `string \| string[]`                | Filter by task                                                                                                                                                                                                                                              |
+| `externalId`                 | `string`                            | Exact match                                                                                                                                                                                                                                                 |
+| `status`                     | `"ACTIVE" \| "CLOSED" \| "EXPIRED"` | Lifecycle state                                                                                                                                                                                                                                             |
+| `period` / `from` / `to`     | window                              | Time-range filter                                                                                                                                                                                                                                           |
+| `limit` / `after` / `before` | cursor                              | Pagination (1–100 per page; default 20)                                                                                                                                                                                                                     |
+
+### `sessions.open(idOrExternalId)`
+
+Open a lightweight `SessionHandle` to the realtime channels. Does **not** hit the network — each handle method calls the corresponding endpoint lazily.
+
+```ts
+const session = sessions.open(chatId);
+await session.out.append({ kind: "message", text: "hello" });
+const next = await session.in.once<MyEvent>({ timeoutMs: 30_000 });
+```
+
+## `SessionHandle`
+
+```ts
+class SessionHandle {
+  readonly id: string;
+  readonly in: SessionInputChannel;
+  readonly out: SessionOutputChannel;
+}
+```
+
+The two channels mirror the producer/consumer pair in `streams.define` (out) and `streams.input` (in), but are **session-scoped** rather than run-scoped — they survive across run boundaries.
+
+## `session.out` — task → clients
+
+The output channel. The task writes; external clients (browser, server action, another task) read via SSE. The underlying HTTP endpoints are documented in [Session channels](https://trigger.dev/docs/management/sessions/channels.md) for non-SDK callers.
+
+### `out.append(value, options?)`
+
+Append a single record. Routes through `writer` internally so SSE consumers see the same parsed-object shape on every event.
+
+### `out.pipe(stream, options?)`
+
+Pipe an `AsyncIterable` or `ReadableStream` directly to S2 (the durable backing store). Returns `{ stream, waitUntilComplete }`.
+
+### `out.writer({ execute, ... })`
+
+Imperative writer. `execute({ write, merge })` runs against an in-memory queue whose records are piped to S2.
+
+```ts
+session.out.writer<MyChunk>({
+  execute: ({ write }) => {
+    write({ type: "text", text: "hi" });
+    write({ type: "text", text: " there" });
+  },
+});
+```
+
+### `out.read(options?)`
+
+Subscribe to SSE records on `.out`. Returns an async-iterable stream with auto-retry and `Last-Event-ID` resume.
+
+```ts
+const stream = await session.out.read<MyChunk>({
+  signal: AbortSignal.timeout(30_000),
+  lastEventId: lastSeenSeqNum,
+});
+for await (const chunk of stream) {
+  // ...
+}
+```
+
+### `out.writeControl(subtype, extraHeaders?)`
+
+Write a Trigger control record. Carries a `trigger-control` header valued with `subtype` (e.g. `turn-complete`, `upgrade-required`); the body is empty. The SDK transport filters control records out of the consumer-facing chunk stream — readers route them via `onControl` instead.
+
+Returns `{ lastEventId }` — useful for trim chains.
+
+### `out.trimTo(earliestSeqNum)`
+
+Append an S2 `trim` command. Records with `seq_num < earliestSeqNum` are eventually deleted. Idempotent and monotonic. `chat.agent` uses this to keep `session.out` bounded to roughly one turn at steady state.
+
+## `session.in` — clients → task
+
+The input channel. External clients call `send`; the task consumes via `on` / `once` / `peek` / `wait` / `waitWithIdleTimeout`. The underlying HTTP endpoints are documented in [Session channels](https://trigger.dev/docs/management/sessions/channels.md) for non-SDK callers.
+
+### `in.send(value, requestOptions?)`
+
+Append a single record. Called from outside the task (browser, server action, another task).
+
+```ts
+const session = sessions.open(chatId);
+await session.in.send({ kind: "user-event", payload: { ... } });
+```
+
+### `in.on(handler)`
+
+Register a handler that fires for every record landing on `.in`. Buffered records flush on attach. Returns `{ off }`.
+
+### `in.once(options?)`
+
+Wait for the next record without suspending the run. `{ ok: true, output }` or `{ ok: false, error }` on timeout. Chain `.unwrap()` to get the data directly.
+
+```ts
+const result = await session.in.once<MyEvent>({ timeoutMs: 5_000 });
+if (result.ok) handle(result.output);
+```
+
+### `in.peek()`
+
+Non-blocking peek at the head of the `.in` buffer.
+
+### `in.wait(options?)`
+
+Suspend the current run until the next record arrives — frees compute while blocked. Only callable from inside `task.run()`.
+
+```ts
+const next = await session.in.wait<MyEvent>({ timeout: "1h" });
+```
+
+### `in.waitWithIdleTimeout({ idleTimeoutInSeconds, timeout, ... })`
+
+Hybrid: stay warm for `idleTimeoutInSeconds`, then suspend via `wait` if nothing arrives. `chat.agent`'s turn loop uses this to balance responsiveness and cost.
+
+```ts
+const next = await session.in.waitWithIdleTimeout<MyEvent>({
+  idleTimeoutInSeconds: 30,
+  timeout: "1h",
+  onSuspend: () => { /* persist before suspending */ },
+  onResume: () => { /* re-hydrate after resume */ },
+});
+```
+
+### `in.lastDispatchedSeqNum()`
+
+The highest S2 `seq_num` this channel has delivered to a consumer. Used by `chat.agent` to persist a resume cursor on each `turn-complete` so the next worker boot subscribes past already-processed records.
+
+## Authorization
+
+Browser and server-side clients use a session-scoped Public Access Token:
+
+```ts
+import { auth } from "@trigger.dev/sdk";
+
+const pat = await auth.createPublicToken({
+  scopes: {
+    read: { sessions: chatId },
+    write: { sessions: chatId },
+  },
+  expirationTime: "1h",
+});
+```
+
+Tokens authorize **both** URL forms: `/sessions/{externalId}/...` and `/sessions/session_*/...`.
+
+For the `chat.agent` transport, `auth.createPublicToken` is wrapped by `accessToken` in `useTriggerChatTransport`; for direct session access from your server, mint a token per request just like any other realtime resource.
+
+See [Session scopes](https://trigger.dev/docs/management/authentication.md#session-scopes) for exactly what `read:sessions` and `write:sessions` grant, and why updating, closing, and appending to `.out` require a secret key.
+
+## See also
+
+- [Sessions HTTP API](https://trigger.dev/docs/management/sessions/create.md) — The REST endpoints for creating, listing, retrieving, updating, and closing sessions, plus the [channel endpoints](https://trigger.dev/docs/management/sessions/channels.md) for non-SDK callers.
+- [Session scopes](https://trigger.dev/docs/management/authentication.md#session-scopes) — The public-token scopes that authorize session and channel access.
+- [How it works](https://trigger.dev/docs/ai-chat/how-it-works.md) — How `chat.agent` builds on Sessions.
+- [Backend](https://trigger.dev/docs/ai-chat/backend.md) — `chat.agent` / `chat.createSession` / raw `task()` with chat primitives.
+- [Client Protocol](https://trigger.dev/docs/ai-chat/client-protocol.md) — The wire-level view of `.in/append` and `.out` SSE.
+- [Persistence and replay](https://trigger.dev/docs/ai-chat/patterns/persistence-and-replay.md) — How tails are read at boot.

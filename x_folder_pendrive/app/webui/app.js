@@ -420,17 +420,56 @@ async function runOfflineDocsSearch() {
   }
 }
 
-// 5. STATUS LESEN USB & DIAGNOSTIK PENDRIVE
+// 5. STATUS LESEN USB & DIAGNOSTIK PENDRIVE (PAPARAN KAD BERSIH)
 async function openDiagnosticsModal() {
   $("diagModal").classList.remove("hidden");
-  $("diagContentBox").textContent = "Mengumpul maklumat lesen USB, perkakasan, dan log enjin...";
+  const box = $("diagContentBox");
+  box.innerHTML = `<p class="muted">Mengesahkan lesen perkakasan USB...</p>`;
   try {
     const res = await fetch("/api/diagnostics");
     const data = await res.json();
     state.lastDiagData = data;
-    $("diagContentBox").textContent = JSON.stringify(data, null, 2);
+
+    const usb = data.usb_info || {};
+    const lic = data.license || {};
+    const hw = data.hardware || {};
+    const statusText = lic.licensed ? "AKTIF & SAH (UNLOCKED)" : "MOD PEMBANGUNAN";
+    const statusColor = lic.licensed ? "var(--ok)" : "var(--warn)";
+
+    box.innerHTML = `
+      <div class="lic-grid">
+        <div class="lic-card">
+          <span>Status Lesen</span>
+          <strong style="color:${statusColor};">${escapeHtml(statusText)}</strong>
+        </div>
+        <div class="lic-card">
+          <span>Jenis Aktivasi</span>
+          <strong>${escapeHtml(lic.license_type || "Kunci Cip Perkakasan USB")}</strong>
+        </div>
+        <div class="lic-card">
+          <span>Peranti USB Berdaftar</span>
+          <strong>${escapeHtml(usb.device || lic.device_model || "-")}</strong>
+        </div>
+        <div class="lic-card">
+          <span>Nombor Siri Cip USB</span>
+          <strong style="font-family:monospace;color:#93c5fd;">${escapeHtml(usb.serial || "DEV-SANDBOX")}</strong>
+        </div>
+        <div class="lic-card">
+          <span>Perkakasan Host Semasa</span>
+          <strong>${escapeHtml(hw.cpu_name || "-")} (${hw.total_ram_gb || "-"} GB RAM)</strong>
+        </div>
+        <div class="lic-card">
+          <span>Pemecut Grafik & Enjin</span>
+          <strong>${escapeHtml(hw.has_gpu ? (hw.gpu_name || "").split(",")[0] : "CPU AVX2")} • ${escapeHtml((data.engine_status || "").toUpperCase())}</strong>
+        </div>
+      </div>
+      <div class="lic-notice-box">
+        <strong style="color:#fff;">AI Pocket Lab™ — Copyright © 2026 braderdin. All Rights Reserved.</strong><br/>
+        Licensed solely for operation on the authorized physical USB drive upon which it was activated. Copying, extracting, reverse-engineering, decompiling, or redistributing any part of the software, compiled modules, or system prompts to another drive or system is strictly prohibited without explicit permission from <strong>braderdin</strong>.
+      </div>
+    `;
   } catch (/** @type {any} */ err) {
-    $("diagContentBox").textContent = "Gagal mendapatkan diagnostik: " + (err.message || String(err));
+    box.innerHTML = `<p class="muted">Gagal mendapatkan maklumat lesen: ${escapeHtml(err.message || String(err))}</p>`;
   }
 }
 

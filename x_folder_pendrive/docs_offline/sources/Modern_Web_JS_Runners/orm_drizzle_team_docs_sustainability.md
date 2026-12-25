@@ -1,0 +1,124 @@
+# Reference: orm_drizzle_team_docs_sustainability
+> Source: https://orm.drizzle.team/docs/sustainability.md | Category: Modern_Web_JS_Runners
+
+# Drizzle Sustainability
+
+We’ve been building Drizzle since 2021, and while the project has gone through a few evolutions (and emotional breakdowns) the core idea and vision never changed.
+
+Throughout the years we’ve got 100+ sponsors, from awesome individuals to great companies supporting our work
+
+As of March 2026 PlanetScale hired entire Drizzle core team and becomes the biggest backer we have!
+
+They hired the whole team so we can keep working on Drizzle full-time, keep cooking on the roadmap, ship more improvements, and continue building all the ambitious stuff we’ve wanted to bring to the community.
+
+After a lot of great conversations with the PlanetScale team and Sam Lambert, we all came to the same conclusion: the best way to make Drizzle the most sustainablest ORM on Earth was to just join forces.
+
+So now PlanetScale is our biggest sponsor, they hired us, and we get to keep doing what we love:
+
+- building for the community,
+- obsessing over DX,
+- and making SQL and Databases way to fun an easy to work with
+
+## Our Team
+
+So here we are, all core drizzle team members
+
+![group](https://orm.drizzle.team/_astro/group.CN7Z39h6_2o8mab.webp)
+
+#### But let’s talk about each of us:
+
+#### Oleksandr Blokh (Alex)
+
+Alex co-created Drizzle and helped start the Drizzle team. He’s been here since 2021, when the first code was written for `drizzle-orm`.
+
+Now he leads core Drizzle development and works on Drizzle Studio, OneDollarStats, RubberBoots, and other projects.
+
+Give him a sub [on X](https://x.com/_alexblokh) • [GitHub](https://github.com/AlexBlokh)
+
+![Oleksandr Blokh](https://orm.drizzle.team/_astro/blokh.CwX4crqE_Z1n2bvx.webp)
+
+#### Andrii Sherman (Andrew)
+
+Andrew is another Drizzle co-creator and co-founder. Back in 2020, he wrote a Drizzle ORM in Java. Later, seeing the need for the same kind of tool in the TypeScript world, he and Alex pivoted it to TypeScript. That’s where it all started.
+
+Give him a sub [on X](https://x.com/andrii_sherman) • [GitHub](https://github.com/AndriiSherman)
+
+![Andrii Sherman](https://orm.drizzle.team/_astro/andrew.iBxqoTNQ_1pQOLn.webp)
+
+#### Dan Kochetov
+
+Dan was the first to take on a full `drizzle-orm` rewrite and turn it into the API you know today. He also created the first version of Relational Queries.
+
+Now, after a short break, Dan is back in action and ready to ship more great things for Drizzle.
+
+Give him a sub [on X](https://x.com/bloberenober) • [GitHub](https://github.com/dankochetov)
+
+![Dan Kochetov](https://orm.drizzle.team/_astro/dan.DRuJMTUK_ZkdPE8.webp)
+
+#### Roman Nabukhotnyi (Zeus)
+
+Roman (Zeus) is working hard to bring Drizzle Studio to you in every possible form.
+
+Roman is writing a lot about Drizzle Studio [on X](https://x.com/nabukhotnyi) • [GitHub](https://github.com/RomanNabukhotnyi)
+
+![Roman Nabukhontyi](https://orm.drizzle.team/_astro/roman.QnmmLidr_Z20IWJY.webp)
+
+#### Serhii Reka
+
+Serhii rewrote Relational Queries, mastered TypeScript types at the highest level, and continues shipping great features to the `drizzle` ecosystem.
+
+Give him a sub [on X](https://x.com/s_reka_) • [GitHub](https://github.com/Sukairo-02)
+
+![Serhii Reka](https://orm.drizzle.team/_astro/reka.a4HZ6_0K_1ssVy1.webp)
+
+#### Oleksandr Sherman
+
+Oleksandr (“Sania”) is a `drizzle-kit` wizard. He helped rewrite the `alternation-engine`, the drizzle-kit test suite, and is now on a mission to make sure there are 0 GitHub issues left with the `drizzle-kit` tag.
+
+Give him a sub [on X](https://x.com/_alex_sherman) • [GitHub](https://github.com/AleksandrSherman)
+
+![Oleksandr Sherman](https://orm.drizzle.team/_astro/alex_sherman.lvx7KjXq_1AJPIG.webp)
+
+#### SMM Manager
+
+“I’m now professionally responsible for what used to happen on X for free” (c)
+
+Give him a sub: [X](https://x.com/DrizzleOrm)
+
+![SMM Manager](https://orm.drizzle.team/_astro/smm.BviS8zua_Z2mPKvk.webp)
+
+## Revenue flow
+
+Drizzle is not only `drizzle-orm` repository, we have a different set of products we’ve built and monetize
+
+#### Drizzle Studio
+
+Drizzle Studio is a web based modern database browser which comes in a form of:
+
+1. [Drizzle Studio for Local Development](https://orm.drizzle.team/drizzle-studio/overview) for your Drizzle ORM projects
+2. [Drizzle Studio Chrome Extension](https://driz.link/extension) which lets you browse PlanetScale, Cloudflare D1, Vercel Postgres and AWS Data API directly in their native consoles
+3. [Drizzle Studio Gateway](https://gateway.drizzle.team/) is a deployable Dockerized version of Studio on steroids, which you can put into your infrastructure and connect privately to your databases
+4. `Drizzle Studio embeddable Component` - is a pre-bundled framework agnostic web component of Drizzle Studio which you can embed into your UI(React/Vue/Svelte/VanillaJS/whatever)
+
+#### OneDollarStats
+
+As with everything we ship, analytics is a product we originally built for our own use across different commercial projects. We found a way to make it this affordable and bring it to the community, so you don’t need to spend a lot on web analytics.
+
+We’ve priced it at $1/mo with no limits for now, and we’ll soon introduce usage-based pricing
+
+<https://onedollarstats.com/>
+
+#### Rubber Boots
+
+Something we didn’t release yet
+
+## Drizzle LLC
+
+Drizzle is a legal entity based in Ukraine. Besides the 5 core Drizzle team members, we also have 18 more developers working with us on different production-grade apps in outsourcing and consulting.
+
+This actually helps us build Drizzle in two big ways.
+
+- First, it gives us another source of income, which means we can keep reinvesting into open-source work, testing new ideas, and pushing Drizzle forward.
+- Second, it gives us a ton of real-world experience. We work on all kinds of projects (web, mobile, desktop, etc) across different languages, with a big focus on TypeScript. That also means we get hands-on experience with lots of frameworks, hosting platforms, and different ways people build and ship products.
+
+A big reason Drizzle became what it is today is because we never locked ourselves into building just one thing. We’re constantly working on different kinds of projects, and that gives us new ideas, a broader perspective, and the kind of experience that helps us build Drizzle in a way it is right now

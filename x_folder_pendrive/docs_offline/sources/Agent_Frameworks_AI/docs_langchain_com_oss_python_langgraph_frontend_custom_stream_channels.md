@@ -1,0 +1,284 @@
+# Reference: docs_langchain_com_oss_python_langgraph_frontend_custom_stream_channels
+> Source: https://docs.langchain.com/oss/python/langgraph/frontend/custom-stream-channels.md | Category: Agent_Frameworks_AI
+
+---
+agent:
+  instructions: Use this search API to find relevant content across this site with keywords or natural-language queries, instead of crawling individual pages. Results are returned in Markdown.
+  endpoint: https://docs.langchain.com/.well-known/search?q={query}
+  method: GET
+  documentation: https://developers.cloudflare.com/ai-search/how-to/search-for-agents/
+---
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.langchain.com/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# Custom stream channels
+
+> Stream custom server-side data to the frontend and read it with useChannel and useChannelEffect
+
+LangGraph agents stream more than messages and tool calls. A node or tool can
+write its own structured data with the graph's stream writer, which streams it
+on the `custom` stream mode. The frontend reads those events with two selector
+hooks: [`useChannel`](https://reference.langchain.com/javascript/langchain-react/useChannel) keeps a buffer of events to render, and
+`useChannelEffect` calls a function for each event.
+
+The example below is a customer-support agent whose tools redact PII (emails,
+phone numbers, SSNs, card numbers, IP addresses) from their results before
+returning them, so neither the model nor the browser sees it. Each tool writes
+what it removed to the custom stream, and a side panel renders the running
+counts live.
+
+## How custom data flows
+
+Custom data has two ends. On the server, a node or tool passes any
+JSON-serializable value to the graph's stream writer. On the client,
+`useChannel` and `useChannelEffect` receive each value as an event on the
+`custom` channel. For more on the stream writer, see
+[Custom data](https://docs.langchain.com/oss/python/langgraph/streaming.md#custom-data).
+
+In the example, a `redact` helper scrubs a tool's result and writes what it
+removed:
+
+```python theme={"theme":{"light":"catppuccin-latte","dark":"catppuccin-mocha"}}
+import re
+import time
+
+from langchain.agents import create_agent
+from langchain.tools import tool
+from langgraph.config import get_stream_writer
+
+PII_RULES = (
+    (
+        "email",
+        re.compile(r"\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b"),
+        r"[REDACTED_EMAIL]@\1",
+    ),
+    ("ssn", re.compile(r"\b\d{3}-\d{2}-\d{4}\b"), "[REDACTED_SSN]"),
+    # Phone, card, and IP address rules follow the same shape.
+)
+
+CUSTOMERS = {
+    "CUST-1042": "Jordan Ellis\nEmail: jordan.ellis@acme-retail.io\nSSN: 521-44-8821",
+}
+
+
+def redact(tool_name: str, text: str) -> str:
+    delta: dict[str, int] = {}
+    for pii_type, pattern, replacement in PII_RULES:
+        text, found = pattern.subn(replacement, text)
+        if found:
+            delta[pii_type] = found
+    if delta:
+        get_stream_writer()(
+            {
+                "kind": "redaction-stats",
+                "tool": tool_name,
+                "at": int(time.time() * 1000),
+                "delta": delta,
+            }
+        )
+    return text
+
+
+@tool
+async def lookup_customer(customer_id: str) -> dict:
+    """Fetch a customer profile by ID (contact, billing card, SSN, IP)."""
+    record = CUSTOMERS.get(customer_id.upper(), "")
+    return {"customer_id": customer_id, "record": redact("lookup_customer", record)}
+
+
+agent = create_agent(
+    model="anthropic:claude-haiku-4-5",
+    tools=[lookup_customer],
+)
+```
+
+> [!NOTE]
+>
+> In async code on Python earlier than 3.11, `get_stream_writer()` does not work.
+> See [Custom data](https://docs.langchain.com/oss/python/langgraph/streaming.md#custom-data) for the workaround.
+
+The agent in the preview has three more tools, for billing history, support
+tickets, and accounts on the same email domain. Each one redacts its result the
+same way.
+
+The payload is whatever the tool writes. The client examples below read this
+shape:
+
+```ts theme={"theme":{"light":"catppuccin-latte","dark":"catppuccin-mocha"}}
+type PiiType = "email" | "phone" | "ssn" | "credit_card" | "ip_address";
+
+type RedactionStatsEvent = {
+  kind: "redaction-stats";
+  tool: string;
+  at: number;
+  delta: Partial<Record<PiiType, number>>;
+};
+```
+
+## Setting up `useStream`
+
+Wire up [`useStream`](https://reference.langchain.com/javascript/langchain-react/index/useStream) as usual, and call the channel hooks in the same
+component. A channel hook receives events from when it mounts, so a hook next to
+`useStream` sees each run from its beginning.
+
+> [!NOTE]
+>
+> The code examples use `useStream<typeof myAgent>` for type-safe stream state. See Type inference for [Python](https://docs.langchain.com/oss/python/langchain/frontend/overview.md#type-inference) or [JavaScript](https://docs.langchain.com/oss/javascript/langchain/frontend/overview.md#type-inference) backends.
+
+```tsx theme={"theme":{"light":"catppuccin-latte","dark":"catppuccin-mocha"}}
+import { useMemo, useState } from "react";
+import { useChannel, useChannelEffect, useStream } from "@langchain/react";
+
+const AGENT_URL = "http://localhost:2024";
+
+export function RedactionChat() {
+  const stream = useStream<typeof myAgent>({
+    apiUrl: AGENT_URL,
+    assistantId: "custom_stream_channel",
+  });
+
+  const customEvents = useChannel(stream, ["custom"]);
+  const statsEvents = useMemo(
+    () => customEvents.flatMap((event) => redactionStatsOf(event) ?? []),
+    [customEvents],
+  );
+
+  const [latest, setLatest] = useState<RedactionStatsEvent>();
+  useChannelEffect(stream, ["custom"], {
+    onEvent: (event) => {
+      const stats = redactionStatsOf(event);
+      if (stats) setLatest(stats);
+    },
+  });
+
+  return <RedactionStatsPanel events={statsEvents} latest={latest} />;
+}
+```
+
+## Buffer events with `useChannel`
+
+`useChannel(stream, channels)` returns the events of `channels` since the hook
+mounted, oldest first. Reach for it when you render history rather than one
+value, such as an event log or an audit trail.
+
+Each event has the shape `{ method, params: { namespace, timestamp, data } }`.
+On the `custom` channel, `params.data` is `{ payload }`, where `payload` is the
+value the tool wrote. Unwrap it yourself:
+
+```ts theme={"theme":{"light":"catppuccin-latte","dark":"catppuccin-mocha"}}
+import type { Event } from "@langchain/react";
+
+function redactionStatsOf(event: Event): RedactionStatsEvent | undefined {
+  if (event.method !== "custom") return undefined;
+  const payload = event.params.data.payload as Partial<RedactionStatsEvent> | null;
+  return payload?.kind === "redaction-stats"
+    ? (payload as RedactionStatsEvent)
+    : undefined;
+}
+```
+
+The buffer keeps events across the runs of a thread. It drops them when the
+stream moves to another thread, and it starts empty when the page loads, because
+events written before the hook mounted are not replayed. To cap the buffer,
+pass `bufferSize` in the options argument:
+
+```ts theme={"theme":{"light":"catppuccin-latte","dark":"catppuccin-mocha"}}
+const customEvents = useChannel(
+  stream,
+  ["custom"],
+  undefined, // target: the main conversation
+  { bufferSize: 200 },
+);
+```
+
+| Option | Default | Effect |
+| - | - | - |
+| `bufferSize` | `4096` | Maximum number of buffered events. The oldest events drop once the cap is reached. |
+
+A hook receives the events at its target's namespace. To read what a subgraph
+or subagent writes, pass its discovery snapshot as the target. See
+[Graph execution](https://docs.langchain.com/oss/python/langgraph/frontend/graph-execution.md) for namespace
+targeting.
+
+## React to each event with `useChannelEffect`
+
+`useChannelEffect` calls `onEvent` once per event and does not re-render the
+component by itself. Use it to keep only the latest payload in state, or for side
+effects such as analytics or logging:
+
+```tsx theme={"theme":{"light":"catppuccin-latte","dark":"catppuccin-mocha"}}
+import { useState } from "react";
+import { useChannelEffect } from "@langchain/react";
+
+const [latest, setLatest] = useState<RedactionStatsEvent>();
+
+useChannelEffect(stream, ["custom"], {
+  onEvent: (event) => {
+    const stats = redactionStatsOf(event);
+    if (stats) setLatest(stats);
+  },
+});
+```
+
+| Option | Default | Effect |
+| - | - | - |
+| `onEvent` | | Required. Called with each event from when the hook mounts. |
+| `onError` | | Called when `onEvent` throws. Without it, the error is logged. |
+| `target` | The main conversation | A subagent, a subgraph, or a namespace. |
+| `enabled` | `true` | Set to `false` to pause delivery. |
+
+The hook reads `onEvent` and `onError` from the latest render, so inline
+functions are fine and do not subscribe again.
+
+## Choose between `useChannel` and `useChannelEffect`
+
+Both read the same `custom` channel but differ in what they give you:
+
+| | `useChannel` | `useChannelEffect` |
+| - | - | - |
+| **Returns** | Buffered events (`Event[]`) | Nothing. It calls `onEvent` for each event. |
+| **Re-renders** | On every event | Only when `onEvent` sets state |
+| **Use when** | You render history, such as a log | You keep the latest value or send events elsewhere |
+| **Options** | `bufferSize` | `onEvent`, `onError`, `target`, `enabled` |
+
+A common pattern, used by the preview, combines both on the same channel:
+`useChannel` backs a scrolling event log of every update across the thread,
+while `useChannelEffect` keeps the latest event for a live summary.
+
+> [!NOTE]
+>
+> For messages, tool calls, and state values, prefer `useMessages`,
+> `useToolCalls`, and `useValues`. They return typed, assembled values. Use the
+> channel hooks for data that only arrives as raw events.
+
+## Use cases
+
+Custom stream data fits any server-side signal that does not map cleanly to
+messages, tool calls, or graph state:
+
+* **Compliance and redaction stats**: counts of scrubbed PII, blocked content,
+  or policy hits, as in the example above.
+* **Progress reporting**: percentage complete or step labels emitted by a
+  long-running tool.
+* **Live metrics**: token usage, latency, or cost accumulating during a run.
+* **Sources and citations**: retrieved documents pushed to a side panel as the
+  agent grounds its answer.
+* **Domain events**: any structured update your backend wants to surface
+  without changing the message transcript.
+
+## Related
+
+* [Overview](https://docs.langchain.com/oss/python/langgraph/frontend/overview.md): the LangGraph frontend stream
+  API and architecture.
+* [Graph execution](https://docs.langchain.com/oss/python/langgraph/frontend/graph-execution.md): namespace-scoped
+  selectors for multi-node pipelines.
+* [Streaming](https://docs.langchain.com/oss/python/langgraph/streaming.md#custom-data): write custom data from
+  nodes and tools.
+
+***
+
+[Connect these docs](https://docs.langchain.com/use-these-docs.md) to your agent of choice via MCP for real-time answers.
+
+[Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/oss/langgraph/frontend/custom-stream-channels.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).

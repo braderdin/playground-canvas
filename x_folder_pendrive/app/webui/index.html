@@ -334,17 +334,21 @@
 
   <!-- MODAL 4: STATUS LESEN USB & DIAGNOSTIK PENDRIVE -->
   <div id="diagModal" class="modal-backdrop hidden">
-    <div class="modal-box modal-wide">
+    <div class="modal-box" style="width:560px;max-width:95vw;">
       <div class="q-head">
-        <h2>Status Lesen Perkakasan & Diagnostik Pendrive</h2>
+        <h2>Lesen Perkakasan & Info Pendrive</h2>
         <div style="display:flex;gap:6px;">
-          <button type="button" id="btnDownloadDiag" class="btn-primary btn-xs">Eksport Laporan Diagnostik</button>
+          <button type="button" id="btnDownloadDiag" class="btn-mini" title="Muat turun log diagnostik teknikal (.json)">Eksport Diagnostik</button>
           <button type="button" id="btnCloseDiagModal" class="btn-danger btn-xs">Tutup</button>
         </div>
       </div>
-      <div id="diagContentBox" class="preview-code-box" style="max-height:380px;">Memuatkan maklumat perkakasan & lesen...</div>
+      <div id="diagContentBox" class="lic-panel">Memuatkan maklumat perkakasan & lesen...</div>
     </div>
   </div>
+
+  <footer class="app-footer">
+    <strong>AI Pocket Lab™</strong> • Copyright © 2026 <strong>braderdin</strong>. All Rights Reserved. — Licensed solely for operation on the authorized physical USB drive upon which it was activated. Unauthorized copying, extraction, reverse-engineering, decompiling, or redistribution is strictly prohibited.
+  </footer>
 
   <script src="/static/app.js"></script>
 </body>

@@ -1,0 +1,450 @@
+# Reference: docs_fireworks_ai_models_uploading_custom_models
+> Source: https://docs.fireworks.ai/models/uploading-custom-models.md | Category: Agent_Frameworks_AI
+
+---
+agent:
+  instructions: Use this search API to find relevant content across this site with keywords or natural-language queries, instead of crawling individual pages. Results are returned in Markdown.
+  endpoint: https://docs.fireworks.ai/.well-known/search?q={query}
+  method: GET
+  documentation: https://developers.cloudflare.com/ai-search/how-to/search-for-agents/
+---
+
+> ## Documentation Index
+> Fetch the complete documentation index at: https://docs.fireworks.ai/llms.txt
+> Use this file to discover all available pages before exploring further.
+
+# Custom models
+
+> Upload, verify, and deploy custom models on Fireworks from Hugging Face or local checkpoints, including supported architectures and quantization options.
+
+Upload your own models from Hugging Face or local checkpoints and deploy them on Fireworks. You can upload from local files, or directly from S3 or Azure Blob Storage. Uploads are encrypted, and uploaded models are private to your account by default.
+
+## Requirements
+
+### Supported architectures
+
+Fireworks supports most popular model architectures, including:
+
+* [DeepSeek V3, V3.2, V4 & V4.1](https://huggingface.co/deepseek-ai)
+* [Qwen2.5, Qwen3, Qwen3.5 & Qwen3.6, including VL variants](https://huggingface.co/Qwen)
+* [Kimi K2 & K3 families](https://huggingface.co/moonshotai)
+* [GLM-4.5 and later, including GLM-5](https://huggingface.co/zai-org)
+* [Llama 1, 2, 3, 3.1, 4](https://huggingface.co/docs/transformers/en/model_doc/llama2)
+* [Mistral & Mixtral](https://huggingface.co/docs/transformers/en/model_doc/mistral)
+* [Gemma 1–4](https://huggingface.co/docs/transformers/en/model_doc/gemma)
+* [GPT-OSS 120B and 20B](https://huggingface.co/openai/gpt-oss-120b)
+* [MiniMax M2](https://huggingface.co/MiniMaxAI)
+* [NVIDIA Nemotron-H (Nemotron Nano / Super)](https://huggingface.co/nvidia)
+
+> [accordion] View all supported architectures
+>
+> * [DeepSeek LLM (V1), V2, V3, V3.2, V4 & V4.1 (including vision variants)](https://huggingface.co/deepseek-ai)
+> * [Gemma](https://huggingface.co/docs/transformers/en/model_doc/gemma), [Gemma 2](https://huggingface.co/docs/transformers/en/model_doc/gemma2), [Gemma 3](https://huggingface.co/docs/transformers/en/model_doc/gemma3), [Gemma 4](https://huggingface.co/google)
+> * [GLM-4.5, GLM-4.6, GLM-4.7 (including GLM-4.7-Flash) & GLM-5.x (including GLM-5.3-Flash)](https://huggingface.co/zai-org)
+> * [GPT NeoX](https://huggingface.co/docs/transformers/en/model_doc/gpt_neox) & [Pythia](https://huggingface.co/EleutherAI)
+> * [GPT-OSS 120B and 20B](https://huggingface.co/openai/gpt-oss-120b)
+> * Inkling2
+> * [Kimi K2, K2.5, K2.6, K3, K3.1 & K3 Flash](https://huggingface.co/moonshotai)
+> * [Kimi Linear](https://huggingface.co/moonshotai)
+> * [Llama 1, 2, 3, 3.1, 4](https://huggingface.co/docs/transformers/en/model_doc/llama2)
+> * [Llama 3.2 Vision](https://huggingface.co/docs/transformers/en/model_doc/mllama)
+> * [MiniMax M2, M3 & M3.1](https://huggingface.co/MiniMaxAI)
+> * [Mistral](https://huggingface.co/docs/transformers/en/model_doc/mistral) & [Mixtral](https://huggingface.co/docs/transformers/en/model_doc/mixtral)
+> * Muse Spark & Muse Glimmer
+> * [NVIDIA Nemotron-H, including Nemotron Omni / VL](https://huggingface.co/nvidia)
+> * [Phi-3, Phi-3 Vision, Phi-4](https://huggingface.co/docs/transformers/en/model_doc/phi3)
+> * [Qwen2](https://huggingface.co/docs/transformers/en/model_doc/qwen2), [Qwen2.5](https://huggingface.co/collections/Qwen/qwen25-66e81a666513e518adb90d9e), [Qwen2-VL](https://huggingface.co/docs/transformers/en/model_doc/qwen2_vl), [Qwen2.5-VL](https://huggingface.co/collections/Qwen/qwen25-vl-6795ffac22b334a837c0f9a5)
+> * [Qwen3 (dense & MoE), Qwen3-VL (dense & MoE), Qwen3.5 & Qwen3.6 (dense, MoE & VL)](https://huggingface.co/Qwen)
+> * Qwen4 (experimental)
+> * [Solar](https://huggingface.co/upstage)
+
+### Required files
+
+You'll need standard Hugging Face model files: `config.json`, model weights (`.safetensors` or `.bin`), and tokenizer files.
+
+> [accordion] View detailed file requirements
+>
+> The model files you will need to provide depend on the model architecture. In general, you will need:
+>
+> * **Model configuration**: `config.json`
+>
+>   > [!NOTE]
+>   >
+>   > Fireworks does not support the `quantization_config` option in `config.json`.
+> * **Model weights** in one of the following formats:
+>   * `*.safetensors`
+>   * `*.bin`
+> * **Weights index**: `*.index.json`
+> * **Tokenizer file(s)**, e.g.:
+>   * `tokenizer.model`
+>   * `tokenizer.json`
+>   * `tokenizer_config.json`
+> * **Vision / multimodal models** additionally require the image (and, where applicable, video) preprocessor configuration files that their architecture's processor loads, for example:
+>
+>   * `preprocessor_config.json` (image preprocessor)
+>   * `video_preprocessor_config.json` (video preprocessor, for architectures that support video)
+>
+>   The exact set is architecture-specific. Provide the **complete and consistent** set that ships with a known-working checkpoint of the **same architecture**, and don't add extra processor config files the architecture doesn't use. For example, Qwen3-VL family models load an image processor and a video processor and expect both `preprocessor_config.json` **and** `video_preprocessor_config.json`. A missing or mismatched set can cause deployment to fail during startup validation.
+>
+> If the requisite files are not present, model deployment may fail.
+
+> [!NOTE]
+>
+> **Vision (multimodal) models run an image warmup at startup.** Fireworks detects a multimodal model from `config.json`, for example when it has a `vision_config` and image token IDs. When you deploy such a model, startup validation automatically runs a sample image through the model. If the model's image/video preprocessor configuration files are missing or inconsistent with each other, this warmup fails and the deployment enters a `FAILED` state **even though the weights loaded and text generation works**.
+>
+> If a multimodal upload fails to become `READY` (or serves text but fails on image inputs), verify that its preprocessor config files match those of a known-working checkpoint of the **same architecture**. The simplest fix is to re-export your checkpoint with the same non-weight files as a reference checkpoint and swap in only your weights.
+
+### Customizing base model configuration
+
+For base models (not LoRA adapters), you can customize the chat template and generation defaults by modifying the standard Hugging Face configuration files:
+
+* **Chat template**: Add or modify the `chat_template` field in `tokenizer_config.json`. See the Hugging Face guide on [Templates for Chat Models](https://huggingface.co/docs/transformers/main/en/chat_templating) for details.
+* **Generation defaults**: Modify `generation_config.json` to set default generation parameters like `max_new_tokens`, `temperature`, `top_p`, etc.
+
+You can also use a `fireworks.json` file with base models. If present, `fireworks.json` takes priority over `generation_config.json`. See [Customizing generation defaults with fireworks.json](#customizing-generation-defaults-with-fireworks-json) for the full `fireworks.json` schema.
+
+> [!WARNING]
+>
+> For LoRA adapters, you must use `fireworks.json` to customize generation defaults. Modifying `generation_config.json` in the adapter folder won't work because adapters inherit these settings from their base model.
+
+## Uploading your model
+
+For larger models, you can upload directly from cloud storage (S3 or Azure Blob Storage) for faster transfer instead of uploading from your local machine.
+
+> [tab] Local files (CLI)
+>
+> Upload from your local machine:
+>
+> ```bash theme={null}
+> firectl model create <MODEL_ID> /path/to/files/
+> ```
+
+> [tab] S3 bucket (CLI)
+>
+> Upload directly from an Amazon S3 bucket:
+>
+> ```bash theme={null}
+> firectl model create <MODEL_ID> s3://<BUCKET_NAME>/<PATH_TO_MODEL>/ \
+>   --aws-access-key-id <ACCESS_KEY_ID> \
+>   --aws-secret-access-key <SECRET_ACCESS_KEY>
+> ```
+>
+> See the [AWS documentation](https://docs.aws.amazon.com/IAM/latest/UserGuide/id-credentials-access-keys-update.html) for how to generate an access key ID and secret access key pair.
+>
+> > [!NOTE]
+> >
+> > Ensure the IAM user has read access to the S3 bucket containing the model.
+
+> [tab] Azure Blob Storage (CLI)
+>
+> Upload directly from Azure Blob Storage using either SAS token or federated identity authentication.
+>
+> > [tab] SAS token
+> >
+> > First, create a Fireworks secret containing your Azure SAS token:
+> >
+> > ```bash theme={null}
+> > firectl secret create --name <SECRET_NAME> --value <SAS_TOKEN>
+> > ```
+> >
+> > Then, upload the model using the secret:
+> >
+> > ```bash theme={null}
+> > firectl model create <MODEL_ID> https://<STORAGE_ACCOUNT>.blob.core.windows.net/<CONTAINER>/<PATH> \
+> >   --azure-sas-token-secret accounts/<ACCOUNT_ID>/secrets/<SECRET_NAME>
+> > ```
+> >
+> > See the [Azure documentation](https://learn.microsoft.com/en-us/azure/storage/common/storage-sas-overview) for how to generate a SAS token.
+> >
+> > > [!NOTE]
+> > >
+> > > Ensure the SAS token has read access to the Azure Blob Storage container containing the model.
+>
+> > [tab] Federated identity
+> >
+> > Use Azure AD federated identity for passwordless authentication.
+> >
+> > **Setup:** Register an Azure AD application and add a federated credential with values provided by Fireworks during onboarding:
+> >
+> > * **Issuer:** `https://accounts.google.com`
+> > * **Subject:** `<FIREWORKS_GCP_SERVICE_ACCOUNT_UNIQUE_ID>`
+> > * **Audience:** `api://AzureADTokenExchange`
+> >
+> > Contact [inquiries@fireworks.ai](mailto:inquiries@fireworks.ai) if you need the exact subject identifier.
+> >
+> > Then grant **Storage Blob Data Reader** role to the application on your storage account.
+> >
+> > ```bash theme={null}
+> > firectl model create <MODEL_ID> https://<STORAGE_ACCOUNT>.blob.core.windows.net/<CONTAINER>/<PATH> \
+> >   --azure-client-id <CLIENT_ID> \
+> >   --azure-tenant-id <TENANT_ID>
+> > ```
+
+> [tab] REST API
+>
+> For programmatic uploads (automation, CI/CD pipelines, notebooks), use the Fireworks REST API.
+>
+> See [Upload via REST API](https://docs.fireworks.ai/models/uploading-custom-models-api.md) for the full pipeline and a ready-to-use Python example.
+
+`firectl model create` uploads or imports the files, then validates them. It waits until the model is `READY` or `FAILED`.
+
+> [!NOTE]
+>
+> If you're uploading an embedding model, add the `--embedding` flag.
+
+> [!NOTE]
+>
+> To fine-tune an uploaded custom base model, provide the corresponding Hugging Face model URL when you create the model:
+>
+> ```bash theme={null}
+> firectl model create <MODEL_ID> /path/to/files/ \
+>   --hugging-face-url https://huggingface.co/<ORG>/<MODEL>
+> ```
+>
+> Fireworks uses this URL to infer the training renderer and determine whether a compatible training shape exists. Custom uploads without a Hugging Face URL can be deployed for inference, but they are not eligible for fine-tuning until the URL is set and tunability is refreshed. This refresh runs asynchronously about every 30 minutes, so `Tunable: true` may take up to 30 minutes to appear after you provide the URL.
+
+## Verifying your upload
+
+After uploading, verify your model is ready to deploy:
+
+```bash theme={null}
+firectl model get accounts/<ACCOUNT_ID>/models/<MODEL_NAME>
+```
+
+Look for `State: READY` in the output. Once ready, you can create a deployment.
+
+> [!NOTE]
+>
+> **Model states:**
+>
+> * `UPLOADING`: The model accepts files. It stays in this state until the upload is validated.
+> * `VALIDATING`: The files are uploaded and Fireworks is checking them. You can't change the files until validation finishes.
+> * `READY`: Validation passed. You can deploy the model.
+> * `FAILED`: Validation failed. The model's status has the reason.
+>
+> If you use the REST API and your model stays in `UPLOADING`, you most likely haven't called the validation endpoint yet. REST uploads can't be deployed until they're validated. See [Troubleshooting](https://docs.fireworks.ai/models/uploading-custom-models-api.md#troubleshooting).
+
+Validation runs on the Fireworks server. Once it starts, it finishes even if firectl exits or your connection drops. Run `firectl model get <MODEL_ID>` to check the state.
+
+### If the upload or validation fails
+
+The steps below describe firectl 1.8.29 and later. Run `firectl version` to check your version, and update firectl if it's older. In each case below, firectl prints the reason and the command to run next.
+
+**The upload is interrupted.** firectl keeps the model. Resume the upload with:
+
+```bash theme={null}
+firectl model upload <MODEL_ID> /path/to/files/
+```
+
+Files that finished uploading are skipped. If you changed any local file since the interrupted upload, firectl uploads every file again.
+
+**firectl stops waiting for validation.** If the connection drops while firectl waits, validation continues on the server. Check the state with `firectl model get <MODEL_ID>`.
+
+**Validation doesn't start.** firectl prints why. The model's state doesn't change, and the uploaded files are kept.
+
+**Validation fails.** firectl exits with a nonzero code. The model is `FAILED`, and `firectl model get <MODEL_ID>` shows the reason in the model's status. The next step depends on the code in that status:
+
+* `UNAVAILABLE` means a temporary problem on Fireworks' side. Your files are fine. Validate again. You don't need to upload the files again:
+
+  ```bash theme={null}
+  firectl model validate-upload <MODEL_ID>
+  ```
+
+* Any other code means a problem with the files. Fix them, then upload them again with `firectl model upload <MODEL_ID> /path/to/files/`. firectl uploads every file again. The model goes back to `UPLOADING` and is validated again.
+
+If your fix adds, removes, or renames a file, delete the model and create it again. The model's file list is fixed when you create it, and validation expects every file on it:
+
+```bash theme={null}
+firectl model delete <MODEL_ID>
+firectl model create <MODEL_ID> /path/to/files/
+```
+
+For the REST API, see [When validation fails](https://docs.fireworks.ai/models/uploading-custom-models-api.md#when-validation-fails).
+
+## Deploying your model
+
+Once your model shows `State: READY`, create a deployment:
+
+```bash theme={null}
+firectl deployment create accounts/<ACCOUNT_ID>/models/<MODEL_NAME> \
+  --deployment-shape default --wait
+```
+
+To pick a specific shape instead of `default`, see [Deployment shapes](https://docs.fireworks.ai/guides/ondemand-deployments.md#deployment-shapes).
+
+See the [On-demand deployments guide](https://docs.fireworks.ai/guides/ondemand-deployments.md) for configuration options like GPU types, autoscaling, and quantization.
+
+## Publishing your model
+
+By default, models are private to your account. Publish a model to make it available to other Fireworks users.
+
+**When published:**
+
+* Listed in the public model catalog
+* Deployable by anyone with a Fireworks account
+* Still hosted and controlled by your account
+
+**Publish a model:**
+
+```bash theme={null}
+firectl model update <MODEL_ID> --public
+```
+
+**Unpublish a model:**
+
+```bash theme={null}
+firectl model update <MODEL_ID> --public=false
+```
+
+## Importing trained models
+
+In addition to models you train on the Fireworks platform, you can also upload your own custom trained models as LoRA adapters.
+
+> [!NOTE]
+>
+> Uploaded LoRA adapters can be deployed to on-demand (dedicated) deployments. Adapters trained on [select base models](https://docs.fireworks.ai/serverless/specialized-model-inference/overview.md#supported-models-and-limits) can also be served on serverless. See [Specialized Model Inference on Serverless](https://docs.fireworks.ai/serverless/specialized-model-inference/overview.md).
+
+### Requirements
+
+Your custom LoRA addon must contain the following files:
+
+* `adapter_config.json` - The Hugging Face adapter configuration file
+* `adapter_model.bin` or `adapter_model.safetensors` - The saved addon file
+
+The `adapter_config.json` must contain the following fields:
+
+* `r` - The number of LoRA ranks. Must be an integer between 4 and 64, inclusive
+* `target_modules` - A list of target modules. Currently the following target modules are supported:
+  * `q_proj`
+  * `k_proj`
+  * `v_proj`
+  * `o_proj`
+  * `gate_proj` or `w1`
+  * `down_proj` or `w2`
+  * `up_proj` or `w3`
+  * `block_sparse_moe.gate`
+  * `lm_head` only for base model families where FireAttention supports `lm_head` LoRA live-merge, including Llama, Mistral, Qwen2, Qwen2-VL, and Kimi K2.5.
+
+Embedding target modules, such as `embed_tokens`, are not supported for LoRA addons.
+
+Additional fields may be specified but are ignored.
+
+### Customizing generation defaults with fireworks.json
+
+For LoRA adapters, use a `fireworks.json` file to customize generation defaults. This is the recommended approach because adapters inherit configuration from their base model. Modifying `generation_config.json` in the adapter folder has no effect.
+
+Add a `fireworks.json` file to the directory containing your adapter files:
+
+```json fireworks.json theme={null}
+{
+  "defaults": {
+    "stop": ["<|im_end|>", "</s>"],
+    "max_tokens": 1024,
+    "temperature": 0.7,
+    "top_k": 50,
+    "top_p": 0.9,
+    "min_p": 0.0,
+    "typical_p": 1.0,
+    "frequency_penalty": 0.0,
+    "presence_penalty": 0.0,
+    "repetition_penalty": 1.0
+  },
+  "model_arch": null,
+  "model_config_name": null,
+  "has_lora": true,
+  "has_teft": false
+}
+```
+
+> [accordion] defaults options
+>
+> These defaults are applied when the user doesn't specify values in their API request:
+>
+> | Field | Type | Example | Description |
+> | - | - | - | - |
+> | `stop` | array | `["<\|im_end\|>", "</s>"]` | Default stop sequences |
+> | `max_tokens` | integer | `1024` | Default maximum tokens to generate |
+> | `temperature` | float | `0.7` | Default sampling temperature |
+> | `top_k` | integer | `50` | Default top-k sampling |
+> | `top_p` | float | `0.9` | Default nucleus sampling probability |
+> | `min_p` | float | `0.0` | Default minimum probability threshold |
+> | `typical_p` | float | `1.0` | Default typical sampling probability |
+> | `frequency_penalty` | float | `0.0` | Default frequency penalty |
+> | `presence_penalty` | float | `0.0` | Default presence penalty |
+> | `repetition_penalty` | float | `1.0` | Default repetition penalty |
+
+> [accordion] Additional options
+>
+> | Field | Default | Description |
+> | - | - | - |
+> | `model_arch` | null | Model architecture (e.g., `"qwen2"`, `"llama"`). Usually auto-detected from base model |
+> | `model_config_name` | null | Model configuration name (e.g., `"4B"`). Usually auto-detected from base model |
+> | `has_lora` | true | Set to `true` for LoRA adapters |
+> | `has_teft` | false | Set to `true` if using TEFT (Token-Efficient Training) |
+
+> [!NOTE]
+>
+> All fields in `fireworks.json` are optional. Include only the fields you need to override.
+
+### Uploading the LoRA adapter
+
+To upload a LoRA addon, provide a `MODEL_ID` (an arbitrary [resource ID](https://docs.fireworks.ai/getting-started/concepts.md#resource-names-and-ids) to refer to the model within Fireworks) and the base model resource name.
+
+> [!NOTE]
+>
+> Only some base models support LoRA addons.
+
+> [tab] CLI
+>
+> ```bash theme={null}
+> firectl model create <MODEL_ID> /path/to/files/ --base-model "accounts/fireworks/models/<BASE_MODEL_ID>"
+> ```
+
+> [tab] REST API
+>
+> In step 1 of the [REST API upload pipeline](https://docs.fireworks.ai/models/uploading-custom-models-api.md#uploading-a-lora-adapter), set `kind` to `HF_PEFT_ADDON` and pass `peftDetails` (instead of `baseModelDetails`), with `r` and `targetModules` matching `r` and `target_modules` in your `adapter_config.json`:
+>
+> ```bash theme={null}
+> curl -X POST "https://api.fireworks.ai/v1/accounts/<ACCOUNT_ID>/models" \
+>   -H "Authorization: Bearer $FIREWORKS_API_KEY" \
+>   -H "Content-Type: application/json" \
+>   -d '{
+>     "modelId": "<MODEL_ID>",
+>     "model": {
+>       "kind": "HF_PEFT_ADDON",
+>       "peftDetails": {
+>         "baseModel": "accounts/fireworks/models/<BASE_MODEL_ID>",
+>         "r": 16,
+>         "targetModules": ["q_proj", "k_proj", "v_proj", "o_proj"]
+>       }
+>     }
+>   }'
+> ```
+>
+> `peftDetails.r` and `peftDetails.targetModules` are required in the upload-endpoint flow (they are only inferred from `adapter_config.json` for direct GCS registration when `gcsUri` is set). Then complete the upload (`getUploadEndpoint` or import) and call [`validateUpload`](https://docs.fireworks.ai/api-reference/validate-model-upload) as described in [Upload via REST API](https://docs.fireworks.ai/models/uploading-custom-models-api.md#uploading-a-lora-adapter).
+
+#### Finding the `baseModel` value
+
+The `baseModel` / `--base-model` value is the full Fireworks resource name of the base model (for example, `accounts/fireworks/models/kimi-k3`, or `accounts/<ACCOUNT_ID>/models/<BASE_MODEL_ID>` for a private base model in your account). You can look it up in any of three ways:
+
+* **Console:** Open the model in the [Fireworks Model Library](https://app.fireworks.ai/models) and copy its full model ID.
+* **CLI:** Run `firectl model list --account-id fireworks` (or omit `--account-id` to list models in your own account).
+* **REST API:** Call [List Models](https://docs.fireworks.ai/api-reference/list-models.md) (`GET /v1/accounts/fireworks/models` or `GET /v1/accounts/<ACCOUNT_ID>/models`) and use the `name` field from the matching model.
+
+Once the adapter is uploaded, deploy it with [live merge or multi-LoRA](https://docs.fireworks.ai/fine-tuning/deploying-loras.md) on an on-demand deployment. If its base model is [supported on serverless](https://docs.fireworks.ai/serverless/specialized-model-inference/overview.md#supported-models-and-limits), you can instead load it with [Specialized Model Inference](https://docs.fireworks.ai/serverless/specialized-model-inference/overview.md) and pay per token.
+
+An adapter can reach `READY` and still fail to load on multi-LoRA or Specialized Model Inference. [Serving compatibility](https://docs.fireworks.ai/models/serving-compatibility.md) lists which serving options can load an adapter.
+
+## Next steps
+
+> [card] [Deploy your model](https://docs.fireworks.ai/guides/ondemand-deployments.md)
+>
+> Configure GPU types, autoscaling, and optimization
+
+> [card] [Quantization](https://docs.fireworks.ai/models/quantization.md)
+>
+> Reduce serving costs with model quantization
+
+> [card] [Training](https://docs.fireworks.ai/fine-tuning/finetuning-intro.md)
+>
+> Train models before deploying them

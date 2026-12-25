@@ -1,0 +1,70 @@
+# Reference: docs_astral_sh_uv_guides_integration_gitlab_index
+> Source: https://docs.astral.sh/uv/guides/integration/gitlab/index.md | Category: Pydantic_HTTPX_UV
+
+# [Using uv in GitLab CI/CD](#using-uv-in-gitlab-cicd)
+
+## [Using the uv image](#using-the-uv-image)
+
+Astral provides [Docker images](../docker/#available-images) with uv preinstalled. Use a variant with a shell, such as the Debian-based image below, so GitLab Runner can execute the job's `script`.
+
+.gitlab-ci.yml
+
+```
+variables:
+  UV_VERSION: "0.14.0"
+  PYTHON_VERSION: "3.12"
+  BASE_LAYER: trixie-slim
+  # GitLab CI creates a separate mountpoint for the build directory,
+  # so we need to copy instead of using hard links.
+  UV_LINK_MODE: copy
+
+uv:
+  image: ghcr.io/astral-sh/uv:$UV_VERSION-python$PYTHON_VERSION-$BASE_LAYER
+  script:
+    # your `uv` commands
+```
+
+## [Caching](#caching)
+
+Persisting the uv cache between workflow runs can improve performance.
+
+```
+uv-install:
+  variables:
+    UV_CACHE_DIR: .uv-cache
+  cache:
+    - key:
+        files:
+          - uv.lock
+      paths:
+        - $UV_CACHE_DIR
+  script:
+    # Your `uv` commands
+  after_script:
+    - uv cache prune --ci
+```
+
+See the [GitLab caching documentation](https://docs.gitlab.com/ee/ci/caching/) for more details on configuring caching.
+
+Using `uv cache prune --ci` at the end of the job is recommended to reduce cache size. See the [uv cache documentation](../../../concepts/cache/#caching-in-continuous-integration) for more details.
+
+## [Using `uv pip`](#using-uv-pip)
+
+If using the `uv pip` interface instead of the uv project interface, uv requires a virtual environment by default. To allow installing packages into the system environment, use the `--system` flag when invoking `uv pip` or set the `UV_PIP_SYSTEM_PYTHON` variable.
+
+The `UV_PIP_SYSTEM_PYTHON` variable can be defined at different scopes. You can read more about how [variables and their precedence works in GitLab here](https://docs.gitlab.com/ee/ci/variables/).
+
+Opt-in for the entire workflow by defining it at the top level:
+
+.gitlab-ci.yml
+
+```
+variables:
+  UV_PIP_SYSTEM_PYTHON: 1
+
+# [...]
+```
+
+To opt out for a single invocation, pass `--no-system`.
+
+When persisting the cache, you may want to use `requirements.txt` or `pyproject.toml` as your cache key files instead of `uv.lock`.
