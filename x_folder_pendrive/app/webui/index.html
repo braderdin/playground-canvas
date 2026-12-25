@@ -15,6 +15,21 @@
         <p id="hwSummary">Mengimbas perkakasan komputer...</p>
       </div>
     </div>
+
+    <!-- ZON 1: BAR LALUAN WORKSPACE (WSL / WINDOWS + SEJARAH DROPDOWN) -->
+    <div class="ws-bar">
+      <div class="ws-row">
+        <input type="text" id="wsPathInput" placeholder="Laluan folder projek (WSL /home/... atau Win D:\...)" />
+        <button type="button" id="btnWsSet" class="btn-primary btn-xs">Buka</button>
+        <button type="button" id="btnWsBrowse" class="btn-mini" title="Teroka folder secara visual">Pilih</button>
+      </div>
+      <div class="ws-row">
+        <select id="wsHistorySelect" class="ws-select">
+          <option value="">-- Sejarah Folder Tersimpan (Pendrive Dikunci) --</option>
+        </select>
+      </div>
+    </div>
+
     <div class="top-stats">
       <div class="stat-pill"><span>RAM</span><strong id="ramStat">- / - GB</strong></div>
       <div class="stat-pill"><span>CPU</span><strong id="cpuStat">-C / -T</strong></div>
@@ -25,7 +40,7 @@
   </header>
 
   <main class="workspace">
-    <!-- PANEL KIRI: KAWALAN MODEL & PARAMETER -->
+    <!-- PANEL KIRI: KAWALAN MODEL, PARAMETER & ZON 3 (MOD EJEN) -->
     <aside class="sidebar-left">
       <section class="card">
         <h2>1. Model & Perkakasan</h2>
@@ -129,6 +144,32 @@
           <span>Aktifkan Thinking Mode (&lt;|think|&gt;)</span>
         </label>
       </section>
+
+      <!-- ZON 3: MOD EJEN (ASK / PLAN / ACT) & AUTO-APPROVE -->
+      <section class="card">
+        <div class="q-head">
+          <h2>3. Mod Ejen & Kebenaran</h2>
+          <span class="badge" id="modeBadge">ASK</span>
+        </div>
+
+        <div class="mode-grid" id="agentModeButtons">
+          <button type="button" class="mode-btn active" data-mode="ask">ASK</button>
+          <button type="button" class="mode-btn" data-mode="plan">PLAN</button>
+          <button type="button" class="mode-btn" data-mode="act">ACT</button>
+        </div>
+        <p class="muted" id="modeDesc" style="margin-top:5px;">
+          ASK: Sembang biasa & VLM tanpa mengubah sebarang fail.
+        </p>
+
+        <div id="autoApproveBox" class="approve-box hidden">
+          <label style="margin-top:6px;">Auto-Approve (ACT Mode):</label>
+          <label class="chk"><input type="checkbox" id="chkApproveRead" checked /> Read files</label>
+          <label class="chk"><input type="checkbox" id="chkApproveEdit" /> Edit files</label>
+          <label class="chk"><input type="checkbox" id="chkApproveExec" /> Execute commands</label>
+          <label class="chk"><input type="checkbox" id="chkApproveWeb" checked /> Fetch web content</label>
+          <label class="chk"><input type="checkbox" id="chkApproveMcp" /> Use MCP server (Akan datang)</label>
+        </div>
+      </section>
     </aside>
 
     <!-- PANEL TENGAH: RUANG SEMBANG & VLM -->
@@ -143,9 +184,12 @@
         </button>
       </div>
 
-      <details class="sys-box">
-        <summary>System Prompt (Klik untuk ubah)</summary>
-        <textarea id="systemPromptInput" rows="2">Anda ialah pembantu AI luar talian yang bijak, tepat, dan mesra.</textarea>
+      <details class="sys-box" open>
+        <summary>Template Prompt (.txt Model) & System Prompt</summary>
+        <div class="tmpl-bar">
+          <select id="promptTemplateSelect"></select>
+        </div>
+        <textarea id="systemPromptInput" rows="3">Anda ialah pembantu AI luar talian yang bijak, tepat, dan mesra.</textarea>
       </details>
 
       <div id="chatStream" class="chat-stream">
@@ -177,18 +221,44 @@
       </div>
     </section>
 
-    <!-- PANEL KANAN: GILIRAN BERATUR (20 SLOT) -->
+    <!-- PANEL KANAN: GILIRAN BERATUR + ZON 2 (PENJELAJAH FAIL WORKSPACE) -->
     <aside class="sidebar-right">
-      <section class="card full-h">
+      <section class="card half-h">
         <div class="q-head">
           <h2>Gelung Beratur (FIFO)</h2>
           <span class="badge" id="queueCountBadge">0 / 20</span>
         </div>
-        <p class="muted">Parallel = 1 aktif, sehingga 20 tugasan menunggu giliran tanpa membebankan RAM.</p>
+        <p class="muted">Parallel = 1 aktif, sehingga 20 tugasan menunggu giliran.</p>
         <div id="queueList" class="queue-list"></div>
+      </section>
+
+      <!-- ZON 2: SENARAI FOLDER & FAIL WORKSPACE -->
+      <section class="card half-h">
+        <div class="q-head">
+          <h2>Fail Workspace</h2>
+          <button type="button" id="btnRefreshTree" class="btn-mini">Muat Semula</button>
+        </div>
+        <p class="muted" id="wsTreeStatus">Tiada folder dibuka (Pendrive dikunci).</p>
+        <div id="wsTreeList" class="tree-list"></div>
       </section>
     </aside>
   </main>
+
+  <!-- MODAL PELAYAR FOLDER (Zon 1 Pilih Folder) -->
+  <div id="folderModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="q-head">
+        <h2>Pilih Folder Projek (Pendrive Dikunci)</h2>
+        <button type="button" id="btnCloseModal" class="btn-danger btn-xs">Tutup</button>
+      </div>
+      <p class="muted" id="modalCurrentPath" style="margin:6px 0;">Memuatkan pemacu...</p>
+      <div id="modalDirList" class="modal-list"></div>
+      <div class="btn-row" style="margin-top:10px;">
+        <button type="button" id="btnSelectModalFolder" class="btn-primary">Guna Folder Ini</button>
+        <button type="button" id="btnModalUp" class="btn-mini">Naik Satu Tahap</button>
+      </div>
+    </div>
+  </div>
 
   <script src="/static/app.js"></script>
 </body>

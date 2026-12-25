@@ -32,11 +32,25 @@ from app.security_gate import (
     unlock_gguf_header_inplace,
     verify_or_activate_pendrive,
 )
+from app.tools.registry import (
+    check_permission,
+    execute_single_tool,
+    get_tools_for_mode,
+    parse_gemma_inline_tool_calls,
+)
+from app.tools.sandbox import (
+    build_workspace_tree,
+    is_protected_pendrive_path,
+    translate_user_path,
+    validate_workspace_dir,
+)
 
 APP_DIR = ROOT_DIR / "app"
 WEBUI_DIR = APP_DIR / "webui"
 LOGS_DIR = ROOT_DIR / "logs_db"
+TMPL_DIR = ROOT_DIR / "prompt_templates"
 LOGS_DIR.mkdir(parents=True, exist_ok=True)
+TMPL_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = LOGS_DIR / "pocket_history.sqlite"
 PRESETS = json.loads((APP_DIR / "presets.json").read_text(encoding="utf-8"))
 
@@ -47,6 +61,7 @@ DB_RETENTION_DAYS = 14
 DB_MAX_ROWS = 500
 
 THOUGHT_BLOCK_RE = re.compile(r"<\|channel>thought\n(.*?)<channel\|>", re.DOTALL)
+TMPL_HEADER_RE = re.compile(r"^\[TEMPLATE:\s*([A-Za-z0-9_-]+)\s*\|\s*(.+?)\]\s*$")
 
 
 def init_db() -> Dict[str, Any]:
@@ -96,6 +111,15 @@ def init_db() -> Dict[str, Any]:
             )
             """
         )
+        # Jadual simpanan sejarah laluan folder workspace (Zon 1)
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS workspace_paths (
+                path_str TEXT PRIMARY KEY,
+                last_used TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
         conn.commit()
     return purge_old_db_records()
 
@@ -134,6 +158,66 @@ def purge_old_db_records(days: int = DB_RETENTION_DAYS, max_rows: int = DB_MAX_R
         "deleted_bench": deleted_bench,
         "db_size_kb": size_kb,
     }
+
+
+def save_workspace_history(path_str: str) -> List[str]:
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            """
+            INSERT INTO workspace_paths (path_str, last_used)
+            VALUES (?, CURRENT_TIMESTAMP)
+            ON CONFLICT(path_str) DO UPDATE SET last_used=CURRENT_TIMESTAMP
+            """,
+            (path_str,),
+        )
+        conn.execute(
+            """
+            DELETE FROM workspace_paths WHERE path_str NOT IN (
+                SELECT path_str FROM workspace_paths ORDER BY last_used DESC LIMIT 20
+            )
+            """
+        )
+        conn.commit()
+        rows = conn.execute("SELECT path_str FROM workspace_paths ORDER BY last_used DESC").fetchall()
+    return [r[0] for r in rows]
+
+
+def get_workspace_history() -> List[str]:
+    if not DB_PATH.exists():
+        return []
+    with sqlite3.connect(DB_PATH) as conn:
+        rows = conn.execute("SELECT path_str FROM workspace_paths ORDER BY last_used DESC LIMIT 20").fetchall()
+    return [r[0] for r in rows]
+
+
+def load_model_prompt_templates(model_stem: str) -> List[Dict[str, str]]:
+    # Baca 1 fail .txt bagi model yang dipilih di dalam prompt_templates/
+    txt_file = TMPL_DIR / f"{model_stem}.txt"
+    if not txt_file.exists():
+        return []
+
+    templates: List[Dict[str, str]] = []
+    cur_key: Optional[str] = None
+    cur_label: str = ""
+    buf: List[str] = []
+
+    for line in txt_file.read_text(encoding="utf-8").splitlines():
+        if line.strip().startswith("#"):
+            continue
+        m = TMPL_HEADER_RE.match(line.strip())
+        if m:
+            if cur_key is not None:
+                templates.append({"key": cur_key, "label": cur_label, "prompt": "\n".join(buf).strip()})
+            cur_key = m.group(1)
+            cur_label = m.group(2)
+            buf = []
+        elif cur_key is not None:
+            buf.append(line)
+
+    if cur_key is not None:
+        templates.append({"key": cur_key, "label": cur_label, "prompt": "\n".join(buf).strip()})
+
+    return templates
 
 
 def save_model_profile(model_id: str, runtime_cfg: Dict[str, Any], llm_params: Dict[str, Any]) -> None:
@@ -348,6 +432,7 @@ def discover_models() -> List[Dict[str, Any]]:
                 "mtp_path": str(mtp_path) if mtp_path else None,
                 "is_gemma4": "gemma-4" in name_low or "gemma4" in name_low,
                 "saved_profile": saved_profiles.get(rel_id),
+                "prompt_templates": load_model_prompt_templates(gguf.stem),
             }
         )
     return found
@@ -360,7 +445,10 @@ class QueueTask:
     images: List[Dict[str, str]] = field(default_factory=list)  # [{b64, mime, name, size_px}]
     system_prompt: str = "Anda ialah pembantu AI luar talian yang bijak, tepat, dan mesra."
     params: Dict[str, Any] = field(default_factory=dict)
-    status: str = "queued"
+    agent_mode: str = "ask"  # ask | plan | act
+    auto_approve: Dict[str, bool] = field(default_factory=dict)
+    workspace_path: Optional[str] = None
+    status: str = "queued"  # queued | running | awaiting_approval | done | error
     created_at: float = field(default_factory=time.time)
     started_at: Optional[float] = None
     finished_at: Optional[float] = None
@@ -368,6 +456,10 @@ class QueueTask:
     answer: str = ""
     error: str = ""
     tokens_per_sec: float = 0.0
+    tool_logs: List[Dict[str, Any]] = field(default_factory=list)
+    pending_tool: Optional[Dict[str, Any]] = None
+    approval_event: Optional[asyncio.Event] = None
+    approval_granted: bool = False
 
 
 class EngineManager:
@@ -381,6 +473,7 @@ class EngineManager:
         self.unlocked_paths: List[Path] = []
         self.engine_status: str = "stopped"
         self.engine_error: str = ""
+        self.active_workspace: Optional[str] = None
 
         rec_tier = self.hw["recommended_ram_tier"]
         prof = PRESETS["ram_profiles"][rec_tier]
@@ -564,14 +657,21 @@ class EngineManager:
         return thought_str, clean_answer
 
     async def _run_inference(self, task: QueueTask) -> None:
+        # Gelung inferens multi-step menyokong ASK, PLAN (baca sahaja), dan ACT (laksana & kelulusan)
         if self.engine_status != "ready" or not self.active_model:
             raise RuntimeError("Tiada model aktif. Sila muatkan model dahulu.")
 
         p = {**self.llm_params, **task.params}
         is_gemma4 = self.active_model.get("is_gemma4", False)
         thinking_on = bool(p.get("thinking_mode", True))
+        mode = (task.agent_mode or "ask").lower()
 
         sys_text = task.system_prompt.strip()
+        if mode == "plan":
+            sys_text += "\n[CURRENT MODE: PLAN ONLY - Inspect files and propose a structured plan. Do NOT modify files.]"
+        elif mode == "act":
+            sys_text += "\n[CURRENT MODE: ACT - You may read, edit/write files, and run terminal commands inside the active workspace.]"
+
         if is_gemma4 and thinking_on and not sys_text.startswith("<|think|>"):
             sys_text = f"<|think|>\n{sys_text}"
 
@@ -591,49 +691,128 @@ class EngineManager:
             user_content = task.prompt
 
         messages.append({"role": "user", "content": user_content})
+        tools_schema = get_tools_for_mode(mode)
 
-        payload = {
-            "messages": messages,
-            "temperature": float(p.get("temperature", 1.0)),
-            "top_p": float(p.get("top_p", 0.95)),
-            "top_k": int(p.get("top_k", 64)),
-            "repeat_penalty": float(p.get("repeat_penalty", 1.05)),
-            "presence_penalty": float(p.get("presence_penalty", 0.0)),
-            "max_tokens": int(p.get("max_tokens", 2048)),
-            "chat_template_kwargs": {"enable_thinking": thinking_on},
-            "cache_prompt": not self.force_fresh_cache,
-            "stream": False,
-        }
-
-        self.force_fresh_cache = False
         t0 = time.perf_counter()
+        all_thoughts: List[str] = []
+        clean_answer = ""
+        last_tps = 0.0
+        max_steps = 1 if mode == "ask" else 8
+
         async with httpx.AsyncClient(timeout=300.0) as client:
-            resp = await client.post(f"{LLAMA_BASE_URL}/v1/chat/completions", json=payload)
-            if resp.status_code != 200:
-                raise RuntimeError(f"Ralat llama-server ({resp.status_code}): {resp.text[:500]}")
-            data = resp.json()
+            for _step in range(max_steps):
+                payload: Dict[str, Any] = {
+                    "messages": messages,
+                    "temperature": float(p.get("temperature", 1.0)),
+                    "top_p": float(p.get("top_p", 0.95)),
+                    "top_k": int(p.get("top_k", 64)),
+                    "repeat_penalty": float(p.get("repeat_penalty", 1.05)),
+                    "presence_penalty": float(p.get("presence_penalty", 0.0)),
+                    "max_tokens": int(p.get("max_tokens", 2048)),
+                    "chat_template_kwargs": {"enable_thinking": thinking_on},
+                    "cache_prompt": not self.force_fresh_cache,
+                    "stream": False,
+                }
+                if tools_schema:
+                    payload["tools"] = tools_schema
+
+                self.force_fresh_cache = False
+                resp = await client.post(f"{LLAMA_BASE_URL}/v1/chat/completions", json=payload)
+                if resp.status_code != 200:
+                    raise RuntimeError(f"Ralat llama-server ({resp.status_code}): {resp.text[:500]}")
+                data = resp.json()
+
+                step_elapsed = max(0.001, time.perf_counter() - t0)
+                timings = data.get("timings", {})
+                tps = float(timings.get("predicted_per_second", 0.0))
+                if tps <= 0:
+                    comp_tokens = data.get("usage", {}).get("completion_tokens", 0)
+                    tps = round(comp_tokens / step_elapsed, 2) if comp_tokens else 0.0
+                if tps > 0:
+                    last_tps = tps
+
+                msg_obj = data["choices"][0]["message"]
+                raw_reply = msg_obj.get("content") or ""
+                api_reasoning = (msg_obj.get("reasoning_content") or "").strip()
+                thought, parsed_text = self._parse_gemma4_output(raw_reply)
+                if api_reasoning:
+                    thought = f"{api_reasoning}\n{thought}".strip() if thought else api_reasoning
+                if thought:
+                    all_thoughts.append(thought)
+
+                # Semak panggilan alat (OpenAI tool_calls atau format inline Gemma 4)
+                native_calls = msg_obj.get("tool_calls") or []
+                parsed_calls: List[Dict[str, Any]] = []
+                if native_calls:
+                    for idx, tc in enumerate(native_calls):
+                        fn = tc.get("function", {})
+                        raw_args = fn.get("arguments", "{}")
+                        try:
+                            args_dict = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
+                        except Exception:
+                            args_dict = {}
+                        parsed_calls.append({
+                            "id": tc.get("id") or f"call_{idx}",
+                            "name": fn.get("name", ""),
+                            "arguments": args_dict,
+                        })
+                else:
+                    inline_calls, parsed_text = parse_gemma_inline_tool_calls(parsed_text)
+                    parsed_calls.extend(inline_calls)
+
+                if not parsed_calls or mode == "ask":
+                    clean_answer = parsed_text
+                    break
+
+                messages.append({"role": "assistant", "content": raw_reply})
+
+                for call in parsed_calls:
+                    t_name = call["name"]
+                    t_args = call["arguments"]
+                    perm = check_permission(mode, t_name, task.auto_approve)
+
+                    if perm == "deny":
+                        tool_res = {"error": f"Tindakan '{t_name}' disekat dalam mod {mode.upper()}."}
+                    elif perm == "ask_user":
+                        # Jeda tugasan dan minta kelulusan manual daripada pengguna di WebUI
+                        task.status = "awaiting_approval"
+                        task.pending_tool = {"name": t_name, "arguments": t_args}
+                        task.approval_event = asyncio.Event()
+                        task.approval_granted = False
+                        await task.approval_event.wait()
+                        task.status = "running"
+                        task.pending_tool = None
+
+                        if task.approval_granted:
+                            try:
+                                tool_res = await execute_single_tool(t_name, t_args, task.workspace_path)
+                            except Exception as te:
+                                tool_res = {"error": str(te)}
+                        else:
+                            tool_res = {"status": "rejected_by_user", "message": "Pengguna menolak pelaksanaan tindakan ini."}
+                    else:
+                        try:
+                            tool_res = await execute_single_tool(t_name, t_args, task.workspace_path)
+                        except Exception as te:
+                            tool_res = {"error": str(te)}
+
+                    task.tool_logs.append({"tool": t_name, "args": t_args, "result": tool_res})
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": call["id"],
+                        "name": t_name,
+                        "content": json.dumps(tool_res, ensure_ascii=False)[:6000],
+                    })
 
         elapsed = max(0.001, time.perf_counter() - t0)
-        msg_obj = data["choices"][0]["message"]
-        raw_reply = msg_obj.get("content") or ""
-        api_reasoning = (msg_obj.get("reasoning_content") or "").strip()
-        thought, clean_answer = self._parse_gemma4_output(raw_reply)
-        if api_reasoning:
-            thought = f"{api_reasoning}\n{thought}".strip() if thought else api_reasoning
-
-        timings = data.get("timings", {})
-        tps = float(timings.get("predicted_per_second", 0.0))
-        if tps <= 0:
-            comp_tokens = data.get("usage", {}).get("completion_tokens", 0)
-            tps = round(comp_tokens / elapsed, 2) if comp_tokens else 0.0
-
-        task.thought = thought
-        task.answer = clean_answer
-        task.tokens_per_sec = round(tps, 2)
+        final_thought = "\n---\n".join(all_thoughts).strip()
+        task.thought = final_thought
+        task.answer = clean_answer or "(Selesai memproses langkah alat.)"
+        task.tokens_per_sec = round(last_tps, 2)
 
         img_note = f" [VLM: {len(task.images)} PNG]" if task.images else ""
         self.history.append({"role": "user", "content": f"{task.prompt}{img_note}"})
-        self.history.append({"role": "assistant", "content": clean_answer})
+        self.history.append({"role": "assistant", "content": task.answer})
 
         # Simpan log teks ringan sahaja (sifar base64 gambar) ke SQLite
         with sqlite3.connect(DB_PATH) as conn:
@@ -642,7 +821,7 @@ class EngineManager:
                 INSERT INTO chat_logs (model_name, image_count, prompt_text, thought_text, answer_text, tokens_per_sec, elapsed_sec)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (self.active_model["name"], len(task.images), task.prompt, thought, clean_answer, task.tokens_per_sec, round(elapsed, 2)),
+                (self.active_model["name"], len(task.images), task.prompt, final_thought, task.answer, task.tokens_per_sec, round(elapsed, 2)),
             )
             conn.execute(
                 """
@@ -678,7 +857,7 @@ class EngineManager:
 
 
 manager = EngineManager()
-app = FastAPI(title="AI Pocket Lab Orchestrator", version="1.1.0")
+app = FastAPI(title="AI Pocket Lab Orchestrator", version="1.2.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -722,6 +901,14 @@ class SaveModelConfigReq(BaseModel):
     llm_params: Dict[str, Any]
 
 
+class WorkspaceSelectReq(BaseModel):
+    path: str
+
+
+class ApprovalDecisionReq(BaseModel):
+    approved: bool
+
+
 class ImageItemReq(BaseModel):
     b64: str
     mime: str = "image/png"
@@ -733,6 +920,9 @@ class EnqueueChatReq(BaseModel):
     prompt: str
     system_prompt: str = "Anda ialah pembantu AI luar talian yang bijak, tepat, dan mesra."
     images: List[ImageItemReq] = Field(default_factory=list, max_length=5)
+    agent_mode: str = "ask"
+    auto_approve: Dict[str, bool] = Field(default_factory=dict)
+    workspace_path: Optional[str] = None
     temperature: float = Field(default=1.0, ge=0.0, le=2.0)
     top_p: float = Field(default=0.95, ge=0.05, le=1.0)
     top_k: int = Field(default=64, ge=1, le=200)
@@ -780,7 +970,66 @@ async def api_status():
         "recent_tasks": queued_items,
         "history_turns": len(manager.history) // 2,
         "db_stats": manager.db_stats,
+        "active_workspace": manager.active_workspace,
+        "saved_workspaces": get_workspace_history(),
     }
+
+
+@app.post("/api/workspace/select")
+async def api_select_workspace(req: WorkspaceSelectReq):
+    try:
+        ws = validate_workspace_dir(req.path)
+        ws_str = str(ws)
+        manager.active_workspace = ws_str
+        history = save_workspace_history(ws_str)
+        tree = build_workspace_tree(ws)
+        return {
+            "status": "ok",
+            "workspace": ws_str,
+            "saved_workspaces": history,
+            "tree": tree,
+        }
+    except PermissionError as pe:
+        raise HTTPException(status_code=403, detail=str(pe))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/workspace/browse")
+async def api_browse_directories(path: str = ""):
+    # Pelayar folder ringan untuk butang Pilih Folder (menyekat kawasan pendrive)
+    try:
+        if not path.strip():
+            roots: List[Dict[str, str]] = []
+            if os.name == "nt":
+                for letter in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+                    drv = Path(f"{letter}:\\")
+                    if drv.exists() and not is_protected_pendrive_path(drv):
+                        roots.append({"name": f"{letter}:\\", "path": str(drv)})
+            else:
+                home = Path.home()
+                if home.exists() and not is_protected_pendrive_path(home):
+                    roots.append({"name": f"Home ({home})", "path": str(home)})
+                mnt = Path("/mnt")
+                if mnt.exists():
+                    for d in sorted(mnt.iterdir()):
+                        if d.is_dir() and not is_protected_pendrive_path(d):
+                            roots.append({"name": f"Windows {d.name.upper()}: (/mnt/{d.name})", "path": str(d)})
+            return {"current": "", "parent": "", "dirs": roots}
+
+        target = validate_workspace_dir(path)
+        parent_str = str(target.parent) if target.parent != target and not is_protected_pendrive_path(target.parent) else ""
+        subdirs: List[Dict[str, str]] = []
+        for item in sorted(target.iterdir(), key=lambda p: p.name.lower()):
+            if item.is_dir() and not item.name.startswith(".") and not is_protected_pendrive_path(item):
+                subdirs.append({"name": item.name, "path": str(item)})
+                if len(subdirs) >= 100:
+                    break
+        return {"current": str(target), "parent": parent_str, "dirs": subdirs}
+    except PermissionError as pe:
+        raise HTTPException(status_code=403, detail=str(pe))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/api/model/load")
@@ -835,6 +1084,15 @@ async def api_enqueue_chat(req: EnqueueChatReq):
     if len(req.images) > 5:
         raise HTTPException(status_code=400, detail="Maksimum 5 keping gambar dibenarkan per muat naik.")
 
+    ws_to_use = req.workspace_path or manager.active_workspace
+    if ws_to_use:
+        try:
+            ws_to_use = str(validate_workspace_dir(ws_to_use))
+        except PermissionError as pe:
+            raise HTTPException(status_code=403, detail=str(pe))
+        except Exception:
+            ws_to_use = manager.active_workspace
+
     tid = f"job_{uuid.uuid4().hex[:8]}"
     params = {
         "temperature": req.temperature,
@@ -854,6 +1112,9 @@ async def api_enqueue_chat(req: EnqueueChatReq):
         images=imgs,
         system_prompt=req.system_prompt,
         params=params,
+        agent_mode=req.agent_mode,
+        auto_approve=req.auto_approve,
+        workspace_path=ws_to_use,
     )
     manager.tasks[tid] = task
     manager.task_order.append(tid)
@@ -863,6 +1124,18 @@ async def api_enqueue_chat(req: EnqueueChatReq):
         "status": task.status,
         "queue_position": manager.queue.qsize(),
     }
+
+
+@app.post("/api/chat/approve/{task_id}")
+async def api_approve_task(task_id: str, req: ApprovalDecisionReq):
+    t = manager.tasks.get(task_id)
+    if not t:
+        raise HTTPException(status_code=404, detail="Tugasan tidak ditemui.")
+    if t.status != "awaiting_approval" or not t.approval_event:
+        raise HTTPException(status_code=400, detail="Tugasan tidak sedang menunggu kelulusan.")
+    t.approval_granted = bool(req.approved)
+    t.approval_event.set()
+    return {"status": "resumed", "approved": t.approval_granted}
 
 
 @app.get("/api/chat/task/{task_id}")
@@ -877,6 +1150,8 @@ async def api_get_task(task_id: str):
         "answer": t.answer,
         "error": t.error,
         "tokens_per_sec": t.tokens_per_sec,
+        "tool_logs": t.tool_logs,
+        "pending_tool": t.pending_tool,
     }
 
 

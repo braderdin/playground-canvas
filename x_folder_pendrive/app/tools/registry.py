@@ -1,0 +1,246 @@
+import json
+import re
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from app.tools.fs_read import tool_grep_search, tool_read_file
+from app.tools.fs_search import tool_file_search, tool_list_dir
+from app.tools.fs_write import tool_replace_in_file, tool_write_file
+from app.tools.sandbox import validate_workspace_dir
+from app.tools.terminal_tool import tool_run_terminal
+from app.tools.web_tool import tool_fetch_webpage, tool_web_search
+
+TOOL_CATEGORY_MAP = {
+    "list_dir": "read_files",
+    "file_search": "read_files",
+    "read_file": "read_files",
+    "grep_search": "read_files",
+    "write_file": "edit_files",
+    "replace_in_file": "edit_files",
+    "run_terminal": "execute_commands",
+    "web_search": "fetch_web",
+    "fetch_webpage": "fetch_web",
+}
+
+ALL_OPENAI_TOOLS: List[Dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "list_dir",
+            "description": "List files and folders inside the active project workspace.",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string", "description": "Relative directory path (default '.')"}},
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "file_search",
+            "description": "Search files by glob pattern (e.g. '*.py', '*.html') inside the active workspace.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string", "description": "Glob pattern such as '*.py'"},
+                    "sub_dir": {"type": "string", "description": "Relative subdirectory (default '.')"},
+                },
+                "required": ["pattern"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_file",
+            "description": "Read file contents with line numbers from the active workspace.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "file_path": {"type": "string", "description": "Relative path to file"},
+                    "start_line": {"type": "integer", "description": "Start line (1-based)"},
+                    "end_line": {"type": "integer", "description": "End line"},
+                },
+                "required": ["file_path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "grep_search",
+            "description": "Search exact text or function names across files in the active workspace.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search keyword"},
+                    "sub_dir": {"type": "string", "description": "Relative subdirectory (default '.')"},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "write_file",
+            "description": "Create or overwrite a file in the active workspace (ACT mode only).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "file_path": {"type": "string", "description": "Relative path to file"},
+                    "content": {"type": "string", "description": "Full file content"},
+                },
+                "required": ["file_path", "content"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "replace_in_file",
+            "description": "Replace an exact text block in an existing workspace file (ACT mode only).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "file_path": {"type": "string", "description": "Relative path to file"},
+                    "old_text": {"type": "string", "description": "Exact existing text to replace"},
+                    "new_text": {"type": "string", "description": "Replacement text"},
+                },
+                "required": ["file_path", "old_text", "new_text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_terminal",
+            "description": "Execute a shell command inside the active workspace directory (ACT mode only).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string", "description": "Shell command to execute"},
+                    "timeout_sec": {"type": "integer", "description": "Timeout in seconds (default 25)"},
+                },
+                "required": ["command"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "web_search",
+            "description": "Search the web and official PyPI/docs when online.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search query"},
+                    "max_results": {"type": "integer", "description": "Max results (1-8)"},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "fetch_webpage",
+            "description": "Fetch and read official documentation, README, or web page text when online.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "HTTP/HTTPS URL"},
+                    "max_chars": {"type": "integer", "description": "Max characters to read"},
+                },
+                "required": ["url"],
+            },
+        },
+    },
+]
+
+GEMMA_TOOL_CALL_RE = re.compile(r"<\|tool_call>call:([a-zA-Z0-9_]+)\{(.*?)\}<tool_call\|>", re.DOTALL)
+
+
+def get_tools_for_mode(agent_mode: str) -> List[Dict[str, Any]]:
+    mode = (agent_mode or "ask").lower()
+    if mode == "ask":
+        return []
+    if mode == "plan":
+        # PLAN mode: hanya alat baca & carian dokumentasi dibenarkan
+        allowed = {"list_dir", "file_search", "read_file", "grep_search", "web_search", "fetch_webpage"}
+        return [t for t in ALL_OPENAI_TOOLS if t["function"]["name"] in allowed]
+    return list(ALL_OPENAI_TOOLS)
+
+
+def parse_gemma_inline_tool_calls(raw_text: str) -> Tuple[List[Dict[str, Any]], str]:
+    # Sokongan tambahan jika model mengeluarkan format <|tool_call>call:nama{...}<tool_call|>
+    calls: List[Dict[str, Any]] = []
+    for idx, m in enumerate(GEMMA_TOOL_CALL_RE.finditer(raw_text or "")):
+        fn_name = m.group(1)
+        body = "{" + m.group(2) + "}"
+        # Tukar key tanpa petikan Gemma (cth. file_path:"a.py") kepada JSON sah
+        jsonified = re.sub(r'([{\s,])([a-zA-Z0-9_]+)\s*:', r'\1"\2":', body)
+        try:
+            args = json.loads(jsonified)
+        except Exception:
+            args = {"raw": m.group(2)}
+        calls.append({
+            "id": f"call_gemma_{idx}",
+            "name": fn_name,
+            "arguments": args,
+        })
+    cleaned = GEMMA_TOOL_CALL_RE.sub("", raw_text or "").strip()
+    return calls, cleaned
+
+
+def check_permission(agent_mode: str, tool_name: str, auto_approve: Dict[str, bool]) -> str:
+    # Pulangkan: "allow" | "ask_user" | "deny"
+    mode = (agent_mode or "ask").lower()
+    cat = TOOL_CATEGORY_MAP.get(tool_name)
+    if not cat:
+        return "deny"
+    if mode == "ask":
+        return "deny"
+    if mode == "plan":
+        if cat in ("edit_files", "execute_commands"):
+            return "deny"
+        return "allow" if auto_approve.get(cat, True) else "ask_user"
+    # ACT mode
+    return "allow" if auto_approve.get(cat, False) else "ask_user"
+
+
+async def execute_single_tool(
+    tool_name: str,
+    args: Dict[str, Any],
+    workspace_path: Optional[str],
+) -> Dict[str, Any]:
+    cat = TOOL_CATEGORY_MAP.get(tool_name)
+    if not cat:
+        return {"error": f"Tool tidak dikenali: {tool_name}"}
+
+    if cat == "fetch_web":
+        if tool_name == "web_search":
+            return await tool_web_search(args.get("query", ""), int(args.get("max_results", 5)))
+        if tool_name == "fetch_webpage":
+            return await tool_fetch_webpage(args.get("url", ""), int(args.get("max_chars", 4000)))
+
+    if not workspace_path:
+        return {"error": "Tiada folder workspace dipilih. Sila pilih atau tampal laluan folder di bar atas dahulu."}
+
+    ws = validate_workspace_dir(workspace_path)
+    if tool_name == "list_dir":
+        return tool_list_dir(ws, args.get("path", "."))
+    if tool_name == "file_search":
+        return tool_file_search(ws, args.get("pattern", "*"), args.get("sub_dir", "."))
+    if tool_name == "read_file":
+        return tool_read_file(ws, args.get("file_path", ""), int(args.get("start_line", 1)), int(args.get("end_line", 250)))
+    if tool_name == "grep_search":
+        return tool_grep_search(ws, args.get("query", ""), args.get("sub_dir", "."))
+    if tool_name == "write_file":
+        return tool_write_file(ws, args.get("file_path", ""), args.get("content", ""))
+    if tool_name == "replace_in_file":
+        return tool_replace_in_file(ws, args.get("file_path", ""), args.get("old_text", ""), args.get("new_text", ""))
+    if tool_name == "run_terminal":
+        return tool_run_terminal(ws, args.get("command", ""), int(args.get("timeout_sec", 25)))
+
+    return {"error": f"Pelaksanaan tidak disokong untuk {tool_name}"}

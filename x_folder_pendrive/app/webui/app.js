@@ -6,6 +6,11 @@ let state = {
   hw: null,
   initialized: false,
   pendingImages: [], // [{b64, mime: "image/png", name, size_px, dataUrl}]
+  agentMode: "ask",
+  activeWorkspace: null,
+  modalBrowsePath: "",
+  modalParentPath: "",
+  currentTemplates: [],
 };
 
 function bindSliders() {
@@ -26,6 +31,37 @@ function bindSliders() {
 
 function clearActivePresetHighlight() {
   document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
+}
+
+function setAgentMode(mode) {
+  state.agentMode = mode;
+  $("modeBadge").textContent = mode.toUpperCase();
+  document.querySelectorAll(".mode-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.mode === mode);
+  });
+
+  const box = $("autoApproveBox");
+  const desc = $("modeDesc");
+  if (mode === "ask") {
+    box.classList.add("hidden");
+    desc.textContent = "ASK: Sembang biasa & VLM tanpa mengubah sebarang fail.";
+  } else if (mode === "plan") {
+    box.classList.add("hidden");
+    desc.textContent = "PLAN: Model hanya boleh baca fail & merancang. Ubah suai fail disekat.";
+  } else {
+    box.classList.remove("hidden");
+    desc.textContent = "ACT: Model boleh sunting fail & jalankan arahan mengikut kebenaran.";
+  }
+}
+
+function getAutoApproveFlags() {
+  return {
+    read_files: $("chkApproveRead").checked,
+    edit_files: $("chkApproveEdit").checked,
+    execute_commands: $("chkApproveExec").checked,
+    fetch_web: $("chkApproveWeb").checked,
+    use_mcp: $("chkApproveMcp").checked,
+  };
 }
 
 function applyParamPreset(presetKey) {
@@ -57,9 +93,34 @@ function applyRamTierPreset(tierKey, hasGpu) {
   $("mtpCheck").checked = Boolean(p.mtp_default);
 }
 
+function populatePromptTemplates(modelObj) {
+  const sel = $("promptTemplateSelect");
+  sel.innerHTML = "";
+  const list = (modelObj && modelObj.prompt_templates) || [];
+  state.currentTemplates = list;
+
+  if (list.length === 0) {
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = "Tiada fail .txt template (Guna System Prompt manual)";
+    sel.appendChild(opt);
+    return;
+  }
+
+  list.forEach((t, idx) => {
+    const opt = document.createElement("option");
+    opt.value = String(idx);
+    opt.textContent = `${t.label} [${t.key}]`;
+    sel.appendChild(opt);
+  });
+  $("systemPromptInput").value = list[0].prompt;
+}
+
 function applySelectedModelProfile(modelId) {
   const m = state.models.find((x) => x.id === modelId);
   if (!m) return;
+  populatePromptTemplates(m);
+
   if (m.saved_profile) {
     const rc = m.saved_profile.runtime_cfg || {};
     const lp = m.saved_profile.llm_params || {};
@@ -95,6 +156,89 @@ function applySelectedModelProfile(modelId) {
     if (lp.thinking_mode !== undefined) $("thinkingCheck").checked = Boolean(lp.thinking_mode);
   } else {
     applyParamPreset("sampling_default");
+  }
+}
+
+function updateWorkspaceHistoryDropdown(paths, activeWs) {
+  const sel = $("wsHistorySelect");
+  sel.innerHTML = `<option value="">-- Sejarah Folder Tersimpan (${paths.length}) --</option>`;
+  paths.forEach((p) => {
+    const opt = document.createElement("option");
+    opt.value = p;
+    opt.textContent = p;
+    if (activeWs && p === activeWs) opt.selected = true;
+    sel.appendChild(opt);
+  });
+}
+
+function renderWorkspaceTree(treeItems, wsPath) {
+  const box = $("wsTreeList");
+  const st = $("wsTreeStatus");
+  box.innerHTML = "";
+  if (!wsPath) {
+    st.textContent = "Tiada folder dibuka (Pendrive dikunci).";
+    return;
+  }
+  st.textContent = `Aktif: ${wsPath} (${treeItems.length} item)`;
+  treeItems.forEach((item) => {
+    const div = document.createElement("div");
+    div.className = `tree-item ${item.type}`;
+    const indent = "&nbsp;".repeat(Math.max(0, (item.depth - 1) * 3));
+    const icon = item.type === "dir" ? "[DIR]" : "";
+    const size = item.type === "file" ? `${item.size_kb}KB` : "";
+    div.innerHTML = `<span>${indent}${icon} ${escapeHtml(item.name)}</span><span class="muted">${size}</span>`;
+    div.title = "Klik untuk rujuk laluan fail ini dalam arahan";
+    div.addEventListener("click", () => {
+      const cur = $("promptInput").value;
+      const refTag = `@${item.rel_path} `;
+      $("promptInput").value = cur ? `${cur} ${refTag}` : `Sila semak fail ${refTag}`;
+      $("promptInput").focus();
+    });
+    box.appendChild(div);
+  });
+}
+
+async function selectWorkspacePath(rawPath) {
+  if (!rawPath || !rawPath.trim()) return;
+  try {
+    const res = await fetch("/api/workspace/select", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: rawPath.trim() }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Gagal membuka folder.");
+    state.activeWorkspace = data.workspace;
+    $("wsPathInput").value = data.workspace;
+    updateWorkspaceHistoryDropdown(data.saved_workspaces || [], data.workspace);
+    renderWorkspaceTree(data.tree || [], data.workspace);
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function openFolderBrowser(startPath = "") {
+  try {
+    const res = await fetch(`/api/workspace/browse?path=${encodeURIComponent(startPath)}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Gagal membaca direktori.");
+
+    state.modalBrowsePath = data.current || "";
+    state.modalParentPath = data.parent || "";
+    $("modalCurrentPath").textContent = data.current || "Pilih Pemacu / Direktori Asas:";
+
+    const list = $("modalDirList");
+    list.innerHTML = "";
+    (data.dirs || []).forEach((d) => {
+      const div = document.createElement("div");
+      div.className = "modal-dir";
+      div.textContent = `[DIR] ${d.name}`;
+      div.addEventListener("click", () => openFolderBrowser(d.path));
+      list.appendChild(div);
+    });
+    $("folderModal").classList.remove("hidden");
+  } catch (err) {
+    alert(err.message);
   }
 }
 
@@ -153,6 +297,13 @@ async function refreshStatus() {
         applySelectedModelProfile(data.models[0].id);
       }
 
+      $("promptTemplateSelect").addEventListener("change", () => {
+        const idx = Number($("promptTemplateSelect").value);
+        if (state.currentTemplates[idx]) {
+          $("systemPromptInput").value = state.currentTemplates[idx].prompt;
+        }
+      });
+
       $("ramTierSelect").addEventListener("change", () => {
         applyRamTierPreset($("ramTierSelect").value, hw.has_gpu);
       });
@@ -161,6 +312,14 @@ async function refreshStatus() {
         btn.addEventListener("click", () => applyParamPreset(btn.dataset.preset));
       });
 
+      document.querySelectorAll(".mode-btn").forEach((btn) => {
+        btn.addEventListener("click", () => setAgentMode(btn.dataset.mode));
+      });
+
+      updateWorkspaceHistoryDropdown(data.saved_workspaces || [], data.active_workspace);
+      if (data.active_workspace) {
+        selectWorkspacePath(data.active_workspace);
+      }
       state.initialized = true;
     }
 
@@ -194,7 +353,7 @@ function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 }
 
-function appendMessage(role, text, meta = "", thought = "", imgList = []) {
+function appendMessage(role, text, meta = "", thought = "", imgList = [], extraOpts = {}) {
   const stream = $("chatStream");
   const empty = stream.querySelector(".empty-state");
   if (empty) empty.remove();
@@ -208,11 +367,36 @@ function appendMessage(role, text, meta = "", thought = "", imgList = []) {
   if (thought) {
     html += `<details class="thought-box"><summary>Proses Berfikir</summary><div>${escapeHtml(thought)}</div></details>`;
   }
-  html += `<div>${escapeHtml(text)}</div>`;
+  if (extraOpts.toolLogs && extraOpts.toolLogs.length > 0) {
+    const logsTxt = extraOpts.toolLogs.map((l) => `[${l.tool}] ${JSON.stringify(l.args)} -> ${JSON.stringify(l.result).slice(0, 260)}`).join("\n");
+    html += `<details class="thought-box"><summary>Log Pelaksanaan Tools (${extraOpts.toolLogs.length} langkah)</summary><div>${escapeHtml(logsTxt)}</div></details>`;
+  }
+  html += `<div class="msg-body">${escapeHtml(text)}</div>`;
+
+  // Jika selesai dalam mod PLAN, sediakan butang pintas manual untuk tukar ke ACT mode
+  if (extraOpts.showSwitchToAct) {
+    html += `
+      <div class="plan-switch-bar">
+        <span class="muted">Pelan selesai. Setuju untuk laksana perubahan fail?</span>
+        <button type="button" class="btn-primary btn-xs btn-switch-act">Tukar ke ACT Mode</button>
+      </div>
+    `;
+  }
+
   if (meta) {
     html += `<div class="msg-meta"><span>${escapeHtml(meta)}</span></div>`;
   }
   div.innerHTML = html;
+
+  const switchBtn = div.querySelector(".btn-switch-act");
+  if (switchBtn) {
+    switchBtn.addEventListener("click", () => {
+      setAgentMode("act");
+      $("promptInput").value = "Sila laksanakan pelan di atas sekarang.";
+      $("promptInput").focus();
+    });
+  }
+
   stream.appendChild(div);
   stream.scrollTop = stream.scrollHeight;
   return div;
@@ -326,7 +510,6 @@ function convertImageToLosslessPng(file, maxDim) {
         ctx.imageSmoothingQuality = "high";
         ctx.drawImage(img, 0, 0, w, h);
 
-        // PNG Lossless (quality = 1.0)
         const pngDataUrl = canvas.toDataURL("image/png", 1.0);
         const pngName = file.name.replace(/\.[^.]+$/, "") + `_${w}x${h}.png`;
         resolve({
@@ -379,8 +562,9 @@ async function sendPrompt() {
   const prompt = $("promptInput").value.trim();
   if (!prompt) return;
 
+  const currentMode = state.agentMode;
   const imgsToSend = state.pendingImages.slice(0, 5);
-  const metaLabel = imgsToSend.length > 0 ? `Dihantar (${imgsToSend.length} PNG Lossless)` : "Dihantar ke giliran";
+  const metaLabel = `[${currentMode.toUpperCase()}]` + (imgsToSend.length > 0 ? ` (${imgsToSend.length} PNG Lossless)` : "");
   appendMessage("user", prompt, metaLabel, "", imgsToSend);
   $("promptInput").value = "";
   clearImages();
@@ -389,6 +573,9 @@ async function sendPrompt() {
     prompt,
     system_prompt: $("systemPromptInput").value,
     images: imgsToSend.map(({ b64, mime, name, size_px }) => ({ b64, mime, name, size_px })),
+    agent_mode: currentMode,
+    auto_approve: getAutoApproveFlags(),
+    workspace_path: state.activeWorkspace,
     temperature: Number($("tempInput").value),
     top_p: Number($("topPInput").value),
     top_k: Number($("topKInput").value),
@@ -412,19 +599,62 @@ async function sendPrompt() {
   const placeholder = appendMessage("assistant", "Menunggu giliran dalam barisan...", `ID: ${job.task_id}`);
   refreshStatus();
 
+  let renderedApprovalKey = "";
   const poll = setInterval(async () => {
     const r = await fetch(`/api/chat/task/${job.task_id}`);
     const st = await r.json();
+    const bodyEl = placeholder.querySelector(".msg-body");
+
     if (st.status === "running") {
-      placeholder.querySelector("div").textContent = "Sedang menjana jawapan...";
+      renderedApprovalKey = "";
+      bodyEl.textContent = `Sedang memproses (${currentMode.toUpperCase()})...`;
+    } else if (st.status === "awaiting_approval" && st.pending_tool) {
+      const key = `${st.pending_tool.name}:${JSON.stringify(st.pending_tool.arguments)}`;
+      if (renderedApprovalKey !== key) {
+        renderedApprovalKey = key;
+        bodyEl.innerHTML = `
+          <div class="approval-card">
+            <strong>Kelulusan Diperlukan (ACT Mode):</strong> <code>${escapeHtml(st.pending_tool.name)}</code>
+            <pre>${escapeHtml(JSON.stringify(st.pending_tool.arguments, null, 2))}</pre>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn-primary btn-xs" id="btnAppYes_${job.task_id}">Luluskan</button>
+              <button type="button" class="btn-danger btn-xs" id="btnAppNo_${job.task_id}">Tolak</button>
+            </div>
+          </div>
+        `;
+        $(`btnAppYes_${job.task_id}`).addEventListener("click", async () => {
+          await fetch(`/api/chat/approve/${job.task_id}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ approved: true }),
+          });
+        });
+        $(`btnAppNo_${job.task_id}`).addEventListener("click", async () => {
+          await fetch(`/api/chat/approve/${job.task_id}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ approved: false }),
+          });
+        });
+      }
     } else if (st.status === "done") {
       clearInterval(poll);
       placeholder.remove();
-      appendMessage("assistant", st.answer || "(Tiada teks output)", `${st.tokens_per_sec} tok/s • ${job.task_id}`, st.thought);
+      appendMessage(
+        "assistant",
+        st.answer || "(Tiada teks output)",
+        `${st.tokens_per_sec} tok/s • ${job.task_id}`,
+        st.thought,
+        [],
+        { toolLogs: st.tool_logs || [], showSwitchToAct: currentMode === "plan" }
+      );
+      if (state.activeWorkspace && currentMode === "act") {
+        selectWorkspacePath(state.activeWorkspace);
+      }
       refreshStatus();
     } else if (st.status === "error") {
       clearInterval(poll);
-      placeholder.querySelector("div").textContent = "Ralat: " + st.error;
+      bodyEl.textContent = "Ralat: " + st.error;
       refreshStatus();
     }
   }, 450);
@@ -456,6 +686,32 @@ $("imageFileInput").addEventListener("change", async (e) => {
   renderPendingImages();
 });
 
+// Pengikatan acara Zon 1 & Zon 2
+$("btnWsSet").addEventListener("click", () => selectWorkspacePath($("wsPathInput").value));
+$("wsPathInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    selectWorkspacePath($("wsPathInput").value);
+  }
+});
+$("wsHistorySelect").addEventListener("change", () => {
+  if ($("wsHistorySelect").value) {
+    selectWorkspacePath($("wsHistorySelect").value);
+  }
+});
+$("btnRefreshTree").addEventListener("click", () => {
+  if (state.activeWorkspace) selectWorkspacePath(state.activeWorkspace);
+});
+$("btnWsBrowse").addEventListener("click", () => openFolderBrowser(state.activeWorkspace || ""));
+$("btnCloseModal").addEventListener("click", () => $("folderModal").classList.add("hidden"));
+$("btnModalUp").addEventListener("click", () => openFolderBrowser(state.modalParentPath));
+$("btnSelectModalFolder").addEventListener("click", () => {
+  if (state.modalBrowsePath) {
+    $("folderModal").classList.add("hidden");
+    selectWorkspacePath(state.modalBrowsePath);
+  }
+});
+
 $("btnSaveModelCfg").addEventListener("click", saveCurrentModelSettings);
 $("btnLoadModel").addEventListener("click", loadSelectedModel);
 $("btnStopModel").addEventListener("click", stopModel);
@@ -469,5 +725,6 @@ $("promptInput").addEventListener("keydown", (e) => {
 });
 
 bindSliders();
+setAgentMode("ask");
 refreshStatus();
 setInterval(refreshStatus, 2500);
