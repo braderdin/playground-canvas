@@ -9,6 +9,7 @@ from app.tools.fs_write import tool_replace_in_file, tool_write_file
 from app.tools.sandbox import validate_workspace_dir
 from app.tools.terminal_tool import tool_run_terminal
 from app.tools.web_tool import tool_fetch_webpage, tool_web_search
+from tool_parsers import dispatch_model_tool_parser
 
 TOOL_CATEGORY_MAP = {
     "list_dir": "read_files",

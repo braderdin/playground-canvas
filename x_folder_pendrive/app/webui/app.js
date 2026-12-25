@@ -27,6 +27,9 @@ function bindSliders() {
       clearActivePresetHighlight();
     });
   });
+  $("maxStepsInput").addEventListener("input", () => {
+    $("maxStepsVal").textContent = $("maxStepsInput").value;
+  });
 }
 
 function clearActivePresetHighlight() {
@@ -41,15 +44,19 @@ function setAgentMode(mode) {
   });
 
   const box = $("autoApproveBox");
+  const stepsBox = $("maxStepsBox");
   const desc = $("modeDesc");
   if (mode === "ask") {
     box.classList.add("hidden");
+    stepsBox.classList.add("hidden");
     desc.textContent = "ASK: Sembang biasa & VLM tanpa mengubah sebarang fail.";
   } else if (mode === "plan") {
     box.classList.add("hidden");
+    stepsBox.classList.remove("hidden");
     desc.textContent = "PLAN: Model hanya boleh baca fail & merancang. Ubah suai fail disekat.";
   } else {
     box.classList.remove("hidden");
+    stepsBox.classList.remove("hidden");
     desc.textContent = "ACT: Model boleh sunting fail & jalankan arahan mengikut kebenaran.";
   }
 }
@@ -576,6 +583,7 @@ async function sendPrompt() {
     agent_mode: currentMode,
     auto_approve: getAutoApproveFlags(),
     workspace_path: state.activeWorkspace,
+    max_steps: Number($("maxStepsInput").value) || 10,
     temperature: Number($("tempInput").value),
     top_p: Number($("topPInput").value),
     top_k: Number($("topKInput").value),
@@ -607,7 +615,22 @@ async function sendPrompt() {
 
     if (st.status === "running") {
       renderedApprovalKey = "";
-      bodyEl.textContent = `Sedang memproses (${currentMode.toUpperCase()})...`;
+      const stepLabel = currentMode === "ask"
+        ? "Sedang berfikir & menjana jawapan..."
+        : `Langkah ${st.current_step || 1} / ${st.max_steps || 10} (${currentMode.toUpperCase()})...`;
+
+      let liveHtml = "";
+      if (st.thought) {
+        liveHtml += `<details class="thought-box" open><summary>Proses Berfikir (Langsung)</summary><div>${escapeHtml(st.thought)}</div></details>`;
+      }
+      if (st.tool_logs && st.tool_logs.length > 0) {
+        const lastLog = st.tool_logs[st.tool_logs.length - 1];
+        liveHtml += `<div class="muted" style="margin-bottom:6px;">Alat (${st.tool_logs.length}): <code>${escapeHtml(lastLog.tool)}</code></div>`;
+      }
+      const liveText = (currentMode === "ask" && st.answer) ? st.answer : stepLabel;
+      liveHtml += `<div>${escapeHtml(liveText)}</div>`;
+      bodyEl.innerHTML = liveHtml;
+      $("chatStream").scrollTop = $("chatStream").scrollHeight;
     } else if (st.status === "awaiting_approval" && st.pending_tool) {
       const key = `${st.pending_tool.name}:${JSON.stringify(st.pending_tool.arguments)}`;
       if (renderedApprovalKey !== key) {

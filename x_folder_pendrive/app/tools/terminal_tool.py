@@ -1,12 +1,44 @@
+import os
+import shutil
 import subprocess
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List
 
-from app.tools.sandbox import is_protected_pendrive_path, validate_workspace_dir
+from app.tools.sandbox import PENDRIVE_ROOT, is_protected_pendrive_path, validate_workspace_dir
+
+
+def _build_portable_env() -> Dict[str, str]:
+    # Suntik laluan Python mudah alih pendrive ke hadapan PATH supaya modul seperti psutil sentiasa tersedia
+    env = os.environ.copy()
+    if os.name == "nt":
+        py_win = PENDRIVE_ROOT / "runtime" / "python_win"
+        pwsh_win = PENDRIVE_ROOT / "runtime" / "pwsh_win"
+        extra = [str(p) for p in (py_win, py_win / "Scripts", pwsh_win) if p.exists()]
+        env["PATH"] = ";".join(extra + [env.get("PATH", "")])
+        env["PYTHONUTF8"] = "1"
+    else:
+        py_lin = PENDRIVE_ROOT / "runtime" / "python_linux" / "python" / "bin"
+        extra = [str(py_lin)] if py_lin.exists() else []
+        env["PATH"] = ":".join(extra + [env.get("PATH", "")])
+        env["PYTHONUTF8"] = "1"
+    return env
+
+
+def _resolve_shell_args(cmd_str: str) -> tuple[List[str] | str, bool, str]:
+    # Pada Windows guna PowerShell 7 Portable (pwsh.exe) atau PowerShell 5.1 (elak cmd.exe); pada Linux guna bash/sh
+    if os.name == "nt":
+        local_pwsh = PENDRIVE_ROOT / "runtime" / "pwsh_win" / "pwsh.exe"
+        sys_pwsh = shutil.which("pwsh")
+        ps_bin = str(local_pwsh) if local_pwsh.exists() else (sys_pwsh or "powershell.exe")
+        wrapped = f"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; {cmd_str}"
+        return [ps_bin, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", wrapped], False, Path(ps_bin).name
+
+    bash_bin = shutil.which("bash") or "/bin/sh"
+    return [bash_bin, "-c", cmd_str], False, Path(bash_bin).name
 
 
 def tool_run_terminal(workspace: Path, command: str, timeout_sec: int = 25) -> Dict[str, Any]:
-    # Menjalankan arahan terminal di dalam folder workspace sahaja
+    # Menjalankan arahan terminal di dalam folder workspace menggunakan Python mudah alih & PowerShell 7/Bash
     ws = validate_workspace_dir(str(workspace))
     cmd_str = (command or "").strip()
     if not cmd_str:
@@ -22,18 +54,25 @@ def tool_run_terminal(workspace: Path, command: str, timeout_sec: int = 25) -> D
         raise PermissionError("AKSES DISEKAT: Terminal tidak dibenarkan berjalan di dalam pendrive.")
 
     t_out = max(3, min(60, int(timeout_sec)))
+    env = _build_portable_env()
+    exec_args, use_shell, shell_used = _resolve_shell_args(cmd_str)
+
     proc = subprocess.run(
-        cmd_str,
-        shell=True,
+        exec_args,
+        shell=use_shell,
         cwd=str(ws),
+        env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=t_out,
     )
     stdout_trim = (proc.stdout or "")[-3500:]
     stderr_trim = (proc.stderr or "")[-2000:]
     return {
         "command": cmd_str,
+        "shell": shell_used,
         "cwd": str(ws),
         "returncode": proc.returncode,
         "stdout": stdout_trim,

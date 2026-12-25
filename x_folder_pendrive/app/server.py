@@ -448,6 +448,8 @@ class QueueTask:
     agent_mode: str = "ask"  # ask | plan | act
     auto_approve: Dict[str, bool] = field(default_factory=dict)
     workspace_path: Optional[str] = None
+    max_steps: int = 10
+    current_step: int = 0
     status: str = "queued"  # queued | running | awaiting_approval | done | error
     created_at: float = field(default_factory=time.time)
     started_at: Optional[float] = None
@@ -656,8 +658,24 @@ class EngineManager:
         clean_answer = THOUGHT_BLOCK_RE.sub("", raw_text).strip()
         return thought_str, clean_answer
 
+    def _extract_live_stream_parts(self, raw_text: str, reasoning_buf: str) -> tuple[str, str]:
+        # Ekstrak blok pemikiran termasuk yang masih belum ditutup (<|channel>thought) semasa penstriman
+        closed_thoughts = THOUGHT_BLOCK_RE.findall(raw_text)
+        without_closed = THOUGHT_BLOCK_RE.sub("", raw_text)
+        open_tag = "<|channel>thought"
+        live_open = ""
+        if open_tag in without_closed:
+            before_open, after_open = without_closed.split(open_tag, 1)
+            live_open = after_open.lstrip("\n")
+            visible_ans = before_open.strip()
+        else:
+            visible_ans = without_closed.strip()
+
+        parts = [p.strip() for p in [reasoning_buf, *closed_thoughts, live_open] if p and p.strip()]
+        return "\n".join(parts), visible_ans
+
     async def _run_inference(self, task: QueueTask) -> None:
-        # Gelung inferens multi-step menyokong ASK, PLAN (baca sahaja), dan ACT (laksana & kelulusan)
+        # Gelung inferens multi-step berstrim langsung menyokong ASK, PLAN (baca sahaja), dan ACT
         if self.engine_status != "ready" or not self.active_model:
             raise RuntimeError("Tiada model aktif. Sila muatkan model dahulu.")
 
@@ -694,13 +712,15 @@ class EngineManager:
         tools_schema = get_tools_for_mode(mode)
 
         t0 = time.perf_counter()
-        all_thoughts: List[str] = []
+        completed_thoughts: List[str] = []
         clean_answer = ""
         last_tps = 0.0
-        max_steps = 1 if mode == "ask" else 8
+        max_steps = 1 if mode == "ask" else max(1, min(30, int(task.max_steps or 10)))
+        seen_signatures: set[str] = set()
 
         async with httpx.AsyncClient(timeout=300.0) as client:
-            for _step in range(max_steps):
+            for step_idx in range(1, max_steps + 1):
+                task.current_step = step_idx
                 payload: Dict[str, Any] = {
                     "messages": messages,
                     "temperature": float(p.get("temperature", 1.0)),
@@ -711,37 +731,85 @@ class EngineManager:
                     "max_tokens": int(p.get("max_tokens", 2048)),
                     "chat_template_kwargs": {"enable_thinking": thinking_on},
                     "cache_prompt": not self.force_fresh_cache,
-                    "stream": False,
+                    "stream": True,
                 }
                 if tools_schema:
                     payload["tools"] = tools_schema
 
                 self.force_fresh_cache = False
-                resp = await client.post(f"{LLAMA_BASE_URL}/v1/chat/completions", json=payload)
-                if resp.status_code != 200:
-                    raise RuntimeError(f"Ralat llama-server ({resp.status_code}): {resp.text[:500]}")
-                data = resp.json()
+                step_t0 = time.perf_counter()
+                raw_reply = ""
+                reasoning_buf = ""
+                streamed_tokens = 0
+                native_calls_map: Dict[int, Dict[str, Any]] = {}
 
-                step_elapsed = max(0.001, time.perf_counter() - t0)
-                timings = data.get("timings", {})
-                tps = float(timings.get("predicted_per_second", 0.0))
-                if tps <= 0:
-                    comp_tokens = data.get("usage", {}).get("completion_tokens", 0)
-                    tps = round(comp_tokens / step_elapsed, 2) if comp_tokens else 0.0
-                if tps > 0:
-                    last_tps = tps
+                async with client.stream("POST", f"{LLAMA_BASE_URL}/v1/chat/completions", json=payload) as resp:
+                    if resp.status_code != 200:
+                        err_body = (await resp.aread()).decode("utf-8", errors="ignore")
+                        raise RuntimeError(f"Ralat llama-server ({resp.status_code}): {err_body[:500]}")
 
-                msg_obj = data["choices"][0]["message"]
-                raw_reply = msg_obj.get("content") or ""
-                api_reasoning = (msg_obj.get("reasoning_content") or "").strip()
+                    async for line in resp.aiter_lines():
+                        if not line or not line.startswith("data: "):
+                            continue
+                        chunk_str = line[6:].strip()
+                        if chunk_str == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(chunk_str)
+                        except Exception:
+                            continue
+
+                        timings = chunk.get("timings") or {}
+                        if timings.get("predicted_per_second"):
+                            last_tps = float(timings["predicted_per_second"])
+
+                        choices = chunk.get("choices") or []
+                        if not choices:
+                            continue
+                        delta = choices[0].get("delta") or {}
+
+                        if delta.get("reasoning_content"):
+                            reasoning_buf += delta["reasoning_content"]
+                            streamed_tokens += 1
+                        if delta.get("content"):
+                            raw_reply += delta["content"]
+                            streamed_tokens += 1
+
+                        for tc in delta.get("tool_calls") or []:
+                            c_idx = int(tc.get("index", 0))
+                            if c_idx not in native_calls_map:
+                                native_calls_map[c_idx] = {
+                                    "id": tc.get("id") or f"call_{step_idx}_{c_idx}",
+                                    "type": "function",
+                                    "function": {"name": "", "arguments": ""},
+                                }
+                            if tc.get("id"):
+                                native_calls_map[c_idx]["id"] = tc["id"]
+                            fn_delta = tc.get("function") or {}
+                            if fn_delta.get("name"):
+                                native_calls_map[c_idx]["function"]["name"] += fn_delta["name"]
+                            if fn_delta.get("arguments"):
+                                native_calls_map[c_idx]["function"]["arguments"] += fn_delta["arguments"]
+
+                        # Kemas kini paparan thinking secara langsung semasa penstriman berjalan
+                        live_step_thought, live_step_ans = self._extract_live_stream_parts(raw_reply, reasoning_buf)
+                        prefix_thought = "\n---\n".join(completed_thoughts)
+                        task.thought = f"{prefix_thought}\n---\n{live_step_thought}".strip(" -\n") if prefix_thought and live_step_thought else (live_step_thought or prefix_thought)
+                        if mode == "ask" and live_step_ans:
+                            task.answer = live_step_ans
+
+                step_elapsed = max(0.001, time.perf_counter() - step_t0)
+                if last_tps <= 0 and streamed_tokens > 0:
+                    last_tps = round(streamed_tokens / step_elapsed, 2)
+
                 thought, parsed_text = self._parse_gemma4_output(raw_reply)
-                if api_reasoning:
-                    thought = f"{api_reasoning}\n{thought}".strip() if thought else api_reasoning
+                if reasoning_buf.strip():
+                    thought = f"{reasoning_buf.strip()}\n{thought}".strip() if thought else reasoning_buf.strip()
                 if thought:
-                    all_thoughts.append(thought)
+                    completed_thoughts.append(thought)
 
                 # Semak panggilan alat (OpenAI tool_calls atau format inline Gemma 4)
-                native_calls = msg_obj.get("tool_calls") or []
+                native_calls = [native_calls_map[k] for k in sorted(native_calls_map.keys())]
                 parsed_calls: List[Dict[str, Any]] = []
                 if native_calls:
                     for idx, tc in enumerate(native_calls):
@@ -752,7 +820,7 @@ class EngineManager:
                         except Exception:
                             args_dict = {}
                         parsed_calls.append({
-                            "id": tc.get("id") or f"call_{idx}",
+                            "id": tc.get("id") or f"call_{step_idx}_{idx}",
                             "name": fn.get("name", ""),
                             "arguments": args_dict,
                         })
@@ -764,39 +832,52 @@ class EngineManager:
                     clean_answer = parsed_text
                     break
 
-                messages.append({"role": "assistant", "content": raw_reply})
+                # Simpan mesej assistant lengkap dengan tool_calls supaya model tahu langkah ini sudah dibuat
+                asst_msg: Dict[str, Any] = {"role": "assistant", "content": parsed_text or ""}
+                if native_calls:
+                    asst_msg["tool_calls"] = native_calls
+                messages.append(asst_msg)
 
                 for call in parsed_calls:
                     t_name = call["name"]
                     t_args = call["arguments"]
-                    perm = check_permission(mode, t_name, task.auto_approve)
+                    sig = f"{t_name}:{json.dumps(t_args, sort_keys=True)}"
 
-                    if perm == "deny":
-                        tool_res = {"error": f"Tindakan '{t_name}' disekat dalam mod {mode.upper()}."}
-                    elif perm == "ask_user":
-                        # Jeda tugasan dan minta kelulusan manual daripada pengguna di WebUI
-                        task.status = "awaiting_approval"
-                        task.pending_tool = {"name": t_name, "arguments": t_args}
-                        task.approval_event = asyncio.Event()
-                        task.approval_granted = False
-                        await task.approval_event.wait()
-                        task.status = "running"
-                        task.pending_tool = None
+                    if sig in seen_signatures:
+                        tool_res = {
+                            "warning": "Duplicate tool call blocked.",
+                            "instruction": f"You already ran {t_name} with these exact arguments. Do NOT repeat it; proceed immediately to the next required action or final response.",
+                        }
+                    else:
+                        seen_signatures.add(sig)
+                        perm = check_permission(mode, t_name, task.auto_approve)
 
-                        if task.approval_granted:
+                        if perm == "deny":
+                            tool_res = {"error": f"Tindakan '{t_name}' disekat dalam mod {mode.upper()}."}
+                        elif perm == "ask_user":
+                            # Jeda tugasan dan minta kelulusan manual daripada pengguna di WebUI
+                            task.status = "awaiting_approval"
+                            task.pending_tool = {"name": t_name, "arguments": t_args}
+                            task.approval_event = asyncio.Event()
+                            task.approval_granted = False
+                            await task.approval_event.wait()
+                            task.status = "running"
+                            task.pending_tool = None
+
+                            if task.approval_granted:
+                                try:
+                                    tool_res = await execute_single_tool(t_name, t_args, task.workspace_path)
+                                except Exception as te:
+                                    tool_res = {"error": str(te)}
+                            else:
+                                tool_res = {"status": "rejected_by_user", "message": "Pengguna menolak pelaksanaan tindakan ini."}
+                        else:
                             try:
                                 tool_res = await execute_single_tool(t_name, t_args, task.workspace_path)
                             except Exception as te:
                                 tool_res = {"error": str(te)}
-                        else:
-                            tool_res = {"status": "rejected_by_user", "message": "Pengguna menolak pelaksanaan tindakan ini."}
-                    else:
-                        try:
-                            tool_res = await execute_single_tool(t_name, t_args, task.workspace_path)
-                        except Exception as te:
-                            tool_res = {"error": str(te)}
 
-                    task.tool_logs.append({"tool": t_name, "args": t_args, "result": tool_res})
+                    task.tool_logs.append({"step": step_idx, "tool": t_name, "args": t_args, "result": tool_res})
                     messages.append({
                         "role": "tool",
                         "tool_call_id": call["id"],
@@ -805,7 +886,7 @@ class EngineManager:
                     })
 
         elapsed = max(0.001, time.perf_counter() - t0)
-        final_thought = "\n---\n".join(all_thoughts).strip()
+        final_thought = "\n---\n".join(completed_thoughts).strip()
         task.thought = final_thought
         task.answer = clean_answer or "(Selesai memproses langkah alat.)"
         task.tokens_per_sec = round(last_tps, 2)
@@ -923,6 +1004,7 @@ class EnqueueChatReq(BaseModel):
     agent_mode: str = "ask"
     auto_approve: Dict[str, bool] = Field(default_factory=dict)
     workspace_path: Optional[str] = None
+    max_steps: int = Field(default=10, ge=1, le=30)
     temperature: float = Field(default=1.0, ge=0.0, le=2.0)
     top_p: float = Field(default=0.95, ge=0.05, le=1.0)
     top_k: int = Field(default=64, ge=1, le=200)
@@ -1115,6 +1197,7 @@ async def api_enqueue_chat(req: EnqueueChatReq):
         agent_mode=req.agent_mode,
         auto_approve=req.auto_approve,
         workspace_path=ws_to_use,
+        max_steps=req.max_steps,
     )
     manager.tasks[tid] = task
     manager.task_order.append(tid)
@@ -1152,6 +1235,8 @@ async def api_get_task(task_id: str):
         "tokens_per_sec": t.tokens_per_sec,
         "tool_logs": t.tool_logs,
         "pending_tool": t.pending_tool,
+        "current_step": t.current_step,
+        "max_steps": t.max_steps,
     }
 
 
