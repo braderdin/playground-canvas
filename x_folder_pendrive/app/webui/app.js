@@ -30,6 +30,9 @@ function bindSliders() {
   $("maxStepsInput").addEventListener("input", () => {
     $("maxStepsVal").textContent = $("maxStepsInput").value;
   });
+  $("maxToolsInput").addEventListener("input", () => {
+    $("maxToolsVal").textContent = $("maxToolsInput").value;
+  });
 }
 
 function clearActivePresetHighlight() {
@@ -360,6 +363,34 @@ function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 }
 
+function renderTodoHtml(todoItems, isLive = false) {
+  if (!todoItems || todoItems.length === 0) return "";
+  const doneCnt = todoItems.filter((x) => x.status === "done").length;
+  const rows = todoItems.map((it) => {
+    const tag = it.status === "done" ? "[OK]" : it.status === "error" ? "[ERR]" : "[RUN]";
+    return `<div class="todo-row"><span class="todo-st-${it.status}">${tag}</span><span>Step ${it.step}: ${escapeHtml(it.label)}</span></div>`;
+  }).join("");
+  const hdr = `<div class="todo-title"><span>To-Do Execution Checklist</span><span>${doneCnt}/${todoItems.length} siap</span></div>`;
+  if (isLive) {
+    return `<div class="todo-box">${hdr}${rows}</div>`;
+  }
+  return `<details class="todo-box" open><summary style="cursor:pointer;font-weight:700;color:#93c5fd;">To-Do Execution Checklist (${doneCnt}/${todoItems.length} siap)</summary><div style="margin-top:5px;">${rows}</div></details>`;
+}
+
+function renderTerminalConsoleHtml(toolLogs) {
+  if (!toolLogs || toolLogs.length === 0) return "";
+  const termLogs = toolLogs.filter((l) => l.tool === "run_terminal");
+  if (termLogs.length === 0) return "";
+  const blocks = termLogs.map((l) => {
+    const r = l.result || {};
+    const sh = r.shell || "shell";
+    const rc = r.returncode !== undefined ? ` (exit ${r.returncode})` : "";
+    const out = [r.stdout, r.stderr, r.error].filter(Boolean).join("\n").trim() || "(Tiada output teks)";
+    return `<div style="margin-bottom:6px;"><div class="term-head">$ [${escapeHtml(sh)}] ${escapeHtml(l.args.command || "")}${escapeHtml(rc)}</div><div class="term-out">${escapeHtml(out)}</div></div>`;
+  }).join("");
+  return `<div class="term-console">${blocks}</div>`;
+}
+
 function appendMessage(role, text, meta = "", thought = "", imgList = [], extraOpts = {}) {
   const stream = $("chatStream");
   const empty = stream.querySelector(".empty-state");
@@ -374,9 +405,13 @@ function appendMessage(role, text, meta = "", thought = "", imgList = [], extraO
   if (thought) {
     html += `<details class="thought-box"><summary>Proses Berfikir</summary><div>${escapeHtml(thought)}</div></details>`;
   }
+  if (extraOpts.todoItems && extraOpts.todoItems.length > 0) {
+    html += renderTodoHtml(extraOpts.todoItems, false);
+  }
   if (extraOpts.toolLogs && extraOpts.toolLogs.length > 0) {
+    html += renderTerminalConsoleHtml(extraOpts.toolLogs);
     const logsTxt = extraOpts.toolLogs.map((l) => `[${l.tool}] ${JSON.stringify(l.args)} -> ${JSON.stringify(l.result).slice(0, 260)}`).join("\n");
-    html += `<details class="thought-box"><summary>Log Pelaksanaan Tools (${extraOpts.toolLogs.length} langkah)</summary><div>${escapeHtml(logsTxt)}</div></details>`;
+    html += `<details class="thought-box"><summary>Log Terperinci Tools (${extraOpts.toolLogs.length} panggilan)</summary><div>${escapeHtml(logsTxt)}</div></details>`;
   }
   html += `<div class="msg-body">${escapeHtml(text)}</div>`;
 
@@ -584,6 +619,7 @@ async function sendPrompt() {
     auto_approve: getAutoApproveFlags(),
     workspace_path: state.activeWorkspace,
     max_steps: Number($("maxStepsInput").value) || 10,
+    max_tools_per_step: Number($("maxToolsInput").value) || 10,
     temperature: Number($("tempInput").value),
     top_p: Number($("topPInput").value),
     top_k: Number($("topKInput").value),
@@ -623,9 +659,11 @@ async function sendPrompt() {
       if (st.thought) {
         liveHtml += `<details class="thought-box" open><summary>Proses Berfikir (Langsung)</summary><div>${escapeHtml(st.thought)}</div></details>`;
       }
+      if (st.todo_items && st.todo_items.length > 0) {
+        liveHtml += renderTodoHtml(st.todo_items, true);
+      }
       if (st.tool_logs && st.tool_logs.length > 0) {
-        const lastLog = st.tool_logs[st.tool_logs.length - 1];
-        liveHtml += `<div class="muted" style="margin-bottom:6px;">Alat (${st.tool_logs.length}): <code>${escapeHtml(lastLog.tool)}</code></div>`;
+        liveHtml += renderTerminalConsoleHtml(st.tool_logs);
       }
       const liveText = (currentMode === "ask" && st.answer) ? st.answer : stepLabel;
       liveHtml += `<div>${escapeHtml(liveText)}</div>`;
@@ -669,7 +707,7 @@ async function sendPrompt() {
         `${st.tokens_per_sec} tok/s • ${job.task_id}`,
         st.thought,
         [],
-        { toolLogs: st.tool_logs || [], showSwitchToAct: currentMode === "plan" }
+        { toolLogs: st.tool_logs || [], todoItems: st.todo_items || [], showSwitchToAct: currentMode === "plan" }
       );
       if (state.activeWorkspace && currentMode === "act") {
         selectWorkspacePath(state.activeWorkspace);

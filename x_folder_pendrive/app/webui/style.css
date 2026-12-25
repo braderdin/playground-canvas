@@ -253,6 +253,32 @@ button {
   align-items: center;
   gap: 8px;
 }
+.todo-box {
+  background: #0d1420;
+  border: 1px solid #263854;
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  padding: 7px 9px;
+  margin-bottom: 8px;
+  font-size: 11px;
+}
+.todo-title { font-weight: 700; color: #93c5fd; margin-bottom: 4px; display: flex; justify-content: space-between; }
+.todo-row { display: flex; align-items: center; gap: 6px; padding: 2px 0; font-family: monospace; }
+.todo-st-running { color: var(--warn); font-weight: 700; }
+.todo-st-done { color: var(--ok); font-weight: 700; }
+.todo-st-error { color: var(--danger); font-weight: 700; }
+.term-console {
+  background: #070a10;
+  border: 1px solid #243044;
+  border-radius: 6px;
+  padding: 7px 9px;
+  margin-bottom: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: #d1fae5;
+}
+.term-head { color: #6ee7b7; font-weight: 700; margin-bottom: 4px; }
+.term-out { white-space: pre-wrap; color: #cbd5e1; max-height: 150px; overflow-y: auto; }
 
 .composer { border-top: 1px solid var(--border); padding: 8px 10px; background: #101622; }
 .vlm-toolbar {
