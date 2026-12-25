@@ -5,13 +5,23 @@ let state = {
   models: [],
   hw: null,
   initialized: false,
-  pendingImages: [], // [{b64, mime: "image/png", name, size_px, dataUrl}]
+  pendingImages: [],
   agentMode: "ask",
   activeWorkspace: null,
   modalBrowsePath: "",
   modalParentPath: "",
   currentTemplates: [],
   activeTaskId: null,
+  sessionLog: [],
+  previewFile: null,
+  lastDiagData: null,
+};
+
+const QUICK_PROMPTS = {
+  audit: "Sila audit kod dalam workspace aktif ini, senaraikan sebarang ralat sintaks, bug logik, atau kelemahan keselamatan secara terperinci tanpa mengubah fail dahulu.",
+  fix: "Sila semak ralat yang berlaku dalam workspace aktif, baca fail berkaitan, baiki punca sebenar secara bersih, dan jalankan ujian pengesahan.",
+  translate: "Terjemahkan dan ringkaskan kandungan berikut ke dalam Bahasa Melayu yang jelas, padat, dan tersusun dalam bentuk poin utama:",
+  vision: "Baca semua teks, metrik, ralat, dan elemen penting dalam gambar yang dilampirkan secara terperinci dan tersusun.",
 };
 
 function updateCtxBadge(used, maxCtx) {
@@ -218,6 +228,42 @@ function updateWorkspaceHistoryDropdown(paths, activeWs) {
   });
 }
 
+// 1. PRATONTON FAIL WORKSPACE & LIVE HTML PREVIEW
+async function openWorkspaceFilePreview(relPath) {
+  try {
+    const res = await fetch(`/api/workspace/file?rel_path=${encodeURIComponent(relPath)}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Gagal membaca fail.");
+
+    state.previewFile = data;
+    $("previewFileTitle").textContent = data.rel_path;
+    const kb = (data.size_bytes / 1024).toFixed(1);
+    $("previewFileMeta").textContent = `${kb} KB` + (data.truncated ? " (Dipaparkan 256KB pertama)" : "");
+    $("previewRawBox").textContent = data.content;
+
+    const btnHtml = $("btnTabHtml");
+    const btnRaw = $("btnTabRaw");
+    const rawBox = $("previewRawBox");
+    const iframe = $("previewHtmlFrame");
+
+    rawBox.classList.remove("hidden");
+    iframe.classList.add("hidden");
+    btnRaw.classList.add("active");
+    btnHtml.classList.remove("active");
+
+    if (data.is_html) {
+      btnHtml.classList.remove("hidden");
+      iframe.srcdoc = data.content;
+    } else {
+      btnHtml.classList.add("hidden");
+      iframe.srcdoc = "";
+    }
+    $("filePreviewModal").classList.remove("hidden");
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
 function renderWorkspaceTree(treeItems, wsPath) {
   const box = $("wsTreeList");
   const st = $("wsTreeStatus");
@@ -233,13 +279,35 @@ function renderWorkspaceTree(treeItems, wsPath) {
     const indent = "&nbsp;".repeat(Math.max(0, (item.depth - 1) * 3));
     const icon = item.type === "dir" ? "[DIR]" : "";
     const size = item.type === "file" ? `${item.size_kb}KB` : "";
-    div.innerHTML = `<span>${indent}${icon} ${escapeHtml(item.name)}</span><span class="muted">${size}</span>`;
-    div.title = "Klik untuk rujuk laluan fail ini dalam arahan";
-    div.addEventListener("click", () => {
+
+    div.innerHTML = `
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${indent}${icon} ${escapeHtml(item.name)}</span>
+      <span style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+        <span class="muted">${size}</span>
+        <button type="button" class="tree-ref-btn" title="Masukkan @${escapeHtml(item.rel_path)} ke dalam kotak arahan">@</button>
+      </span>
+    `;
+    div.title = item.type === "file"
+      ? "Klik untuk pratonton kandungan fail (atau klik @ untuk rujuk di prompt)"
+      : "Klik @ untuk rujuk folder ini di prompt";
+
+    div.querySelector(".tree-ref-btn").addEventListener("click", (ev) => {
+      ev.stopPropagation();
       const cur = $("promptInput").value;
       const refTag = `@${item.rel_path} `;
       $("promptInput").value = cur ? `${cur} ${refTag}` : `Sila semak fail ${refTag}`;
       $("promptInput").focus();
+    });
+
+    div.addEventListener("click", () => {
+      if (item.type === "file") {
+        openWorkspaceFilePreview(item.rel_path);
+      } else {
+        const cur = $("promptInput").value;
+        const refTag = `@${item.rel_path} `;
+        $("promptInput").value = cur ? `${cur} ${refTag}` : `Sila semak folder ${refTag}`;
+        $("promptInput").focus();
+      }
     });
     box.appendChild(div);
   });
@@ -287,6 +355,99 @@ async function openFolderBrowser(startPath = "") {
   } catch (err) {
     alert(err.message);
   }
+}
+
+// 2. CARIAN PANTAS DOCS OFFLINE (FTS5)
+async function runOfflineDocsSearch() {
+  const q = $("docsSearchInput").value.trim();
+  if (!q) return;
+  const box = $("docsResultsList");
+  box.innerHTML = `<p class="muted">Mencari dalam pangkalan data FTS5...</p>`;
+  try {
+    const res = await fetch(`/api/docs/search?q=${encodeURIComponent(q)}`);
+    const data = await res.json();
+    const hits = data.results || [];
+    if (hits.length === 0) {
+      box.innerHTML = `<p class="muted">${escapeHtml(data.message || "Tiada padanan ditemui untuk kata kunci tersebut.")}</p>`;
+      return;
+    }
+    box.innerHTML = "";
+    hits.forEach((h) => {
+      const card = document.createElement("div");
+      card.className = "doc-hit";
+      card.innerHTML = `
+        <div class="doc-hit-title">${escapeHtml(h.title || "Dokumen")} <span class="muted">(${escapeHtml(h.source || "")})</span></div>
+        <div class="doc-hit-snip">${escapeHtml(h.snippet || "")}</div>
+      `;
+      box.appendChild(card);
+    });
+  } catch (err) {
+    box.innerHTML = `<p class="muted">Ralat carian: ${escapeHtml(err.message)}</p>`;
+  }
+}
+
+// 5. STATUS LESEN USB & DIAGNOSTIK PENDRIVE
+async function openDiagnosticsModal() {
+  $("diagModal").classList.remove("hidden");
+  $("diagContentBox").textContent = "Mengumpul maklumat lesen USB, perkakasan, dan log enjin...";
+  try {
+    const res = await fetch("/api/diagnostics");
+    const data = await res.json();
+    state.lastDiagData = data;
+    $("diagContentBox").textContent = JSON.stringify(data, null, 2);
+  } catch (err) {
+    $("diagContentBox").textContent = "Gagal mendapatkan diagnostik: " + err.message;
+  }
+}
+
+function downloadDiagnosticsReport() {
+  if (!state.lastDiagData) return;
+  const blob = new Blob([JSON.stringify(state.lastDiagData, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `ai_pocket_lab_diagnostics_${Date.now()}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// 3. EKSPORT SESI KE FAIL MARKDOWN (.MD)
+function exportSessionMarkdown() {
+  if (state.sessionLog.length === 0) {
+    alert("Tiada sejarah perbualan dalam sesi ini untuk dieksport.");
+    return;
+  }
+  const lines = [
+    "# AI Pocket Lab — Laporan Sesi Luar Talian",
+    `- Tarikh Eksport: ${new Date().toLocaleString()}`,
+    `- Workspace: ${state.activeWorkspace || "Tiada"}`,
+    "",
+    "---",
+    "",
+  ];
+  state.sessionLog.forEach((entry) => {
+    lines.push(`## ${entry.role === "user" ? "Pengguna" : "AI Assistant"} ${entry.meta ? `(${entry.meta})` : ""}`);
+    if (entry.thought) {
+      lines.push("<details><summary>Proses Berfikir</summary>\n\n" + entry.thought + "\n\n</details>\n");
+    }
+    if (entry.toolLogs && entry.toolLogs.length > 0) {
+      lines.push("### Log Panggilan Alat");
+      entry.toolLogs.forEach((l) => {
+        lines.push(`- \`${l.tool}\`: \`${JSON.stringify(l.args)}\``);
+      });
+      lines.push("");
+    }
+    lines.push(entry.text);
+    lines.push("\n---\n");
+  });
+
+  const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `ai_pocket_session_${Date.now()}.md`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 async function refreshStatus() {
@@ -402,6 +563,28 @@ function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 }
 
+// Render teks jawapan dengan butang Copy 1-klik bagi setiap blok kod ```...```
+function formatMessageWithCodeCopy(rawText) {
+  const text = String(rawText || "");
+  const fenceRe = /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g;
+  let lastIdx = 0;
+  let out = "";
+  let match;
+  while ((match = fenceRe.exec(text)) !== null) {
+    if (match.index > lastIdx) {
+      out += escapeHtml(text.slice(lastIdx, match.index));
+    }
+    const lang = match[1] || "code";
+    const codeBody = match[2];
+    out += `<div class="code-block-wrap"><div class="code-block-head"><span>${escapeHtml(lang)}</span><button type="button" class="btn-mini btn-copy-code">Copy</button></div><pre class="code-block-pre">${escapeHtml(codeBody)}</pre></div>`;
+    lastIdx = fenceRe.lastIndex;
+  }
+  if (lastIdx < text.length) {
+    out += escapeHtml(text.slice(lastIdx));
+  }
+  return out;
+}
+
 function renderTodoHtml(todoItems, isLive = false) {
   if (!todoItems || todoItems.length === 0) return "";
   const doneCnt = todoItems.filter((x) => x.status === "done").length;
@@ -431,6 +614,16 @@ function renderTerminalConsoleHtml(toolLogs) {
 }
 
 function appendMessage(role, text, meta = "", thought = "", imgList = [], extraOpts = {}) {
+  if (!extraOpts.isPlaceholder) {
+    state.sessionLog.push({
+      role,
+      text,
+      meta,
+      thought,
+      toolLogs: extraOpts.toolLogs || [],
+    });
+  }
+
   const stream = $("chatStream");
   const empty = stream.querySelector(".empty-state");
   if (empty) empty.remove();
@@ -452,9 +645,8 @@ function appendMessage(role, text, meta = "", thought = "", imgList = [], extraO
     const logsTxt = extraOpts.toolLogs.map((l) => `[${l.tool}] ${JSON.stringify(l.args)} -> ${JSON.stringify(l.result).slice(0, 260)}`).join("\n");
     html += `<details class="thought-box"><summary>Log Terperinci Tools (${extraOpts.toolLogs.length} panggilan)</summary><div>${escapeHtml(logsTxt)}</div></details>`;
   }
-  html += `<div class="msg-body">${escapeHtml(text)}</div>`;
+  html += `<div class="msg-body">${role === "assistant" && !extraOpts.isPlaceholder ? formatMessageWithCodeCopy(text) : escapeHtml(text)}</div>`;
 
-  // Jika selesai dalam mod PLAN, sediakan butang pintas manual untuk tukar ke ACT mode
   if (extraOpts.showSwitchToAct) {
     html += `
       <div class="plan-switch-bar">
@@ -468,6 +660,19 @@ function appendMessage(role, text, meta = "", thought = "", imgList = [], extraO
     html += `<div class="msg-meta"><span>${escapeHtml(meta)}</span></div>`;
   }
   div.innerHTML = html;
+
+  div.querySelectorAll(".btn-copy-code").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const pre = btn.closest(".code-block-wrap").querySelector("pre");
+      try {
+        await navigator.clipboard.writeText(pre.textContent || "");
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = "Copy"; }, 1400);
+      } catch (_) {
+        btn.textContent = "Gagal";
+      }
+    });
+  });
 
   const switchBtn = div.querySelector(".btn-switch-act");
   if (switchBtn) {
@@ -560,10 +765,10 @@ async function stopModel() {
 async function resetContext() {
   const res = await fetch("/api/llm_reset", { method: "POST" });
   const data = await res.json();
+  state.sessionLog = [];
   $("chatStream").innerHTML = `<div class="empty-state">Konteks & KV Cache telah dikosongkan (<code>${JSON.stringify(data)}</code>). Sedia untuk tugasan baharu.</div>`;
 }
 
-// Tukar mana-mana fail gambar kepada PNG Lossless (quality=1.0) + skala sisi terpanjang (512px atau 384px)
 function convertImageToLosslessPng(file, maxDim) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -684,7 +889,7 @@ async function sendPrompt() {
   $("btnStopTask").textContent = "Stop";
   $("btnStopTask").classList.remove("hidden");
 
-  const placeholder = appendMessage("assistant", "Menunggu giliran dalam barisan...", `ID: ${job.task_id}`);
+  const placeholder = appendMessage("assistant", "Menunggu giliran dalam barisan...", `ID: ${job.task_id}`, "", [], { isPlaceholder: true });
   refreshStatus();
 
   let renderedApprovalKey = "";
@@ -698,7 +903,7 @@ async function sendPrompt() {
       renderedApprovalKey = "";
       const stepLabel = currentMode === "ask"
         ? "Sedang berfikir & menjana jawapan..."
-        : `Langkah ${st.current_step || 1} / ${st.max_steps || 10} (${currentMode.toUpperCase()})...`;
+        : `Langkah ${st.current_step || 1} / ${st.max_steps || 15} (${currentMode.toUpperCase()})...`;
 
       let liveHtml = "";
       if (st.thought) {
@@ -825,6 +1030,65 @@ $("btnSelectModalFolder").addEventListener("click", () => {
     $("folderModal").classList.add("hidden");
     selectWorkspacePath(state.modalBrowsePath);
   }
+});
+
+// Acara Modal 2: Pratonton Fail & Live HTML
+$("btnCloseFileModal").addEventListener("click", () => $("filePreviewModal").classList.add("hidden"));
+$("btnTabRaw").addEventListener("click", () => {
+  $("previewRawBox").classList.remove("hidden");
+  $("previewHtmlFrame").classList.add("hidden");
+  $("btnTabRaw").classList.add("active");
+  $("btnTabHtml").classList.remove("active");
+});
+$("btnTabHtml").addEventListener("click", () => {
+  $("previewRawBox").classList.add("hidden");
+  $("previewHtmlFrame").classList.remove("hidden");
+  $("btnTabHtml").classList.add("active");
+  $("btnTabRaw").classList.remove("active");
+});
+$("btnCopyFileRaw").addEventListener("click", async () => {
+  if (!state.previewFile) return;
+  await navigator.clipboard.writeText(state.previewFile.content || "");
+  $("btnCopyFileRaw").textContent = "Disalin!";
+  setTimeout(() => { $("btnCopyFileRaw").textContent = "Salin Kod"; }, 1400);
+});
+$("btnInsertFileRef").addEventListener("click", () => {
+  if (!state.previewFile) return;
+  const cur = $("promptInput").value;
+  const refTag = `@${state.previewFile.rel_path} `;
+  $("promptInput").value = cur ? `${cur} ${refTag}` : `Sila semak fail ${refTag}`;
+  $("filePreviewModal").classList.add("hidden");
+  $("promptInput").focus();
+});
+
+// Acara Modal 3: Docs Offline FTS5
+$("btnOpenDocs").addEventListener("click", () => {
+  $("docsModal").classList.remove("hidden");
+  $("docsSearchInput").focus();
+});
+$("btnCloseDocsModal").addEventListener("click", () => $("docsModal").classList.add("hidden"));
+$("btnRunDocsSearch").addEventListener("click", runOfflineDocsSearch);
+$("docsSearchInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    runOfflineDocsSearch();
+  }
+});
+
+// Acara Modal 4: Lesen & Diagnostik Pendrive
+$("btnOpenDiag").addEventListener("click", openDiagnosticsModal);
+$("btnCloseDiagModal").addEventListener("click", () => $("diagModal").classList.add("hidden"));
+$("btnDownloadDiag").addEventListener("click", downloadDiagnosticsReport);
+
+// Acara Eksport Sesi & Quick Prompt Presets
+$("btnExportMd").addEventListener("click", exportSessionMarkdown);
+document.querySelectorAll(".qp-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const txt = QUICK_PROMPTS[btn.dataset.qp];
+    if (!txt) return;
+    $("promptInput").value = txt;
+    $("promptInput").focus();
+  });
 });
 
 $("btnSaveModelCfg").addEventListener("click", saveCurrentModelSettings);

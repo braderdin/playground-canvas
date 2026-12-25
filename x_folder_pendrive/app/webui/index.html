@@ -36,13 +36,17 @@
       <div class="stat-pill"><span>GPU</span><strong id="gpuStat">-</strong></div>
       <div class="stat-pill"><span>DB (14H)</span><strong id="dbStat">- KB</strong></div>
       <div class="stat-pill"><span>ENJIN</span><strong id="engineStatusText">STOPPED</strong></div>
+      <div class="top-tools">
+        <button type="button" id="btnOpenDocs" class="btn-mini" title="Cari dokumentasi luar talian SQLite FTS5">📚 Docs</button>
+        <button type="button" id="btnOpenDiag" class="btn-mini" title="Semak status lesen USB & diagnostik sistem">🔑 Lesen</button>
+      </div>
     </div>
   </header>
 
   <main class="workspace">
-    <!-- PANEL KIRI: KAWALAN MODEL, PARAMETER & ZON 3 (MOD EJEN) -->
+    <!-- PANEL KIRI KOMPAK: KAWALAN MODEL, PARAMETER & ZON 3 (MOD EJEN) -->
     <aside class="sidebar-left">
-      <section class="card">
+      <section class="card card-compact">
         <h2>1. Model & Perkakasan</h2>
         <label>Pilih Model GGUF</label>
         <select id="modelSelect"></select>
@@ -94,7 +98,7 @@
         </div>
       </section>
 
-      <section class="card">
+      <section class="card card-compact">
         <div class="q-head">
           <h2>2. Parameter Inferens LLM</h2>
           <button id="btnSaveModelCfg" class="btn-mini" title="Kunci tetapan ini khusus untuk model yang dipilih">Simpan Model</button>
@@ -148,7 +152,7 @@
       </section>
 
       <!-- ZON 3: MOD EJEN (ASK / PLAN / ACT) & AUTO-APPROVE -->
-      <section class="card">
+      <section class="card card-compact">
         <div class="q-head">
           <h2>3. Mod Ejen & Kebenaran</h2>
           <span class="badge" id="modeBadge">ASK</span>
@@ -159,23 +163,31 @@
           <button type="button" class="mode-btn" data-mode="plan">PLAN</button>
           <button type="button" class="mode-btn" data-mode="act">ACT</button>
         </div>
-        <p class="muted" id="modeDesc" style="margin-top:5px;">
+        <p class="muted" id="modeDesc" style="margin-top:4px;">
           ASK: Sembang biasa & VLM tanpa mengubah sebarang fail.
         </p>
 
-        <div id="maxStepsBox" class="hidden" style="margin-top:6px;">
-          <label>Had Langkah / To-Do Steps (<span id="maxStepsVal">15</span>)</label>
-          <input type="range" id="maxStepsInput" min="1" max="40" step="1" value="15" />
-          <label style="margin-top:6px;">Max Tool Calls / Step (<span id="maxToolsVal">15</span>)</label>
-          <input type="range" id="maxToolsInput" min="1" max="40" step="1" value="15" />
+        <div id="maxStepsBox" class="hidden" style="margin-top:4px;">
+          <div class="grid-2">
+            <div>
+              <label>To-Do Steps (<span id="maxStepsVal">15</span>)</label>
+              <input type="range" id="maxStepsInput" min="1" max="40" step="1" value="15" />
+            </div>
+            <div>
+              <label>Tools / Step (<span id="maxToolsVal">15</span>)</label>
+              <input type="range" id="maxToolsInput" min="1" max="40" step="1" value="15" />
+            </div>
+          </div>
         </div>
 
         <div id="autoApproveBox" class="approve-box hidden">
-          <label style="margin-top:6px;">Auto-Approve (ACT Mode):</label>
-          <label class="chk"><input type="checkbox" id="chkApproveRead" checked /> Read files</label>
-          <label class="chk"><input type="checkbox" id="chkApproveEdit" /> Edit files</label>
-          <label class="chk"><input type="checkbox" id="chkApproveExec" /> Execute commands</label>
-          <label class="chk"><input type="checkbox" id="chkApproveWeb" checked /> Fetch web content</label>
+          <label style="margin-top:3px;">Auto-Approve (ACT Mode):</label>
+          <div class="grid-2" style="gap:2px 6px;">
+            <label class="chk"><input type="checkbox" id="chkApproveRead" checked /> Read files</label>
+            <label class="chk"><input type="checkbox" id="chkApproveEdit" /> Edit files</label>
+            <label class="chk"><input type="checkbox" id="chkApproveExec" /> Run terminal</label>
+            <label class="chk"><input type="checkbox" id="chkApproveWeb" checked /> Fetch web</label>
+          </div>
           <label class="chk"><input type="checkbox" id="chkApproveMcp" /> Use MCP server (Akan datang)</label>
         </div>
       </section>
@@ -189,9 +201,12 @@
           <span class="badge" id="kvBadge">KV Cache: Aktif</span>
           <span class="badge ctx-badge" id="ctxUsageBadge" title="Penggunaan token konteks semasa (Klik Reset Context jika hampir penuh)">CTX: 0 / 4096 (0%)</span>
         </div>
-        <button id="btnResetKv" class="btn-warning" title="Padam konteks & KV Cache serta-merta">
-          Reset Context (llm_reset)
-        </button>
+        <div class="chat-hdr-actions">
+          <button type="button" id="btnExportMd" class="btn-mini" title="Muat turun sejarah perbualan & log alat ke fail Markdown">Export .md</button>
+          <button id="btnResetKv" class="btn-warning btn-xs" title="Padam konteks & KV Cache serta-merta">
+            Reset Context (llm_reset)
+          </button>
+        </div>
       </div>
 
       <details class="sys-box" open>
@@ -199,7 +214,7 @@
         <div class="tmpl-bar">
           <select id="promptTemplateSelect"></select>
         </div>
-        <textarea id="systemPromptInput" rows="3">Anda ialah pembantu AI luar talian yang bijak, tepat, dan mesra.</textarea>
+        <textarea id="systemPromptInput" rows="2">Anda ialah pembantu AI luar talian yang bijak, tepat, dan mesra.</textarea>
       </details>
 
       <div id="chatStream" class="chat-stream">
@@ -210,12 +225,18 @@
 
       <div class="composer">
         <div class="vlm-toolbar">
-          <span>VLM PNG Lossless (Q=100, Maks 5 Gambar):</span>
+          <span>VLM PNG (Maks 5):</span>
           <select id="vlmResSelect" class="vlm-res-select">
             <option value="512" selected>512px (Default Seimbang)</option>
             <option value="384">384px (Mod Laju)</option>
           </select>
           <span id="vlmCountLabel" class="muted">0 / 5 gambar</span>
+          <div class="quick-prompts" id="quickPromptBar">
+            <button type="button" class="qp-btn" data-qp="audit">Audit Kod</button>
+            <button type="button" class="qp-btn" data-qp="fix">Baiki Ralat</button>
+            <button type="button" class="qp-btn" data-qp="translate">Terjemah & Ringkas</button>
+            <button type="button" class="qp-btn" data-qp="vision">Analisis Gambar</button>
+          </div>
         </div>
 
         <div id="imagePreviewBar" class="image-bar hidden"></div>
@@ -257,7 +278,7 @@
     </aside>
   </main>
 
-  <!-- MODAL PELAYAR FOLDER (Zon 1 Pilih Folder) -->
+  <!-- MODAL 1: PELAYAR FOLDER (Zon 1 Pilih Folder) -->
   <div id="folderModal" class="modal-backdrop hidden">
     <div class="modal-box">
       <div class="q-head">
@@ -270,6 +291,58 @@
         <button type="button" id="btnSelectModalFolder" class="btn-primary">Guna Folder Ini</button>
         <button type="button" id="btnModalUp" class="btn-mini">Naik Satu Tahap</button>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: PRATONTON FAIL WORKSPACE & LIVE HTML PREVIEW -->
+  <div id="filePreviewModal" class="modal-backdrop hidden">
+    <div class="modal-box modal-wide">
+      <div class="q-head">
+        <div>
+          <h2 id="previewFileTitle" style="margin:0;">Pratonton Fail</h2>
+          <span class="muted" id="previewFileMeta">-</span>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" id="btnTabRaw" class="preset-btn active" style="padding:3px 9px;">Kod Mentah</button>
+          <button type="button" id="btnTabHtml" class="preset-btn hidden" style="padding:3px 9px;">Pratonton Web (HTML)</button>
+          <button type="button" id="btnCopyFileRaw" class="btn-mini">Salin Kod</button>
+          <button type="button" id="btnInsertFileRef" class="btn-primary btn-xs">@Rujuk di Prompt</button>
+          <button type="button" id="btnCloseFileModal" class="btn-danger btn-xs">Tutup</button>
+        </div>
+      </div>
+      <pre id="previewRawBox" class="preview-code-box"></pre>
+      <iframe id="previewHtmlFrame" class="preview-iframe hidden" sandbox="allow-scripts"></iframe>
+    </div>
+  </div>
+
+  <!-- MODAL 3: CARIAN PANTAS DOCS OFFLINE (FTS5) -->
+  <div id="docsModal" class="modal-backdrop hidden">
+    <div class="modal-box modal-wide">
+      <div class="q-head">
+        <h2>Carian Dokumentasi Luar Talian (SQLite FTS5)</h2>
+        <button type="button" id="btnCloseDocsModal" class="btn-danger btn-xs">Tutup</button>
+      </div>
+      <div class="ws-row" style="margin:8px 0;">
+        <input type="text" id="docsSearchInput" placeholder="Taip kata kunci (cth: FastAPI lifespan, sqlite fts5 bm25, asyncio)..." />
+        <button type="button" id="btnRunDocsSearch" class="btn-primary btn-xs">Cari</button>
+      </div>
+      <div id="docsResultsList" class="modal-list" style="max-height:380px;">
+        <p class="muted">Masukkan kata kunci untuk mencari pangkalan data tempatan tanpa internet.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: STATUS LESEN USB & DIAGNOSTIK PENDRIVE -->
+  <div id="diagModal" class="modal-backdrop hidden">
+    <div class="modal-box modal-wide">
+      <div class="q-head">
+        <h2>Status Lesen Perkakasan & Diagnostik Pendrive</h2>
+        <div style="display:flex;gap:6px;">
+          <button type="button" id="btnDownloadDiag" class="btn-primary btn-xs">Eksport Laporan Diagnostik</button>
+          <button type="button" id="btnCloseDiagModal" class="btn-danger btn-xs">Tutup</button>
+        </div>
+      </div>
+      <div id="diagContentBox" class="preview-code-box" style="max-height:380px;">Memuatkan maklumat perkakasan & lesen...</div>
     </div>
   </div>
 

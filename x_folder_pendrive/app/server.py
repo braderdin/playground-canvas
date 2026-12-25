@@ -32,6 +32,7 @@ from app.tools.registry import (
     execute_single_tool,
     get_tools_for_mode,
 )
+from app.tools.web_tool import search_offline_docs
 from tool_parsers import dispatch_model_tool_parser
 from app.tools.sandbox import (
     build_workspace_tree,
@@ -705,6 +706,7 @@ class EngineManager:
         total_tool_char_cap = int(active_ram_prof.get("tool_total_chars", 6000))
         max_steps = 1 if mode == "ask" else max(1, min(40, int(task.max_steps or 15)))
         sig_counts: Dict[str, int] = {}
+        tool_fail_streak: Dict[str, int] = {}
         consecutive_sig = ""
         consecutive_count = 0
 
@@ -865,14 +867,14 @@ class EngineManager:
                         consecutive_count = 1
                     sig_counts[sig] = sig_counts.get(sig, 0) + 1
 
-                    # Hanya sekat jika 5 kali berturut-turut sama & belum selesai fix
+                    # Sekat jika 5 kali berturut-turut sama tanpa pembaikan
                     if consecutive_count >= 5:
                         tool_res = {
                             "error": "Loop limit reached: identical tool call repeated 5 times consecutively without resolving the issue.",
-                            "system_guidance": (
-                                f"STOP repeating `{t_name}` with the exact same arguments. "
-                                "Inspect the file with `read_file`, fix the root cause in the code first, "
-                                "or explain clearly to the user what is blocking completion."
+                            "MANDATORY_ENGLISH_OVERRIDE": (
+                                f"CRITICAL STOP: You repeated `{t_name}` 5 times with the exact same arguments and failed to progress. "
+                                "DO NOT call this tool again with the same inputs. Immediately change your strategy: "
+                                "use `read_file` to inspect the broken code, rewrite/fix it with `write_file`, or report the exact error honestly to the user."
                             ),
                         }
                         todo_entry["status"] = "error"
@@ -913,18 +915,43 @@ class EngineManager:
                                 tool_res = {"error": str(te)}
                                 todo_entry["status"] = "error"
 
-                        # Suntikan panduan pintar Bahasa Inggeris di latar belakang jika model mengulang langkah 2-4 kali
-                        if consecutive_count >= 2 and isinstance(tool_res, dict):
+                        # Kesan kegagalan tersembunyi (contoh: returncode != 0 atau output mengandungi [GAGAL]/Traceback)
+                        has_exec_failure = False
+                        if isinstance(tool_res, dict):
+                            if "error" in tool_res or int(tool_res.get("returncode", 0) or 0) != 0:
+                                has_exec_failure = True
+                            combined_out = f"{tool_res.get('stdout', '')}\n{tool_res.get('stderr', '')}"
+                            if any(marker in combined_out for marker in ("[GAGAL]", "Traceback (most recent call last)", "SyntaxError:", "IndentationError:")):
+                                has_exec_failure = True
+                                tool_res["execution_failed"] = "true"
+
+                        if has_exec_failure:
+                            tool_fail_streak[t_name] = tool_fail_streak.get(t_name, 0) + 1
+                        else:
+                            tool_fail_streak[t_name] = 0
+
+                        # Suntikan arahan Bahasa Inggeris selepas 3-4 kali ulangan arahan sama atau cara sama yang gagal
+                        fail_streak = tool_fail_streak.get(t_name, 0)
+                        if isinstance(tool_res, dict) and (consecutive_count >= 3 or fail_streak >= 3):
+                            tool_res["MANDATORY_STRATEGY_SWITCH"] = (
+                                f"SYSTEM INTERVENTION (Attempt {max(consecutive_count, fail_streak)}): "
+                                f"You have used `{t_name}` repeatedly with the same failing command or approach. "
+                                "STOP using this exact command/method immediately and switch to a different approach in the background: "
+                                "(1) If a Python script threw a SyntaxError/exception or `[GAGAL]`, read the source file with `read_file`, fix the root bug with `write_file` (do NOT use Jinja2 `{% %}` inside plain Python f-strings), and re-test; "
+                                "(2) If a file or path was not found, inspect the directory with `list_dir` or `search_workspace` instead of guessing; "
+                                "(3) Never claim a test passed if `[GAGAL]` or non-zero exit code appeared."
+                            )
+                        elif consecutive_count == 2 and isinstance(tool_res, dict):
                             tool_res["smart_loop_hint"] = (
-                                f"Notice: You have called `{t_name}` {consecutive_count} times in a row. "
-                                "Review the output/stderr above carefully: if a script failed, modify the file (`write_file` or `replace_in_file`) before running it again; "
-                                "if it already succeeded, move immediately to the next file or verification step."
+                                f"Notice: You called `{t_name}` twice with the same arguments. "
+                                "Check stdout/stderr carefully before repeating: fix the underlying file first if it failed, or proceed to the next step if it succeeded."
                             )
 
                         # Jika fail berjaya ditulis/disunting, segarkan rekod cubaan supaya ujian semula dibenarkan
                         if t_name in ("write_file", "replace_in_file") and todo_entry["status"] == "done":
                             consecutive_sig = ""
                             consecutive_count = 0
+                            tool_fail_streak["run_terminal"] = 0
 
                     task.tool_logs.append({"step": step_idx, "tool": t_name, "args": t_args, "result": tool_res})
                     serialized_res = json.dumps(tool_res, ensure_ascii=False)
@@ -1297,6 +1324,74 @@ async def api_get_task(task_id: str):
         "todo_items": t.todo_items,
         "ctx_used": t.ctx_used_tokens or manager.last_ctx_used,
         "ctx_max": int(manager.runtime_cfg.get("ctx_size", 4096)),
+    }
+
+
+@app.get("/api/workspace/file")
+async def api_read_workspace_file(rel_path: str):
+    if not manager.active_workspace:
+        raise HTTPException(status_code=400, detail="Tiada folder workspace aktif.")
+    ws = validate_workspace_dir(manager.active_workspace)
+    target = (ws / rel_path).resolve()
+    if ws not in target.parents and target != ws:
+        raise HTTPException(status_code=403, detail="Akses luar workspace disekat.")
+    if is_protected_pendrive_path(target):
+        raise HTTPException(status_code=403, detail="Kawasan sistem pendrive dilindungi.")
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="Fail tidak ditemui.")
+
+    size_bytes = target.stat().st_size
+    raw = target.read_bytes()[:262144]
+    text = raw.decode("utf-8", errors="replace")
+    ext = target.suffix.lower()
+    return {
+        "rel_path": rel_path,
+        "name": target.name,
+        "ext": ext,
+        "size_bytes": size_bytes,
+        "truncated": size_bytes > 262144,
+        "is_html": ext in (".html", ".htm"),
+        "content": text,
+    }
+
+
+@app.get("/api/docs/search")
+async def api_search_offline_docs(q: str = ""):
+    query = (q or "").strip()
+    if not query:
+        return {"status": "empty", "query": "", "results": []}
+    return search_offline_docs(query, max_chars=8000, offset=0)
+
+
+@app.get("/api/diagnostics")
+async def api_pendrive_diagnostics():
+    lic_path = LOGS_DIR / "pocket_license.lic"
+    lic_info: Dict[str, Any] = {"licensed": lic_path.exists()}
+    if lic_path.exists():
+        try:
+            raw_lic = json.loads(lic_path.read_text(encoding="utf-8"))
+            lic_info.update({
+                "version": raw_lic.get("version", 1),
+                "device_model": raw_lic.get("device_model", "-"),
+                "license_type": "Aktivasi Kekal Perkakasan USB (Seumur Hidup)",
+            })
+        except Exception as exc:
+            lic_info["error"] = str(exc)
+
+    llama_log_tail = ""
+    log_file = LOGS_DIR / "llama_server.log"
+    if log_file.exists():
+        llama_log_tail = log_file.read_text(encoding="utf-8", errors="ignore")[-3000:]
+
+    return {
+        "usb_info": manager.usb_info,
+        "license": lic_info,
+        "hardware": manager.hw,
+        "engine_status": manager.engine_status,
+        "active_model": manager.active_model.get("name") if manager.active_model else None,
+        "runtime_cfg": manager.runtime_cfg,
+        "db_stats": manager.db_stats,
+        "llama_log_tail": llama_log_tail,
     }
 
 
