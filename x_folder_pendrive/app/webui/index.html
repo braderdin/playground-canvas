@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Pocket Lab — Portable Offline Engine</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot" id="engineDot"></span>
+      <div>
+        <h1>AI POCKET LAB <small>64GB Offline Ecosystem</small></h1>
+        <p id="hwSummary">Mengimbas perkakasan komputer...</p>
+      </div>
+    </div>
+    <div class="top-stats">
+      <div class="stat-pill"><span>RAM</span><strong id="ramStat">- / - GB</strong></div>
+      <div class="stat-pill"><span>CPU</span><strong id="cpuStat">-C / -T</strong></div>
+      <div class="stat-pill"><span>GPU</span><strong id="gpuStat">-</strong></div>
+      <div class="stat-pill"><span>ENJIN</span><strong id="engineStatusText">STOPPED</strong></div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- PANEL KIRI: KAWALAN MODEL & PARAMETER -->
+    <aside class="sidebar-left">
+      <section class="card">
+        <h2>1. Model & Perkakasan</h2>
+        <label>Pilih Model GGUF</label>
+        <select id="modelSelect"></select>
+
+        <label>Profil RAM Sasaran</label>
+        <select id="ramTierSelect">
+          <option value="8">8 GB RAM (Laptop Asas)</option>
+          <option value="12">12 GB RAM (Pertengahan)</option>
+          <option value="16">16 GB RAM (Standard)</option>
+          <option value="24">24 GB RAM (Workstation)</option>
+          <option value="32">32 GB RAM (Prestasi Penuh)</option>
+        </select>
+
+        <div class="grid-2">
+          <div>
+            <label>CPU Threads (<span id="threadsVal">4</span>)</label>
+            <input type="range" id="threadsInput" min="1" max="32" value="4" />
+          </div>
+          <div>
+            <label>Context (ctx)</label>
+            <select id="ctxSelect">
+              <option value="2048">2048</option>
+              <option value="4096" selected>4096</option>
+              <option value="8192">8192</option>
+              <option value="16384">16384</option>
+              <option value="32768">32768</option>
+              <option value="65536">65536</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <label>GPU Layers (-ngl)</label>
+            <input type="number" id="nglInput" min="0" max="999" value="0" />
+          </div>
+          <div class="checks">
+            <label class="chk"><input type="checkbox" id="mtpCheck" /> MTP Drafter</label>
+            <label class="chk"><input type="checkbox" id="visionCheck" checked /> Vision (mmproj)</label>
+            <label class="chk"><input type="checkbox" id="mmapCheck" checked /> Guna mmap</label>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button id="btnLoadModel" class="btn-primary">Muatkan Model</button>
+          <button id="btnStopModel" class="btn-danger">Henti</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>2. Parameter Inferens LLM</h2>
+        <div class="grid-2">
+          <div>
+            <label>Temperature (<span id="tempVal">1.0</span>)</label>
+            <input type="range" id="tempInput" min="0" max="1.5" step="0.05" value="1.0" />
+          </div>
+          <div>
+            <label>Top P (<span id="topPVal">0.95</span>)</label>
+            <input type="range" id="topPInput" min="0.1" max="1.0" step="0.05" value="0.95" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <label>Top K</label>
+            <input type="number" id="topKInput" min="1" max="200" value="64" />
+          </div>
+          <div>
+            <label>Max Tokens</label>
+            <input type="number" id="maxTokensInput" min="64" max="32768" step="64" value="2048" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <label>Repeat Penalty (<span id="rpVal">1.05</span>)</label>
+            <input type="range" id="rpInput" min="1.0" max="1.3" step="0.01" value="1.05" />
+          </div>
+          <div>
+            <label>Presence Penalty (<span id="ppVal">0.0</span>)</label>
+            <input type="range" id="ppInput" min="0.0" max="1.5" step="0.05" value="0.0" />
+          </div>
+        </div>
+
+        <label class="chk thinking-toggle">
+          <input type="checkbox" id="thinkingCheck" checked />
+          <span>Aktifkan Thinking Mode (&lt;|think|&gt;)</span>
+        </label>
+      </section>
+    </aside>
+
+    <!-- PANEL TENGAH: RUANG SEMBANG & VLM -->
+    <section class="chat-panel">
+      <div class="chat-header">
+        <div>
+          <strong id="activeModelTitle">Tiada model aktif</strong>
+          <span class="badge" id="kvBadge">KV Cache: Aktif</span>
+        </div>
+        <button id="btnResetKv" class="btn-warning" title="Padam konteks & KV Cache serta-merta">
+          Reset Context (llm_reset)
+        </button>
+      </div>
+
+      <details class="sys-box">
+        <summary>System Prompt (Klik untuk ubah)</summary>
+        <textarea id="systemPromptInput" rows="2">Anda ialah pembantu AI luar talian yang bijak, tepat, dan mesra.</textarea>
+      </details>
+
+      <div id="chatStream" class="chat-stream">
+        <div class="empty-state">
+          Pilih model di panel kiri dan klik <strong>Muatkan Model</strong> untuk memulakan sesi luar talian anda.
+        </div>
+      </div>
+
+      <div class="composer">
+        <div id="imagePreviewBar" class="image-bar hidden">
+          <img id="imagePreviewImg" alt="Pratonton" />
+          <span id="imageFileName">gambar.jpg</span>
+          <button id="btnClearImg" type="button">Buang</button>
+        </div>
+        <div class="composer-row">
+          <label class="btn-attach" title="Muat naik gambar untuk VLM">
+            + Gambar
+            <input type="file" id="imageFileInput" accept="image/*" hidden />
+          </label>
+          <textarea id="promptInput" rows="2" placeholder="Taip arahan anda di sini... (Enter hantar, Shift+Enter baris baharu)"></textarea>
+          <button id="btnSend" class="btn-primary">Hantar</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANEL KANAN: GILIRAN BERATUR (20 SLOT) -->
+    <aside class="sidebar-right">
+      <section class="card full-h">
+        <div class="q-head">
+          <h2>Gelung Beratur (FIFO)</h2>
+          <span class="badge" id="queueCountBadge">0 / 20</span>
+        </div>
+        <p class="muted">Parallel = 1 aktif, sehingga 20 tugasan menunggu giliran tanpa membebankan RAM.</p>
+        <div id="queueList" class="queue-list"></div>
+      </section>
+    </aside>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

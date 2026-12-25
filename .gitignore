@@ -242,3 +242,4 @@ cf_worker_proxy_secret/
 cohere/
 cohere/key_generate/.env.cohere_key
 hf-space/braderdin007/.txt_archive/
+x_folder_pendrive/.txt-archive/

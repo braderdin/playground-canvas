@@ -1,0 +1,58 @@
+{
+  "ram_profiles": {
+    "8": {
+      "label": "8 GB RAM (Laptop Asas)",
+      "ctx_size": 4096,
+      "use_mmap": true,
+      "ngl_gpu": 12,
+      "ngl_cpu": 0,
+      "mtp_default": false,
+      "flash_attn": "auto"
+    },
+    "12": {
+      "label": "12 GB RAM (Pertengahan)",
+      "ctx_size": 8192,
+      "use_mmap": false,
+      "ngl_gpu": 99,
+      "ngl_cpu": 0,
+      "mtp_default": false,
+      "flash_attn": "on"
+    },
+    "16": {
+      "label": "16 GB RAM (Standard)",
+      "ctx_size": 16384,
+      "use_mmap": false,
+      "ngl_gpu": 99,
+      "ngl_cpu": 0,
+      "mtp_default": true,
+      "flash_attn": "on"
+    },
+    "24": {
+      "label": "24 GB RAM (Workstation)",
+      "ctx_size": 32768,
+      "use_mmap": false,
+      "ngl_gpu": 99,
+      "ngl_cpu": 0,
+      "mtp_default": true,
+      "flash_attn": "on"
+    },
+    "32": {
+      "label": "32 GB RAM (Prestasi Penuh)",
+      "ctx_size": 65536,
+      "use_mmap": false,
+      "ngl_gpu": 99,
+      "ngl_cpu": 0,
+      "mtp_default": true,
+      "flash_attn": "on"
+    }
+  },
+  "default_llm_params": {
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 64,
+    "repeat_penalty": 1.05,
+    "presence_penalty": 0.0,
+    "max_tokens": 2048,
+    "thinking_mode": true
+  }
+}
