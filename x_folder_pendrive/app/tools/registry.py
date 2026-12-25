@@ -131,7 +131,7 @@ ALL_OPENAI_TOOLS: List[Dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "web_search",
-            "description": "Search the web and official PyPI/docs when online.",
+            "description": "Search official documentation from the built-in local SQLite FTS5 database (1,815+ docs, works 100% offline) and online web/PyPI.",
             "parameters": {
                 "type": "object",
                 "properties": {

@@ -661,9 +661,20 @@ class EngineManager:
 
         sys_text = task.system_prompt.strip()
         if mode == "plan":
-            sys_text += "\n[CURRENT MODE: PLAN ONLY (READ-ONLY) - You have direct offline access to 1,815+ official technical docs in local SQLite FTS5 via `web_search` (works with zero internet) and workspace read tools (`list_dir`, `read_file`, `grep_search`). Call `web_search` to verify technical questions. Do NOT modify files.]"
+            sys_text += (
+                "\n[CURRENT MODE: PLAN ONLY (READ-ONLY)]\n"
+                "- You have direct access to the active project workspace via tools: `list_dir`, `file_search`, `read_file`, and `grep_search`.\n"
+                "- If the user mentions `@filename` (e.g., `@dashboard.html`), inspect it using `read_file` or read any preloaded `@filename` block below.\n"
+                "- You also have `web_search` (queries 1,815+ offline docs in `docs_index.sqlite` even without internet, plus online web) and `fetch_webpage`.\n"
+                "- Never claim you cannot access local workspace files or offline docs. Inspect files first and output a clear structured plan. Do NOT modify files."
+            )
         elif mode == "act":
-            sys_text += "\n[CURRENT MODE: ACT - You have direct offline access to local SQLite FTS5 docs via `web_search` (works with zero internet), plus file editing and terminal tools inside the active workspace.]"
+            sys_text += (
+                "\n[CURRENT MODE: ACT (FULL WORKSPACE EXECUTION)]\n"
+                "- You have direct workspace tools: `list_dir`, `file_search`, `read_file`, `grep_search`, `write_file`, `replace_in_file`, and `run_terminal`.\n"
+                "- You also have `web_search` (local SQLite FTS5 offline docs + web) and `fetch_webpage`.\n"
+                "- Read target files (`read_file`) before editing, edit one file at a time, and verify your changes."
+            )
 
         if is_gemma4 and thinking_on and not sys_text.startswith("<|think|>"):
             sys_text = f"<|think|>\n{sys_text}"
@@ -683,14 +694,26 @@ class EngineManager:
         else:
             user_content = task.prompt
 
-        # Semak jika pengguna meletakkan fail llm_rules.md di root workspace sebagai peraturan keutamaan
+        # Semak fail llm_rules.md dan auto-lampirkan sebarang rujukan @nama_fail dalam workspace
         if task.workspace_path and mode in ("plan", "act"):
             try:
-                rules_file = Path(task.workspace_path) / "llm_rules.md"
+                ws_root = validate_workspace_dir(task.workspace_path)
+                rules_file = ws_root / "llm_rules.md"
                 if rules_file.exists() and rules_file.is_file():
                     rules_txt = rules_file.read_text(encoding="utf-8", errors="ignore").strip()[:3000]
                     if rules_txt:
                         messages[0]["content"] += f"\n\n[MANDATORY WORKSPACE RULES FROM llm_rules.md]:\n{rules_txt}"
+
+                mentioned_files = list(dict.fromkeys(re.findall(r"(?<![\w.-])@([a-zA-Z0-9_./\\-]+\.[a-zA-Z0-9]{1,10})", task.prompt or "")))
+                preloaded_blocks = []
+                for rel_name in mentioned_files[:3]:
+                    clean_rel = rel_name.replace("\\", "/").lstrip("/")
+                    cand = (ws_root / clean_rel).resolve()
+                    if str(cand).startswith(str(ws_root)) and cand.exists() and cand.is_file():
+                        f_txt = cand.read_text(encoding="utf-8", errors="ignore")[:8000]
+                        preloaded_blocks.append(f"--- FILE: {clean_rel} ---\n{f_txt}")
+                if preloaded_blocks:
+                    messages[0]["content"] += "\n\n[REFERENCED WORKSPACE FILES (@mention)]:\n" + "\n\n".join(preloaded_blocks)
             except Exception:
                 pass
 
