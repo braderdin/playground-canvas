@@ -36,8 +36,8 @@ from app.tools.registry import (
     check_permission,
     execute_single_tool,
     get_tools_for_mode,
-    parse_gemma_inline_tool_calls,
 )
+from tool_parsers import dispatch_model_tool_parser
 from app.tools.sandbox import (
     build_workspace_tree,
     is_protected_pendrive_path,
@@ -449,7 +449,9 @@ class QueueTask:
     auto_approve: Dict[str, bool] = field(default_factory=dict)
     workspace_path: Optional[str] = None
     max_steps: int = 10
+    max_tools_per_step: int = 10
     current_step: int = 0
+    todo_items: List[Dict[str, Any]] = field(default_factory=list)
     status: str = "queued"  # queued | running | awaiting_approval | done | error
     created_at: float = field(default_factory=time.time)
     started_at: Optional[float] = None
@@ -808,34 +810,28 @@ class EngineManager:
                 if thought:
                     completed_thoughts.append(thought)
 
-                # Semak panggilan alat (OpenAI tool_calls atau format inline Gemma 4)
+                # Hantar output ke parser terasing mengikut model aktif (tool_parsers/<model_stem>.py)
                 native_calls = [native_calls_map[k] for k in sorted(native_calls_map.keys())]
-                parsed_calls: List[Dict[str, Any]] = []
-                if native_calls:
-                    for idx, tc in enumerate(native_calls):
-                        fn = tc.get("function", {})
-                        raw_args = fn.get("arguments", "{}")
-                        try:
-                            args_dict = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
-                        except Exception:
-                            args_dict = {}
-                        parsed_calls.append({
-                            "id": tc.get("id") or f"call_{step_idx}_{idx}",
-                            "name": fn.get("name", ""),
-                            "arguments": args_dict,
-                        })
-                else:
-                    inline_calls, parsed_text = parse_gemma_inline_tool_calls(parsed_text)
-                    parsed_calls.extend(inline_calls)
+                model_stem = self.active_model.get("name", "")
+                parsed_calls, parsed_text = dispatch_model_tool_parser(
+                    model_stem,
+                    parsed_text,
+                    native_calls,
+                    step_idx,
+                )
 
                 if not parsed_calls or mode == "ask":
                     clean_answer = parsed_text
                     break
 
+                # Hadkan bilangan panggilan tool per langkah (1-30, lalai 10)
+                cap_tools = max(1, min(30, int(task.max_tools_per_step or 10)))
+                parsed_calls = parsed_calls[:cap_tools]
+
                 # Simpan mesej assistant lengkap dengan tool_calls supaya model tahu langkah ini sudah dibuat
                 asst_msg: Dict[str, Any] = {"role": "assistant", "content": parsed_text or ""}
                 if native_calls:
-                    asst_msg["tool_calls"] = native_calls
+                    asst_msg["tool_calls"] = native_calls[:cap_tools]
                 messages.append(asst_msg)
 
                 for call in parsed_calls:
@@ -843,17 +839,30 @@ class EngineManager:
                     t_args = call["arguments"]
                     sig = f"{t_name}:{json.dumps(t_args, sort_keys=True)}"
 
+                    # Rekod item To-Do langsung untuk paparan gaya Cline / Roo-Code
+                    target_hint = t_args.get("file_path") or t_args.get("command") or t_args.get("query") or t_args.get("path") or ""
+                    todo_entry = {
+                        "id": f"todo_{step_idx}_{len(task.todo_items) + 1}",
+                        "step": step_idx,
+                        "tool": t_name,
+                        "label": f"{t_name}({str(target_hint)[:48]})" if target_hint else t_name,
+                        "status": "running",
+                    }
+                    task.todo_items.append(todo_entry)
+
                     if sig in seen_signatures:
                         tool_res = {
                             "warning": "Duplicate tool call blocked.",
                             "instruction": f"You already ran {t_name} with these exact arguments. Do NOT repeat it; proceed immediately to the next required action or final response.",
                         }
+                        todo_entry["status"] = "done"
                     else:
                         seen_signatures.add(sig)
                         perm = check_permission(mode, t_name, task.auto_approve)
 
                         if perm == "deny":
                             tool_res = {"error": f"Tindakan '{t_name}' disekat dalam mod {mode.upper()}."}
+                            todo_entry["status"] = "error"
                         elif perm == "ask_user":
                             # Jeda tugasan dan minta kelulusan manual daripada pengguna di WebUI
                             task.status = "awaiting_approval"
@@ -867,15 +876,20 @@ class EngineManager:
                             if task.approval_granted:
                                 try:
                                     tool_res = await execute_single_tool(t_name, t_args, task.workspace_path)
+                                    todo_entry["status"] = "error" if "error" in tool_res else "done"
                                 except Exception as te:
                                     tool_res = {"error": str(te)}
+                                    todo_entry["status"] = "error"
                             else:
                                 tool_res = {"status": "rejected_by_user", "message": "Pengguna menolak pelaksanaan tindakan ini."}
+                                todo_entry["status"] = "error"
                         else:
                             try:
                                 tool_res = await execute_single_tool(t_name, t_args, task.workspace_path)
+                                todo_entry["status"] = "error" if "error" in tool_res else "done"
                             except Exception as te:
                                 tool_res = {"error": str(te)}
+                                todo_entry["status"] = "error"
 
                     task.tool_logs.append({"step": step_idx, "tool": t_name, "args": t_args, "result": tool_res})
                     messages.append({
@@ -1005,6 +1019,7 @@ class EnqueueChatReq(BaseModel):
     auto_approve: Dict[str, bool] = Field(default_factory=dict)
     workspace_path: Optional[str] = None
     max_steps: int = Field(default=10, ge=1, le=30)
+    max_tools_per_step: int = Field(default=10, ge=1, le=30)
     temperature: float = Field(default=1.0, ge=0.0, le=2.0)
     top_p: float = Field(default=0.95, ge=0.05, le=1.0)
     top_k: int = Field(default=64, ge=1, le=200)
@@ -1198,6 +1213,7 @@ async def api_enqueue_chat(req: EnqueueChatReq):
         auto_approve=req.auto_approve,
         workspace_path=ws_to_use,
         max_steps=req.max_steps,
+        max_tools_per_step=req.max_tools_per_step,
     )
     manager.tasks[tid] = task
     manager.task_order.append(tid)
@@ -1237,6 +1253,8 @@ async def api_get_task(task_id: str):
         "pending_tool": t.pending_tool,
         "current_step": t.current_step,
         "max_steps": t.max_steps,
+        "max_tools_per_step": t.max_tools_per_step,
+        "todo_items": t.todo_items,
     }
 
 
