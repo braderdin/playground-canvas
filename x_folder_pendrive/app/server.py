@@ -356,10 +356,12 @@ def detect_compute_hardware() -> Dict[str, Any]:
         except Exception:
             pass
 
-    tiers = [8, 12, 16, 24, 32]
+    tiers = [8, 12, 16, 24, 32, 64]
     recommended_tier = min(tiers, key=lambda t: abs(t - total_ram_gb))
     if total_ram_gb < 10:
         recommended_tier = 8
+    elif total_ram_gb >= 56:
+        recommended_tier = 64
 
     is_high_spec = has_discrete_gpu or (total_ram_gb >= 15.5 and ram_mhz >= 4000)
 
@@ -448,8 +450,8 @@ class QueueTask:
     agent_mode: str = "ask"  # ask | plan | act
     auto_approve: Dict[str, bool] = field(default_factory=dict)
     workspace_path: Optional[str] = None
-    max_steps: int = 10
-    max_tools_per_step: int = 10
+    max_steps: int = 15
+    max_tools_per_step: int = 15
     current_step: int = 0
     todo_items: List[Dict[str, Any]] = field(default_factory=list)
     status: str = "queued"  # queued | running | awaiting_approval | done | error
@@ -732,7 +734,10 @@ class EngineManager:
         completed_thoughts: List[str] = []
         clean_answer = ""
         last_tps = 0.0
-        max_steps = 1 if mode == "ask" else max(1, min(30, int(task.max_steps or 10)))
+        active_tier = str(self.runtime_cfg.get("ram_tier", self.hw.get("recommended_ram_tier", "8")))
+        active_ram_prof = PRESETS.get("ram_profiles", {}).get(active_tier, {})
+        total_tool_char_cap = int(active_ram_prof.get("tool_total_chars", 6000))
+        max_steps = 1 if mode == "ask" else max(1, min(40, int(task.max_steps or 15)))
         sig_counts: Dict[str, int] = {}
         consecutive_sig = ""
         consecutive_count = 0
@@ -861,8 +866,8 @@ class EngineManager:
                     clean_answer = parsed_text
                     break
 
-                # Hadkan bilangan panggilan tool per langkah (1-30, lalai 10)
-                cap_tools = max(1, min(30, int(task.max_tools_per_step or 10)))
+                # Hadkan bilangan panggilan tool per langkah (1-40, lalai 15)
+                cap_tools = max(1, min(40, int(task.max_tools_per_step or 15)))
                 parsed_calls = parsed_calls[:cap_tools]
 
                 # Simpan mesej assistant lengkap dengan tool_calls supaya model tahu langkah ini sudah dibuat
@@ -926,7 +931,7 @@ class EngineManager:
                                 todo_entry["status"] = "error"
                             elif task.approval_granted:
                                 try:
-                                    tool_res = await execute_single_tool(t_name, t_args, task.workspace_path)
+                                    tool_res = await execute_single_tool(t_name, t_args, task.workspace_path, active_ram_prof)
                                     todo_entry["status"] = "error" if "error" in tool_res else "done"
                                 except Exception as te:
                                     tool_res = {"error": str(te)}
@@ -936,7 +941,7 @@ class EngineManager:
                                 todo_entry["status"] = "error"
                         else:
                             try:
-                                tool_res = await execute_single_tool(t_name, t_args, task.workspace_path)
+                                tool_res = await execute_single_tool(t_name, t_args, task.workspace_path, active_ram_prof)
                                 todo_entry["status"] = "error" if "error" in tool_res else "done"
                             except Exception as te:
                                 tool_res = {"error": str(te)}
@@ -956,11 +961,14 @@ class EngineManager:
                             consecutive_count = 0
 
                     task.tool_logs.append({"step": step_idx, "tool": t_name, "args": t_args, "result": tool_res})
+                    serialized_res = json.dumps(tool_res, ensure_ascii=False)
+                    if len(serialized_res) > total_tool_char_cap:
+                        serialized_res = serialized_res[:total_tool_char_cap] + '..."[TRUNCATED_BY_RAM_PROFILE]"}'
                     messages.append({
                         "role": "tool",
                         "tool_call_id": call["id"],
                         "name": t_name,
-                        "content": json.dumps(tool_res, ensure_ascii=False)[:6000],
+                        "content": serialized_res,
                     })
 
         elapsed = max(0.001, time.perf_counter() - t0)

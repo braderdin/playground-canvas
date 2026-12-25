@@ -146,12 +146,13 @@ ALL_OPENAI_TOOLS: List[Dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "fetch_webpage",
-            "description": "Fetch and read official documentation, README, or web page text when online.",
+            "description": "Fetch and read official documentation, README, or web page text when online. Supports offset for continuation.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "url": {"type": "string", "description": "HTTP/HTTPS URL"},
-                    "max_chars": {"type": "integer", "description": "Max characters to read"},
+                    "max_chars": {"type": "integer", "description": "Max characters to read per step (4000-8000)"},
+                    "offset": {"type": "integer", "description": "Character offset to continue reading truncated pages (default 0)"},
                 },
                 "required": ["url"],
             },
@@ -214,16 +215,28 @@ async def execute_single_tool(
     tool_name: str,
     args: Dict[str, Any],
     workspace_path: Optional[str],
+    ram_profile: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     cat = TOOL_CATEGORY_MAP.get(tool_name)
     if not cat:
         return {"error": f"Tool tidak dikenali: {tool_name}"}
 
     if cat == "fetch_web":
+        default_step_chars = int((ram_profile or {}).get("tool_per_step_chars", 4000))
         if tool_name == "web_search":
-            return await tool_web_search(args.get("query", ""), int(args.get("max_results", 5)))
+            return await tool_web_search(
+                args.get("query", ""),
+                int(args.get("max_results", 5)),
+                max_chars=default_step_chars,
+            )
         if tool_name == "fetch_webpage":
-            return await tool_fetch_webpage(args.get("url", ""), int(args.get("max_chars", 4000)))
+            req_chars = int(args.get("max_chars", default_step_chars))
+            eff_chars = min(max(1000, req_chars), default_step_chars)
+            return await tool_fetch_webpage(
+                args.get("url", ""),
+                max_chars=eff_chars,
+                offset=int(args.get("offset", 0)),
+            )
 
     if not workspace_path:
         return {"error": "Tiada folder workspace dipilih. Sila pilih atau tampal laluan folder di bar atas dahulu."}

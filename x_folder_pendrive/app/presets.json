@@ -1,8 +1,12 @@
 {
   "ram_profiles": {
     "8": {
-      "label": "8 GB RAM (Laptop Asas / Intel UHD)",
-      "ctx_size": 4096,
+      "label": "8 GB RAM (Laptop Asas / Pelajar)",
+      "ctx_size": 8192,
+      "max_tokens_ask": 4096,
+      "max_tokens_agent": 6144,
+      "tool_per_step_chars": 4000,
+      "tool_total_chars": 6000,
       "use_mmap": true,
       "ngl_gpu": 12,
       "ngl_cpu": 0,
@@ -13,7 +17,11 @@
     },
     "12": {
       "label": "12 GB RAM (Pertengahan)",
-      "ctx_size": 8192,
+      "ctx_size": 16384,
+      "max_tokens_ask": 4096,
+      "max_tokens_agent": 8192,
+      "tool_per_step_chars": 4000,
+      "tool_total_chars": 10000,
       "use_mmap": false,
       "ngl_gpu": 99,
       "ngl_cpu": 0,
@@ -23,8 +31,12 @@
       "ubatch_size": 256
     },
     "16": {
-      "label": "16 GB RAM (Standard)",
-      "ctx_size": 16384,
+      "label": "16 GB RAM (Standard Pembangun)",
+      "ctx_size": 32768,
+      "max_tokens_ask": 4096,
+      "max_tokens_agent": 16384,
+      "tool_per_step_chars": 6000,
+      "tool_total_chars": 14000,
       "use_mmap": false,
       "ngl_gpu": 99,
       "ngl_cpu": 0,
@@ -35,7 +47,11 @@
     },
     "24": {
       "label": "24 GB RAM (Workstation)",
-      "ctx_size": 32768,
+      "ctx_size": 65536,
+      "max_tokens_ask": 4096,
+      "max_tokens_agent": 32768,
+      "tool_per_step_chars": 8000,
+      "tool_total_chars": 20000,
       "use_mmap": false,
       "ngl_gpu": 99,
       "ngl_cpu": 0,
@@ -45,8 +61,27 @@
       "ubatch_size": 512
     },
     "32": {
-      "label": "32 GB RAM (Prestasi Penuh)",
+      "label": "32 GB RAM (Prestasi Tinggi)",
       "ctx_size": 65536,
+      "max_tokens_ask": 4096,
+      "max_tokens_agent": 32768,
+      "tool_per_step_chars": 8000,
+      "tool_total_chars": 20000,
+      "use_mmap": false,
+      "ngl_gpu": 99,
+      "ngl_cpu": 0,
+      "mtp_default": true,
+      "flash_attn": "on",
+      "batch_size": 2048,
+      "ubatch_size": 512
+    },
+    "64": {
+      "label": "64 GB RAM (Konteks Penuh 128K)",
+      "ctx_size": 131072,
+      "max_tokens_ask": 4096,
+      "max_tokens_agent": 32768,
+      "tool_per_step_chars": 8000,
+      "tool_total_chars": 24000,
       "use_mmap": false,
       "ngl_gpu": 99,
       "ngl_cpu": 0,
@@ -64,7 +99,7 @@
       "top_k": 64,
       "repeat_penalty": 1.05,
       "presence_penalty": 0.0,
-      "max_tokens": 2048,
+      "max_tokens": 4096,
       "thinking_mode": true
     },
     "precision_ocr": {
@@ -74,7 +109,7 @@
       "top_k": 20,
       "repeat_penalty": 1.05,
       "presence_penalty": 0.0,
-      "max_tokens": 2048,
+      "max_tokens": 4096,
       "thinking_mode": true
     },
     "coding_logic": {
@@ -84,7 +119,7 @@
       "top_k": 25,
       "repeat_penalty": 1.03,
       "presence_penalty": 0.0,
-      "max_tokens": 4096,
+      "max_tokens": 8192,
       "thinking_mode": true
     },
     "creative_chat": {
@@ -94,7 +129,7 @@
       "top_k": 64,
       "repeat_penalty": 1.08,
       "presence_penalty": 0.15,
-      "max_tokens": 2048,
+      "max_tokens": 4096,
       "thinking_mode": false
     }
   },
@@ -105,7 +140,7 @@
     "top_k": 64,
     "repeat_penalty": 1.05,
     "presence_penalty": 0.0,
-    "max_tokens": 2048,
+    "max_tokens": 4096,
     "thinking_mode": true
   }
 }
