@@ -1,5 +1,12 @@
+// @ts-check
+/**
+ * Pembantu DOM pantas untuk Vanilla JS (tanpa ralat null/HTMLElement dalam checkJs)
+ * @param {string} id
+ * @returns {any}
+ */
 const $ = (id) => document.getElementById(id);
 
+/** @type {any} */
 let state = {
   presets: null,
   models: [],
@@ -17,6 +24,7 @@ let state = {
   lastDiagData: null,
 };
 
+/** @type {Record<string, string>} */
 const QUICK_PROMPTS = {
   audit: "Sila audit kod dalam workspace aktif ini, senaraikan sebarang ralat sintaks, bug logik, atau kelemahan keselamatan secara terperinci tanpa mengubah fail dahulu.",
   fix: "Sila semak ralat yang berlaku dalam workspace aktif, baca fail berkaitan, baiki punca sebenar secara bersih, dan jalankan ujian pengesahan.",
@@ -24,6 +32,10 @@ const QUICK_PROMPTS = {
   vision: "Baca semua teks, metrik, ralat, dan elemen penting dalam gambar yang dilampirkan secara terperinci dan tersusun.",
 };
 
+/**
+ * @param {number} used
+ * @param {number} maxCtx
+ */
 function updateCtxBadge(used, maxCtx) {
   const badge = $("ctxUsageBadge");
   if (!badge) return;
@@ -73,10 +85,11 @@ function clearActivePresetHighlight() {
   document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
 }
 
+/** @param {string} mode */
 function setAgentMode(mode) {
   state.agentMode = mode;
   $("modeBadge").textContent = mode.toUpperCase();
-  document.querySelectorAll(".mode-btn").forEach((btn) => {
+  document.querySelectorAll(".mode-btn").forEach((/** @type {any} */ btn) => {
     btn.classList.toggle("active", btn.dataset.mode === mode);
   });
 
@@ -120,6 +133,7 @@ function getAutoApproveFlags() {
   };
 }
 
+/** @param {string} presetKey */
 function applyParamPreset(presetKey) {
   if (!state.presets || !state.presets.param_presets[presetKey]) return;
   const p = state.presets.param_presets[presetKey];
@@ -135,11 +149,15 @@ function applyParamPreset(presetKey) {
   $("maxTokensInput").value = String(p.max_tokens);
   $("thinkingCheck").checked = Boolean(p.thinking_mode);
 
-  document.querySelectorAll(".preset-btn").forEach((btn) => {
+  document.querySelectorAll(".preset-btn").forEach((/** @type {any} */ btn) => {
     btn.classList.toggle("active", btn.dataset.preset === presetKey);
   });
 }
 
+/**
+ * @param {string} tierKey
+ * @param {boolean} hasGpu
+ */
 function applyRamTierPreset(tierKey, hasGpu) {
   if (!state.presets || !state.presets.ram_profiles[tierKey]) return;
   const p = state.presets.ram_profiles[tierKey];
@@ -150,6 +168,7 @@ function applyRamTierPreset(tierKey, hasGpu) {
   syncMaxTokensForModeAndRam();
 }
 
+/** @param {any} modelObj */
 function populatePromptTemplates(modelObj) {
   const sel = $("promptTemplateSelect");
   sel.innerHTML = "";
@@ -164,7 +183,7 @@ function populatePromptTemplates(modelObj) {
     return;
   }
 
-  list.forEach((t, idx) => {
+  list.forEach((/** @type {any} */ t, /** @type {number} */ idx) => {
     const opt = document.createElement("option");
     opt.value = String(idx);
     opt.textContent = `${t.label} [${t.key}]`;
@@ -173,8 +192,9 @@ function populatePromptTemplates(modelObj) {
   $("systemPromptInput").value = list[0].prompt;
 }
 
+/** @param {string} modelId */
 function applySelectedModelProfile(modelId) {
-  const m = state.models.find((x) => x.id === modelId);
+  const m = state.models.find((/** @type {any} */ x) => x.id === modelId);
   if (!m) return;
   populatePromptTemplates(m);
 
@@ -216,6 +236,10 @@ function applySelectedModelProfile(modelId) {
   }
 }
 
+/**
+ * @param {string[]} paths
+ * @param {string | null} activeWs
+ */
 function updateWorkspaceHistoryDropdown(paths, activeWs) {
   const sel = $("wsHistorySelect");
   sel.innerHTML = `<option value="">-- Sejarah Folder Tersimpan (${paths.length}) --</option>`;
@@ -229,6 +253,7 @@ function updateWorkspaceHistoryDropdown(paths, activeWs) {
 }
 
 // 1. PRATONTON FAIL WORKSPACE & LIVE HTML PREVIEW
+/** @param {string} relPath */
 async function openWorkspaceFilePreview(relPath) {
   try {
     const res = await fetch(`/api/workspace/file?rel_path=${encodeURIComponent(relPath)}`);
@@ -259,11 +284,15 @@ async function openWorkspaceFilePreview(relPath) {
       iframe.srcdoc = "";
     }
     $("filePreviewModal").classList.remove("hidden");
-  } catch (err) {
-    alert(err.message);
+  } catch (/** @type {any} */ err) {
+    alert(err.message || String(err));
   }
 }
 
+/**
+ * @param {any[]} treeItems
+ * @param {string | null} wsPath
+ */
 function renderWorkspaceTree(treeItems, wsPath) {
   const box = $("wsTreeList");
   const st = $("wsTreeStatus");
@@ -291,13 +320,16 @@ function renderWorkspaceTree(treeItems, wsPath) {
       ? "Klik untuk pratonton kandungan fail (atau klik @ untuk rujuk di prompt)"
       : "Klik @ untuk rujuk folder ini di prompt";
 
-    div.querySelector(".tree-ref-btn").addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      const cur = $("promptInput").value;
-      const refTag = `@${item.rel_path} `;
-      $("promptInput").value = cur ? `${cur} ${refTag}` : `Sila semak fail ${refTag}`;
-      $("promptInput").focus();
-    });
+    const refBtn = div.querySelector(".tree-ref-btn");
+    if (refBtn) {
+      refBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const cur = $("promptInput").value;
+        const refTag = `@${item.rel_path} `;
+        $("promptInput").value = cur ? `${cur} ${refTag}` : `Sila semak fail ${refTag}`;
+        $("promptInput").focus();
+      });
+    }
 
     div.addEventListener("click", () => {
       if (item.type === "file") {
@@ -313,6 +345,7 @@ function renderWorkspaceTree(treeItems, wsPath) {
   });
 }
 
+/** @param {string} rawPath */
 async function selectWorkspacePath(rawPath) {
   if (!rawPath || !rawPath.trim()) return;
   try {
@@ -327,11 +360,12 @@ async function selectWorkspacePath(rawPath) {
     $("wsPathInput").value = data.workspace;
     updateWorkspaceHistoryDropdown(data.saved_workspaces || [], data.workspace);
     renderWorkspaceTree(data.tree || [], data.workspace);
-  } catch (err) {
-    alert(err.message);
+  } catch (/** @type {any} */ err) {
+    alert(err.message || String(err));
   }
 }
 
+/** @param {string} [startPath] */
 async function openFolderBrowser(startPath = "") {
   try {
     const res = await fetch(`/api/workspace/browse?path=${encodeURIComponent(startPath)}`);
@@ -344,7 +378,7 @@ async function openFolderBrowser(startPath = "") {
 
     const list = $("modalDirList");
     list.innerHTML = "";
-    (data.dirs || []).forEach((d) => {
+    (data.dirs || []).forEach((/** @type {any} */ d) => {
       const div = document.createElement("div");
       div.className = "modal-dir";
       div.textContent = `[DIR] ${d.name}`;
@@ -352,8 +386,8 @@ async function openFolderBrowser(startPath = "") {
       list.appendChild(div);
     });
     $("folderModal").classList.remove("hidden");
-  } catch (err) {
-    alert(err.message);
+  } catch (/** @type {any} */ err) {
+    alert(err.message || String(err));
   }
 }
 
@@ -372,7 +406,7 @@ async function runOfflineDocsSearch() {
       return;
     }
     box.innerHTML = "";
-    hits.forEach((h) => {
+    hits.forEach((/** @type {any} */ h) => {
       const card = document.createElement("div");
       card.className = "doc-hit";
       card.innerHTML = `
@@ -381,8 +415,8 @@ async function runOfflineDocsSearch() {
       `;
       box.appendChild(card);
     });
-  } catch (err) {
-    box.innerHTML = `<p class="muted">Ralat carian: ${escapeHtml(err.message)}</p>`;
+  } catch (/** @type {any} */ err) {
+    box.innerHTML = `<p class="muted">Ralat carian: ${escapeHtml(err.message || String(err))}</p>`;
   }
 }
 
@@ -395,8 +429,8 @@ async function openDiagnosticsModal() {
     const data = await res.json();
     state.lastDiagData = data;
     $("diagContentBox").textContent = JSON.stringify(data, null, 2);
-  } catch (err) {
-    $("diagContentBox").textContent = "Gagal mendapatkan diagnostik: " + err.message;
+  } catch (/** @type {any} */ err) {
+    $("diagContentBox").textContent = "Gagal mendapatkan diagnostik: " + (err.message || String(err));
   }
 }
 
@@ -425,14 +459,14 @@ function exportSessionMarkdown() {
     "---",
     "",
   ];
-  state.sessionLog.forEach((entry) => {
+  state.sessionLog.forEach((/** @type {any} */ entry) => {
     lines.push(`## ${entry.role === "user" ? "Pengguna" : "AI Assistant"} ${entry.meta ? `(${entry.meta})` : ""}`);
     if (entry.thought) {
       lines.push("<details><summary>Proses Berfikir</summary>\n\n" + entry.thought + "\n\n</details>\n");
     }
     if (entry.toolLogs && entry.toolLogs.length > 0) {
       lines.push("### Log Panggilan Alat");
-      entry.toolLogs.forEach((l) => {
+      entry.toolLogs.forEach((/** @type {any} */ l) => {
         lines.push(`- \`${l.tool}\`: \`${JSON.stringify(l.args)}\``);
       });
       lines.push("");
@@ -493,7 +527,7 @@ async function refreshStatus() {
 
       const sel = $("modelSelect");
       sel.innerHTML = "";
-      data.models.forEach((m) => {
+      data.models.forEach((/** @type {any} */ m) => {
         const opt = document.createElement("option");
         opt.value = m.id;
         const tags = [m.has_vision ? "VLM" : "LLM", m.has_mtp ? "MTP" : "", `${m.size_gb}GB`].filter(Boolean).join(" • ");
@@ -517,11 +551,11 @@ async function refreshStatus() {
         applyRamTierPreset($("ramTierSelect").value, hw.has_gpu);
       });
 
-      document.querySelectorAll(".preset-btn").forEach((btn) => {
+      document.querySelectorAll(".preset-btn").forEach((/** @type {any} */ btn) => {
         btn.addEventListener("click", () => applyParamPreset(btn.dataset.preset));
       });
 
-      document.querySelectorAll(".mode-btn").forEach((btn) => {
+      document.querySelectorAll(".mode-btn").forEach((/** @type {any} */ btn) => {
         btn.addEventListener("click", () => setAgentMode(btn.dataset.mode));
       });
 
@@ -540,6 +574,7 @@ async function refreshStatus() {
   }
 }
 
+/** @param {any[]} tasks */
 function renderQueue(tasks) {
   const box = $("queueList");
   box.innerHTML = "";
@@ -559,11 +594,14 @@ function renderQueue(tasks) {
   });
 }
 
+/** @param {any} str */
 function escapeHtml(str) {
-  return String(str).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+  /** @type {Record<string, string>} */
+  const htmlMap = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  return String(str ?? "").replace(/[&<>"']/g, (m) => htmlMap[m] || m);
 }
 
-// Render teks jawapan dengan butang Copy 1-klik bagi setiap blok kod ```...```
+/** @param {string} rawText */
 function formatMessageWithCodeCopy(rawText) {
   const text = String(rawText || "");
   const fenceRe = /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g;
@@ -585,6 +623,10 @@ function formatMessageWithCodeCopy(rawText) {
   return out;
 }
 
+/**
+ * @param {any[]} todoItems
+ * @param {boolean} [isLive]
+ */
 function renderTodoHtml(todoItems, isLive = false) {
   if (!todoItems || todoItems.length === 0) return "";
   const doneCnt = todoItems.filter((x) => x.status === "done").length;
@@ -599,6 +641,7 @@ function renderTodoHtml(todoItems, isLive = false) {
   return `<details class="todo-box" open><summary style="cursor:pointer;font-weight:700;color:#93c5fd;">To-Do Execution Checklist (${doneCnt}/${todoItems.length} siap)</summary><div style="margin-top:5px;">${rows}</div></details>`;
 }
 
+/** @param {any[]} toolLogs */
 function renderTerminalConsoleHtml(toolLogs) {
   if (!toolLogs || toolLogs.length === 0) return "";
   const termLogs = toolLogs.filter((l) => l.tool === "run_terminal");
@@ -613,6 +656,14 @@ function renderTerminalConsoleHtml(toolLogs) {
   return `<div class="term-console">${blocks}</div>`;
 }
 
+/**
+ * @param {string} role
+ * @param {string} text
+ * @param {string} [meta]
+ * @param {string} [thought]
+ * @param {any[]} [imgList]
+ * @param {any} [extraOpts]
+ */
 function appendMessage(role, text, meta = "", thought = "", imgList = [], extraOpts = {}) {
   if (!extraOpts.isPlaceholder) {
     state.sessionLog.push({
@@ -642,7 +693,7 @@ function appendMessage(role, text, meta = "", thought = "", imgList = [], extraO
   }
   if (extraOpts.toolLogs && extraOpts.toolLogs.length > 0) {
     html += renderTerminalConsoleHtml(extraOpts.toolLogs);
-    const logsTxt = extraOpts.toolLogs.map((l) => `[${l.tool}] ${JSON.stringify(l.args)} -> ${JSON.stringify(l.result).slice(0, 260)}`).join("\n");
+    const logsTxt = extraOpts.toolLogs.map((/** @type {any} */ l) => `[${l.tool}] ${JSON.stringify(l.args)} -> ${JSON.stringify(l.result).slice(0, 260)}`).join("\n");
     html += `<details class="thought-box"><summary>Log Terperinci Tools (${extraOpts.toolLogs.length} panggilan)</summary><div>${escapeHtml(logsTxt)}</div></details>`;
   }
   html += `<div class="msg-body">${role === "assistant" && !extraOpts.isPlaceholder ? formatMessageWithCodeCopy(text) : escapeHtml(text)}</div>`;
@@ -663,7 +714,9 @@ function appendMessage(role, text, meta = "", thought = "", imgList = [], extraO
 
   div.querySelectorAll(".btn-copy-code").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      const pre = btn.closest(".code-block-wrap").querySelector("pre");
+      const wrap = btn.closest(".code-block-wrap");
+      const pre = wrap ? wrap.querySelector("pre") : null;
+      if (!pre) return;
       try {
         await navigator.clipboard.writeText(pre.textContent || "");
         btn.textContent = "Copied!";
@@ -748,8 +801,8 @@ async function loadSelectedModel() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Gagal memuatkan model");
     appendMessage("assistant", `Model siap sedia: ${data.model.name}`, "KV Cache aktif • Parallel=1");
-  } catch (err) {
-    alert("Ralat: " + err.message);
+  } catch (/** @type {any} */ err) {
+    alert("Ralat: " + (err.message || String(err)));
   } finally {
     $("btnLoadModel").disabled = false;
     $("btnLoadModel").textContent = "Muatkan Model";
@@ -769,6 +822,11 @@ async function resetContext() {
   $("chatStream").innerHTML = `<div class="empty-state">Konteks & KV Cache telah dikosongkan (<code>${JSON.stringify(data)}</code>). Sedia untuk tugasan baharu.</div>`;
 }
 
+/**
+ * @param {File} file
+ * @param {number} maxDim
+ * @returns {Promise<any>}
+ */
 function convertImageToLosslessPng(file, maxDim) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -792,6 +850,7 @@ function convertImageToLosslessPng(file, maxDim) {
         canvas.width = w;
         canvas.height = h;
         const ctx = canvas.getContext("2d");
+        if (!ctx) return reject(new Error("Kanvas 2D tidak disokong pelayar."));
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
         ctx.drawImage(img, 0, 0, w, h);
@@ -806,7 +865,7 @@ function convertImageToLosslessPng(file, maxDim) {
           dataUrl: pngDataUrl,
         });
       };
-      img.src = reader.result;
+      img.src = String(reader.result || "");
     };
     reader.readAsDataURL(file);
   });
@@ -822,7 +881,7 @@ function renderPendingImages() {
   }
   bar.classList.remove("hidden");
   bar.innerHTML = "";
-  state.pendingImages.forEach((item, idx) => {
+  state.pendingImages.forEach((/** @type {any} */ item, /** @type {number} */ idx) => {
     const chip = document.createElement("div");
     chip.className = "thumb-chip";
     chip.innerHTML = `
@@ -830,10 +889,13 @@ function renderPendingImages() {
       <span>${escapeHtml(item.name)}</span>
       <button type="button" data-idx="${idx}">x</button>
     `;
-    chip.querySelector("button").addEventListener("click", () => {
-      state.pendingImages.splice(idx, 1);
-      renderPendingImages();
-    });
+    const rmBtn = chip.querySelector("button");
+    if (rmBtn) {
+      rmBtn.addEventListener("click", () => {
+        state.pendingImages.splice(idx, 1);
+        renderPendingImages();
+      });
+    }
     bar.appendChild(chip);
   });
 }
@@ -849,6 +911,7 @@ async function sendPrompt() {
   if (!prompt) return;
 
   const currentMode = state.agentMode;
+  /** @type {any[]} */
   const imgsToSend = state.pendingImages.slice(0, 5);
   const metaLabel = `[${currentMode.toUpperCase()}]` + (imgsToSend.length > 0 ? ` (${imgsToSend.length} PNG Lossless)` : "");
   appendMessage("user", prompt, metaLabel, "", imgsToSend);
@@ -897,6 +960,7 @@ async function sendPrompt() {
     const r = await fetch(`/api/chat/task/${job.task_id}`);
     const st = await r.json();
     const bodyEl = placeholder.querySelector(".msg-body");
+    if (!bodyEl) return;
     if (st.ctx_max) updateCtxBadge(st.ctx_used || 0, st.ctx_max);
 
     if (st.status === "running") {
@@ -980,14 +1044,15 @@ async function sendPrompt() {
   }, 450);
 }
 
-$("imageFileInput").addEventListener("change", async (e) => {
-  const files = Array.from(e.target.files || []);
+$("imageFileInput").addEventListener("change", async (/** @type {any} */ e) => {
+  const inp = e.target;
+  const files = Array.from(inp?.files || []);
   if (!files.length) return;
   const maxDim = Number($("vlmResSelect").value) || 512;
   const slotsLeft = 5 - state.pendingImages.length;
   if (slotsLeft <= 0) {
     alert("Maksimum 5 gambar sahaja per muat naik.");
-    e.target.value = "";
+    if (inp) inp.value = "";
     return;
   }
   const selected = files.slice(0, slotsLeft);
@@ -996,19 +1061,19 @@ $("imageFileInput").addEventListener("change", async (e) => {
   }
   for (const f of selected) {
     try {
-      const converted = await convertImageToLosslessPng(f, maxDim);
+      const converted = await convertImageToLosslessPng(/** @type {File} */ (f), maxDim);
       state.pendingImages.push(converted);
-    } catch (err) {
-      alert(`Gagal memproses ${f.name}: ${err.message}`);
+    } catch (/** @type {any} */ err) {
+      alert(`Gagal memproses ${/** @type {File} */ (f).name}: ${err.message || String(err)}`);
     }
   }
-  e.target.value = "";
+  if (inp) inp.value = "";
   renderPendingImages();
 });
 
 // Pengikatan acara Zon 1 & Zon 2
 $("btnWsSet").addEventListener("click", () => selectWorkspacePath($("wsPathInput").value));
-$("wsPathInput").addEventListener("keydown", (e) => {
+$("wsPathInput").addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
   if (e.key === "Enter") {
     e.preventDefault();
     selectWorkspacePath($("wsPathInput").value);
@@ -1068,7 +1133,7 @@ $("btnOpenDocs").addEventListener("click", () => {
 });
 $("btnCloseDocsModal").addEventListener("click", () => $("docsModal").classList.add("hidden"));
 $("btnRunDocsSearch").addEventListener("click", runOfflineDocsSearch);
-$("docsSearchInput").addEventListener("keydown", (e) => {
+$("docsSearchInput").addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
   if (e.key === "Enter") {
     e.preventDefault();
     runOfflineDocsSearch();
@@ -1082,9 +1147,10 @@ $("btnDownloadDiag").addEventListener("click", downloadDiagnosticsReport);
 
 // Acara Eksport Sesi & Quick Prompt Presets
 $("btnExportMd").addEventListener("click", exportSessionMarkdown);
-document.querySelectorAll(".qp-btn").forEach((btn) => {
+document.querySelectorAll(".qp-btn").forEach((/** @type {any} */ btn) => {
   btn.addEventListener("click", () => {
-    const txt = QUICK_PROMPTS[btn.dataset.qp];
+    const key = String(btn.dataset.qp || "");
+    const txt = QUICK_PROMPTS[key];
     if (!txt) return;
     $("promptInput").value = txt;
     $("promptInput").focus();
@@ -1097,7 +1163,7 @@ $("btnStopModel").addEventListener("click", stopModel);
 $("btnResetKv").addEventListener("click", resetContext);
 $("btnStopTask").addEventListener("click", stopActiveTask);
 $("btnSend").addEventListener("click", sendPrompt);
-$("promptInput").addEventListener("keydown", (e) => {
+$("promptInput").addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
     sendPrompt();
