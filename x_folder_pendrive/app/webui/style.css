@@ -53,7 +53,7 @@ body {
 .workspace {
   flex: 1;
   display: grid;
-  grid-template-columns: 310px 1fr 270px;
+  grid-template-columns: 325px 1fr 270px;
   gap: 10px;
   padding: 10px;
   overflow: hidden;
@@ -71,7 +71,7 @@ body {
   padding: 12px;
 }
 .card.full-h { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
-.card h2 { font-size: 13px; color: var(--accent); margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
+.card h2 { font-size: 13px; color: var(--accent); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
 
 label { display: block; font-size: 11px; color: var(--muted); margin: 7px 0 3px; }
 select, input[type="number"], textarea {
@@ -89,6 +89,27 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .chk { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: 11px; margin: 2px 0; cursor: pointer; }
 .thinking-toggle { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
 
+.preset-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+.preset-btn {
+  background: var(--card);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  padding: 5px 6px;
+  font-size: 11px;
+  border-radius: 6px;
+}
+.preset-btn:hover { color: var(--text); border-color: var(--accent); }
+.preset-btn.active {
+  background: #1d3557;
+  color: #fff;
+  border-color: var(--accent);
+}
+
 .btn-row { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-top: 12px; }
 button {
   border: none;
@@ -99,6 +120,14 @@ button {
   cursor: pointer;
   transition: 0.15s;
 }
+.btn-mini {
+  background: var(--card);
+  color: var(--ok);
+  border: 1px solid var(--border);
+  padding: 3px 8px;
+  font-size: 10px;
+}
+.btn-mini:hover { border-color: var(--ok); }
 .btn-primary { background: var(--accent); color: #fff; }
 .btn-primary:hover { background: var(--accent-hover); }
 .btn-danger { background: #3f1d24; color: #fca5a5; border: 1px solid #7f1d1d; }
@@ -154,6 +183,8 @@ button {
 }
 .msg.user { align-self: flex-end; background: #1d3557; border: 1px solid #2b4c7e; }
 .msg.assistant { align-self: flex-start; background: var(--card); border: 1px solid var(--border); }
+.msg-imgs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.msg-imgs img { max-height: 110px; border-radius: 6px; border: 1px solid var(--border); }
 .msg-meta { font-size: 10px; color: var(--muted); margin-top: 6px; display: flex; justify-content: space-between; }
 .thought-box {
   background: #0f1520;
@@ -166,19 +197,39 @@ button {
 }
 .thought-box summary { color: var(--warn); cursor: pointer; font-weight: 600; }
 
-.composer { border-top: 1px solid var(--border); padding: 10px; background: #101622; }
+.composer { border-top: 1px solid var(--border); padding: 8px 10px; background: #101622; }
+.vlm-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.vlm-res-select { width: auto; padding: 3px 6px; font-size: 11px; }
 .image-bar {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
   background: var(--card);
-  padding: 5px 8px;
+  padding: 6px 8px;
   border-radius: 6px;
   margin-bottom: 6px;
   font-size: 11px;
 }
 .image-bar.hidden { display: none; }
-.image-bar img { height: 32px; width: 32px; object-fit: cover; border-radius: 4px; }
+.thumb-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 3px 6px;
+  border-radius: 5px;
+}
+.thumb-chip img { height: 28px; width: 28px; object-fit: cover; border-radius: 3px; }
+.thumb-chip button { padding: 1px 5px; font-size: 10px; background: #3f1d24; color: #fca5a5; }
 .composer-row { display: flex; gap: 8px; align-items: stretch; }
 .btn-attach {
   background: var(--card);
@@ -194,9 +245,9 @@ button {
 }
 .composer-row textarea { flex: 1; resize: none; }
 
-.q-head { display: flex; justify-content: space-between; align-items: center; }
-.muted { font-size: 11px; color: var(--muted); margin-bottom: 8px; }
-.queue-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.q-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.muted { font-size: 11px; color: var(--muted); }
+.queue-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .q-item {
   background: var(--card);
   border: 1px solid var(--border);

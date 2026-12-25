@@ -1,13 +1,15 @@
 {
   "ram_profiles": {
     "8": {
-      "label": "8 GB RAM (Laptop Asas)",
+      "label": "8 GB RAM (Laptop Asas / Intel UHD)",
       "ctx_size": 4096,
       "use_mmap": true,
       "ngl_gpu": 12,
       "ngl_cpu": 0,
       "mtp_default": false,
-      "flash_attn": "auto"
+      "flash_attn": "auto",
+      "batch_size": 512,
+      "ubatch_size": 256
     },
     "12": {
       "label": "12 GB RAM (Pertengahan)",
@@ -16,7 +18,9 @@
       "ngl_gpu": 99,
       "ngl_cpu": 0,
       "mtp_default": false,
-      "flash_attn": "on"
+      "flash_attn": "on",
+      "batch_size": 512,
+      "ubatch_size": 256
     },
     "16": {
       "label": "16 GB RAM (Standard)",
@@ -25,7 +29,9 @@
       "ngl_gpu": 99,
       "ngl_cpu": 0,
       "mtp_default": true,
-      "flash_attn": "on"
+      "flash_attn": "on",
+      "batch_size": 1024,
+      "ubatch_size": 512
     },
     "24": {
       "label": "24 GB RAM (Workstation)",
@@ -34,7 +40,9 @@
       "ngl_gpu": 99,
       "ngl_cpu": 0,
       "mtp_default": true,
-      "flash_attn": "on"
+      "flash_attn": "on",
+      "batch_size": 1024,
+      "ubatch_size": 512
     },
     "32": {
       "label": "32 GB RAM (Prestasi Penuh)",
@@ -43,10 +51,55 @@
       "ngl_gpu": 99,
       "ngl_cpu": 0,
       "mtp_default": true,
-      "flash_attn": "on"
+      "flash_attn": "on",
+      "batch_size": 2048,
+      "ubatch_size": 512
+    }
+  },
+  "param_presets": {
+    "sampling_default": {
+      "label": "Sampling Asal (Default)",
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 64,
+      "repeat_penalty": 1.05,
+      "presence_penalty": 0.0,
+      "max_tokens": 2048,
+      "thinking_mode": true
+    },
+    "precision_ocr": {
+      "label": "Ketepatan & OCR",
+      "temperature": 0.2,
+      "top_p": 0.8,
+      "top_k": 20,
+      "repeat_penalty": 1.05,
+      "presence_penalty": 0.0,
+      "max_tokens": 2048,
+      "thinking_mode": true
+    },
+    "coding_logic": {
+      "label": "Koding & Logik",
+      "temperature": 0.15,
+      "top_p": 0.85,
+      "top_k": 25,
+      "repeat_penalty": 1.03,
+      "presence_penalty": 0.0,
+      "max_tokens": 4096,
+      "thinking_mode": true
+    },
+    "creative_chat": {
+      "label": "Kreatif & Santai",
+      "temperature": 0.85,
+      "top_p": 0.95,
+      "top_k": 64,
+      "repeat_penalty": 1.08,
+      "presence_penalty": 0.15,
+      "max_tokens": 2048,
+      "thinking_mode": false
     }
   },
   "default_llm_params": {
+    "preset_key": "sampling_default",
     "temperature": 1.0,
     "top_p": 0.95,
     "top_k": 64,
