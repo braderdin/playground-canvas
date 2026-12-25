@@ -53,7 +53,8 @@
           <option value="12">12 GB RAM (Pertengahan)</option>
           <option value="16">16 GB RAM (Standard)</option>
           <option value="24">24 GB RAM (Workstation)</option>
-          <option value="32">32 GB RAM (Prestasi Penuh)</option>
+          <option value="32">32 GB RAM (Prestasi Tinggi)</option>
+          <option value="64">64 GB RAM (Konteks Penuh 128K)</option>
         </select>
 
         <div class="grid-2">
@@ -70,6 +71,7 @@
               <option value="16384">16384</option>
               <option value="32768">32768</option>
               <option value="65536">65536</option>
+              <option value="131072">131072</option>
             </select>
           </div>
         </div>
@@ -162,10 +164,10 @@
         </p>
 
         <div id="maxStepsBox" class="hidden" style="margin-top:6px;">
-          <label>Had Langkah / To-Do Steps (<span id="maxStepsVal">10</span>)</label>
-          <input type="range" id="maxStepsInput" min="1" max="30" step="1" value="10" />
-          <label style="margin-top:6px;">Max Tool Calls / Step (<span id="maxToolsVal">10</span>)</label>
-          <input type="range" id="maxToolsInput" min="1" max="30" step="1" value="10" />
+          <label>Had Langkah / To-Do Steps (<span id="maxStepsVal">15</span>)</label>
+          <input type="range" id="maxStepsInput" min="1" max="40" step="1" value="15" />
+          <label style="margin-top:6px;">Max Tool Calls / Step (<span id="maxToolsVal">15</span>)</label>
+          <input type="range" id="maxToolsInput" min="1" max="40" step="1" value="15" />
         </div>
 
         <div id="autoApproveBox" class="approve-box hidden">

@@ -86,6 +86,18 @@ function setAgentMode(mode) {
     stepsBox.classList.remove("hidden");
     desc.textContent = "ACT: Model boleh sunting fail & jalankan arahan mengikut kebenaran.";
   }
+  syncMaxTokensForModeAndRam();
+}
+
+function syncMaxTokensForModeAndRam() {
+  if (!state.presets || !state.presets.ram_profiles) return;
+  const tier = $("ramTierSelect").value || "8";
+  const prof = state.presets.ram_profiles[tier];
+  if (!prof) return;
+  const targetMax = state.agentMode === "ask"
+    ? (prof.max_tokens_ask || 4096)
+    : (prof.max_tokens_agent || 6144);
+  $("maxTokensInput").value = String(targetMax);
 }
 
 function getAutoApproveFlags() {
@@ -125,6 +137,7 @@ function applyRamTierPreset(tierKey, hasGpu) {
   $("mmapCheck").checked = Boolean(p.use_mmap);
   $("nglInput").value = hasGpu ? p.ngl_gpu : p.ngl_cpu;
   $("mtpCheck").checked = Boolean(p.mtp_default);
+  syncMaxTokensForModeAndRam();
 }
 
 function populatePromptTemplates(modelObj) {
@@ -356,6 +369,7 @@ async function refreshStatus() {
         selectWorkspacePath(data.active_workspace);
       }
       state.initialized = true;
+      syncMaxTokensForModeAndRam();
     }
 
     $("queueCountBadge").textContent = `${data.queue_waiting} / ${data.queue_capacity}`;
@@ -643,8 +657,8 @@ async function sendPrompt() {
     agent_mode: currentMode,
     auto_approve: getAutoApproveFlags(),
     workspace_path: state.activeWorkspace,
-    max_steps: Number($("maxStepsInput").value) || 10,
-    max_tools_per_step: Number($("maxToolsInput").value) || 10,
+    max_steps: Number($("maxStepsInput").value) || 15,
+    max_tools_per_step: Number($("maxToolsInput").value) || 15,
     temperature: Number($("tempInput").value),
     top_p: Number($("topPInput").value),
     top_k: Number($("topKInput").value),
