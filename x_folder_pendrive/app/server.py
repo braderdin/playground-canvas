@@ -661,9 +661,9 @@ class EngineManager:
 
         sys_text = task.system_prompt.strip()
         if mode == "plan":
-            sys_text += "\n[CURRENT MODE: PLAN ONLY - Inspect files and propose a structured plan. Do NOT modify files.]"
+            sys_text += "\n[CURRENT MODE: PLAN ONLY (READ-ONLY) - You have direct offline access to 1,815+ official technical docs in local SQLite FTS5 via `web_search` (works with zero internet) and workspace read tools (`list_dir`, `read_file`, `grep_search`). Call `web_search` to verify technical questions. Do NOT modify files.]"
         elif mode == "act":
-            sys_text += "\n[CURRENT MODE: ACT - You may read, edit/write files, and run terminal commands inside the active workspace.]"
+            sys_text += "\n[CURRENT MODE: ACT - You have direct offline access to local SQLite FTS5 docs via `web_search` (works with zero internet), plus file editing and terminal tools inside the active workspace.]"
 
         if is_gemma4 and thinking_on and not sys_text.startswith("<|think|>"):
             sys_text = f"<|think|>\n{sys_text}"
