@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -13,9 +14,6 @@ from typing import Optional
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
-
-HEADER_LOCK_BYTES = 4096
-MAGIC_LOCK_PREFIX = b"AIGATE01"  # 8 bait penanda fail GGUF sudah dikunci
 
 
 @dataclass
@@ -29,6 +27,68 @@ class HardwareIdentity:
 
 def get_project_root() -> Path:
     return Path(__file__).resolve().parent.parent
+
+
+def prompt_masked_password(prompt: str) -> str:
+    if not sys.stdin.isatty():
+        return getpass.getpass(prompt)
+
+    sys.stdout.write(prompt)
+    sys.stdout.flush()
+    chars = []
+
+    if os.name == "nt":
+        import msvcrt
+        while True:
+            ch = msvcrt.getwch()
+            if ch in ("\r", "\n"):
+                sys.stdout.write("\n")
+                sys.stdout.flush()
+                break
+            if ch == "\x03":
+                raise KeyboardInterrupt
+            if ch in ("\b", "\x7f"):
+                if chars:
+                    chars.pop()
+                    sys.stdout.write("\b \b")
+                    sys.stdout.flush()
+                continue
+            if ch in ("\x00", "\xe0"):
+                msvcrt.getwch()
+                continue
+            chars.append(ch)
+            sys.stdout.write("*")
+            sys.stdout.flush()
+        return "".join(chars)
+
+    import termios
+    import tty
+    fd = sys.stdin.fileno()
+    old_settings = termios.tcgetattr(fd)
+    try:
+        tty.setraw(fd)
+        while True:
+            ch = sys.stdin.read(1)
+            if ch in ("\r", "\n"):
+                sys.stdout.write("\r\n")
+                sys.stdout.flush()
+                break
+            if ch == "\x03":
+                raise KeyboardInterrupt
+            if ch in ("\x7f", "\b"):
+                if chars:
+                    chars.pop()
+                    sys.stdout.write("\b \b")
+                    sys.stdout.flush()
+                continue
+            if ch == "\x1b":
+                continue
+            chars.append(ch)
+            sys.stdout.write("*")
+            sys.stdout.flush()
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
+    return "".join(chars)
 
 
 def _detect_windows_usb(root: Path) -> HardwareIdentity:
@@ -136,73 +196,13 @@ def compute_binding_proof(password: str, hardware_serial: str, salt: bytes) -> s
     return hmac.new(key, f"LOCK::{hardware_serial}".encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def is_gguf_locked(gguf_path: Path) -> bool:
-    if not gguf_path.exists() or gguf_path.stat().st_size < 64:
-        return False
-    with gguf_path.open("rb") as f:
-        return f.read(len(MAGIC_LOCK_PREFIX)) == MAGIC_LOCK_PREFIX
-
-
-def lock_gguf_header(gguf_path: Path, fernet: Fernet) -> bool:
-    if is_gguf_locked(gguf_path):
-        return False
-    size = gguf_path.stat().st_size
-    read_len = min(HEADER_LOCK_BYTES, size)
-    with gguf_path.open("r+b") as f:
-        plain_head = f.read(read_len)
-        enc_head = fernet.encrypt(plain_head)
-        tail = f.read()
-        f.seek(0)
-        f.write(MAGIC_LOCK_PREFIX)
-        f.write(len(enc_head).to_bytes(4, "big"))
-        f.write(enc_head)
-        f.write(tail)
-        f.truncate()
-    return True
-
-
-def unlock_gguf_header_inplace(gguf_path: Path, fernet: Fernet) -> bool:
-    if not is_gguf_locked(gguf_path):
-        return False
-    with gguf_path.open("r+b") as f:
-        magic = f.read(len(MAGIC_LOCK_PREFIX))
-        if magic != MAGIC_LOCK_PREFIX:
-            return False
-        enc_len = int.from_bytes(f.read(4), "big")
-        enc_head = f.read(enc_len)
-        tail = f.read()
-        plain_head = fernet.decrypt(enc_head)
-        f.seek(0)
-        f.write(plain_head)
-        f.write(tail)
-        f.truncate()
-    return True
-
-
-def lock_all_models(models_dir: Path, fernet: Fernet) -> int:
-    count = 0
-    if not models_dir.exists():
-        return 0
-    for gguf in sorted(models_dir.rglob("*.gguf")):
-        if lock_gguf_header(gguf, fernet):
-            count += 1
-    return count
-
-
-def unlock_all_models(models_dir: Path, fernet: Fernet) -> int:
-    count = 0
-    if not models_dir.exists():
-        return 0
-    for gguf in sorted(models_dir.rglob("*.gguf")):
-        if unlock_gguf_header_inplace(gguf, fernet):
-            count += 1
-    return count
+def compute_hardware_tag(hardware_serial: str, salt: bytes) -> str:
+    return hmac.new(salt, f"HW_BIND::{hardware_serial.strip()}".encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def verify_or_activate_pendrive(root: Optional[Path] = None, password: Optional[str] = None) -> dict:
     base = root or get_project_root()
     lic_file = base / "logs_db" / "pocket_license.lic"
-    models_dir = base / "models"
 
     hw = detect_hardware_identity(base)
     if not hw.is_usb or not hw.serial:
@@ -210,14 +210,14 @@ def verify_or_activate_pendrive(root: Optional[Path] = None, password: Optional[
             "AKSES DISEKAT: Sistem mesti dijalankan terus dari pendrive USB berdaftar (nombor siri perkakasan tidak sah)."
         )
 
-    # Kes 1: Pengaktifan kali pertama
+    # Kes 1: Pengaktifan kali pertama sahaja
     if not lic_file.exists():
         print("\n=== PENGAKTIFAN KUNCI PENDRIVE KALI PERTAMA ===")
         print(f"Peranti Dikesan : {hw.model_name} ({hw.os_name})")
         print(f"Siri Cip USB    : {hw.serial}")
         if password is None:
-            pw1 = getpass.getpass("Cipta Kata Laluan Kunci Pendrive: ").strip()
-            pw2 = getpass.getpass("Sahkan Kata Laluan: ").strip()
+            pw1 = prompt_masked_password("Cipta Kata Laluan Kunci Pendrive : ").strip()
+            pw2 = prompt_masked_password("Sahkan Kata Laluan                : ").strip()
             if not pw1 or pw1 != pw2:
                 raise ValueError("Kata laluan kosong atau tidak sepadan.")
             password = pw1
@@ -225,17 +225,18 @@ def verify_or_activate_pendrive(root: Optional[Path] = None, password: Optional[
         salt = os.urandom(16)
         fernet = Fernet(derive_fernet_key(password, hw.serial, salt))
         proof = compute_binding_proof(password, hw.serial, salt)
-        locked_count = lock_all_models(models_dir, fernet)
+        hw_tag = compute_hardware_tag(hw.serial, salt)
 
         lic_payload = {
-            "version": 1,
+            "version": 2,
             "device_model": hw.model_name,
             "salt_b64": base64.b64encode(salt).decode("ascii"),
+            "hardware_tag": hw_tag,
             "binding_proof": proof,
-            "locked_models": locked_count,
         }
         lic_file.parent.mkdir(parents=True, exist_ok=True)
         lic_file.write_text(json.dumps(lic_payload, indent=2), encoding="utf-8")
+        print(f"[OK] Kunci pendrive berjaya didaftarkan pada cip {hw.serial}!\n")
         return {
             "status": "ACTIVATED",
             "serial": hw.serial,
@@ -243,23 +244,21 @@ def verify_or_activate_pendrive(root: Optional[Path] = None, password: Optional[
             "fernet": fernet,
         }
 
-    # Kes 2: Pengesahan sesi sedia ada
+    # Kes 2: Pelancaran seterusnya (auto-sahkan cip USB tanpa perlu kata laluan lagi)
     lic = json.loads(lic_file.read_text(encoding="utf-8"))
     salt = base64.b64decode(lic["salt_b64"])
-    if password is None:
-        password = getpass.getpass(f"[{hw.model_name}] Masukkan Kata Laluan Pendrive: ").strip()
+    expected_hw_tag = lic.get("hardware_tag") or compute_hardware_tag(hw.serial, salt)
+    actual_hw_tag = compute_hardware_tag(hw.serial, salt)
 
-    expected_proof = lic["binding_proof"]
-    actual_proof = compute_binding_proof(password, hw.serial, salt)
-    if not hmac.compare_digest(expected_proof, actual_proof):
-        raise PermissionError("AKSES DITOLAK: Kata laluan salah atau pendrive ini adalah salinan tidak sah!")
+    if not hmac.compare_digest(expected_hw_tag, actual_hw_tag):
+        raise PermissionError("AKSES DITOLAK: Pendrive ini adalah salinan tidak sah (nombor siri cip USB tidak sepadan)!")
 
-    fernet = Fernet(derive_fernet_key(password, hw.serial, salt))
+    print(f"[OK] Lesen USB Sah: {hw.model_name} (Siri: {hw.serial})")
     return {
         "status": "UNLOCKED",
         "serial": hw.serial,
         "device": hw.model_name,
-        "fernet": fernet,
+        "fernet": None,
     }
 
 

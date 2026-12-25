@@ -13,11 +13,4 @@ echo "========================================================"
 echo "  AI POCKET LAB - OFFLINE PORTABLE ENGINE (LINUX)"
 echo "========================================================"
 
-(
-  sleep 3
-  if command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "http://127.0.0.1:18080" >/dev/null 2>&1 || true
-  fi
-) &
-
 exec "$PY_BIN" "$SCRIPT_DIR/app/server.py"

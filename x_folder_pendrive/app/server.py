@@ -26,12 +26,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from app.security_gate import (
-    is_gguf_locked,
-    lock_gguf_header,
-    unlock_gguf_header_inplace,
-    verify_or_activate_pendrive,
-)
+from app.security_gate import verify_or_activate_pendrive
 from app.tools.registry import (
     check_permission,
     execute_single_tool,
@@ -427,7 +422,7 @@ def discover_models() -> List[Dict[str, Any]]:
                 "filename": gguf.name,
                 "path": str(gguf),
                 "size_gb": size_gb,
-                "is_locked": is_gguf_locked(gguf),
+                "is_locked": False,
                 "has_vision": mmproj_path is not None,
                 "mmproj_path": str(mmproj_path) if mmproj_path else None,
                 "has_mtp": mtp_path is not None,
@@ -478,7 +473,6 @@ class EngineManager:
         self.db_stats: Dict[str, Any] = {}
         self.proc: Optional[subprocess.Popen] = None
         self.active_model: Optional[Dict[str, Any]] = None
-        self.unlocked_paths: List[Path] = []
         self.engine_status: str = "stopped"
         self.engine_error: str = ""
         self.active_workspace: Optional[str] = None
@@ -528,18 +522,6 @@ class EngineManager:
             raise FileNotFoundError(f"Binari llama-server tidak ditemui di {bin_path}")
         return bin_path, env
 
-    def relock_active_files(self) -> None:
-        if not self.fernet:
-            self.unlocked_paths.clear()
-            return
-        for p in list(self.unlocked_paths):
-            try:
-                if p.exists() and not is_gguf_locked(p):
-                    lock_gguf_header(p, self.fernet)
-            except Exception:
-                pass
-        self.unlocked_paths.clear()
-
     def stop_llama(self) -> None:
         if self.proc is not None:
             try:
@@ -551,7 +533,6 @@ class EngineManager:
                 except Exception:
                     pass
             self.proc = None
-        self.relock_active_files()
         self.active_model = None
         self.engine_status = "stopped"
 
@@ -567,20 +548,6 @@ class EngineManager:
         self.stop_llama()
         self.engine_status = "starting"
         self.engine_error = ""
-
-        files_to_unlock = [Path(target["path"])]
-        if self.runtime_cfg.get("use_vision") and target.get("mmproj_path"):
-            files_to_unlock.append(Path(target["mmproj_path"]))
-        if self.runtime_cfg.get("use_mtp") and target.get("mtp_path"):
-            files_to_unlock.append(Path(target["mtp_path"]))
-
-        for fp in files_to_unlock:
-            if is_gguf_locked(fp):
-                if not self.fernet:
-                    self.engine_status = "error"
-                    raise HTTPException(status_code=403, detail="Model terkunci tetapi sesi lesen belum dibuka.")
-                unlock_gguf_header_inplace(fp, self.fernet)
-                self.unlocked_paths.append(fp)
 
         bin_path, env = self._get_llama_binary()
         cmd: List[str] = [
@@ -629,7 +596,6 @@ class EngineManager:
                     self.engine_status = "error"
                     err_tail = (LOGS_DIR / "llama_server.log").read_text(errors="ignore")[-1200:]
                     self.engine_error = err_tail
-                    self.relock_active_files()
                     raise HTTPException(status_code=500, detail=f"llama-server gagal bermula:\n{err_tail}")
                 try:
                     r = await client.get(f"{LLAMA_BASE_URL}/health")
@@ -1090,8 +1056,8 @@ class EnqueueChatReq(BaseModel):
     agent_mode: str = "ask"
     auto_approve: Dict[str, bool] = Field(default_factory=dict)
     workspace_path: Optional[str] = None
-    max_steps: int = Field(default=10, ge=1, le=30)
-    max_tools_per_step: int = Field(default=10, ge=1, le=30)
+    max_steps: int = Field(default=15, ge=1, le=40)
+    max_tools_per_step: int = Field(default=15, ge=1, le=40)
     temperature: float = Field(default=1.0, ge=0.0, le=2.0)
     top_p: float = Field(default=0.95, ge=0.05, le=1.0)
     top_k: int = Field(default=64, ge=1, le=200)
@@ -1349,12 +1315,45 @@ async def api_stop_task(task_id: str):
     return {"status": "stopping", "task_id": task_id}
 
 
+def _launch_default_browser_when_ready(port: int) -> None:
+    import socket
+    import threading
+    import time
+    import webbrowser
+
+    def _worker() -> None:
+        url = f"http://127.0.0.1:{port}"
+        for _ in range(120):
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.4):
+                    time.sleep(0.25)
+                    opened = False
+                    try:
+                        opened = bool(webbrowser.open(url, new=2))
+                    except Exception:
+                        opened = False
+                    if not opened:
+                        if os.name == "nt":
+                            os.startfile(url)  # type: ignore[attr-defined]
+                        else:
+                            subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    print(f"[WEBUI] Pelayar lalai dibuka secara automatik: {url}")
+                    return
+            except OSError:
+                time.sleep(0.25)
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
 def main() -> None:
     skip_lock = os.environ.get("SKIP_USB_LOCK", "0") == "1"
     if not skip_lock:
         auth = verify_or_activate_pendrive(ROOT_DIR)
         manager.fernet = auth["fernet"]
         manager.usb_info = {"device": auth["device"], "serial": auth["serial"], "status": auth["status"]}
+
+    if os.environ.get("NO_BROWSER", "0") != "1":
+        _launch_default_browser_when_ready(WEBUI_PORT)
 
     import uvicorn
     uvicorn.run(app, host="127.0.0.1", port=WEBUI_PORT, log_level="info")
