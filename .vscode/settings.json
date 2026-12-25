@@ -1,0 +1,6 @@
+{
+  "python.analysis.extraPaths": [
+    "/home/braderdin/playground-canvas/x_folder_pendrive",
+    "/home/braderdin/playground-canvas/x_folder_pendrive/runtime/python_linux/python/lib/python3.12/site-packages"
+  ]
+}

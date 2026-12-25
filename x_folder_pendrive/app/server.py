@@ -497,8 +497,10 @@ class EngineManager:
             "-fa", str(self.runtime_cfg.get("flash_attn", "auto")),
         ]
 
-        if not self.runtime_cfg.get("use_mmap", True):
-            cmd.append("--no-mmap")
+        if self.runtime_cfg.get("use_mmap", True):
+            cmd.extend(["--load-mode", "mmap"])
+        else:
+            cmd.extend(["--load-mode", "none"])
 
         if self.runtime_cfg.get("use_vision") and target.get("mmproj_path"):
             cmd.extend(["--mmproj", target["mmproj_path"]])
