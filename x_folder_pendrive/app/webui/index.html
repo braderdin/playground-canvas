@@ -185,6 +185,7 @@
         <div>
           <strong id="activeModelTitle">Tiada model aktif</strong>
           <span class="badge" id="kvBadge">KV Cache: Aktif</span>
+          <span class="badge ctx-badge" id="ctxUsageBadge" title="Penggunaan token konteks semasa (Klik Reset Context jika hampir penuh)">CTX: 0 / 4096 (0%)</span>
         </div>
         <button id="btnResetKv" class="btn-warning" title="Padam konteks & KV Cache serta-merta">
           Reset Context (llm_reset)
@@ -223,7 +224,10 @@
             <input type="file" id="imageFileInput" accept="image/*" multiple hidden />
           </label>
           <textarea id="promptInput" rows="2" placeholder="Taip arahan anda di sini... (Enter hantar, Shift+Enter baris baharu)"></textarea>
-          <button id="btnSend" class="btn-primary">Hantar</button>
+          <div class="composer-actions">
+            <button type="button" id="btnStopTask" class="btn-danger btn-xs hidden" title="Hentikan tugasan semasa sahaja (Model kekal aktif dalam RAM)">Stop</button>
+            <button type="button" id="btnSend" class="btn-primary">Hantar</button>
+          </div>
         </div>
       </div>
     </section>

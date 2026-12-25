@@ -11,7 +11,31 @@ let state = {
   modalBrowsePath: "",
   modalParentPath: "",
   currentTemplates: [],
+  activeTaskId: null,
 };
+
+function updateCtxBadge(used, maxCtx) {
+  const badge = $("ctxUsageBadge");
+  if (!badge) return;
+  const u = Number(used) || 0;
+  const m = Math.max(1, Number(maxCtx) || 4096);
+  const pct = Math.min(100, Math.round((u / m) * 100));
+  badge.textContent = `CTX: ${u} / ${m} (${pct}%)`;
+  badge.classList.remove("warn", "crit");
+  if (pct >= 90) badge.classList.add("crit");
+  else if (pct >= 75) badge.classList.add("warn");
+}
+
+async function stopActiveTask() {
+  if (!state.activeTaskId) return;
+  $("btnStopTask").disabled = true;
+  $("btnStopTask").textContent = "Stopping...";
+  try {
+    await fetch(`/api/chat/stop/${state.activeTaskId}`, { method: "POST" });
+  } catch (e) {
+    console.error("Stop task error:", e);
+  }
+}
 
 function bindSliders() {
   const pairs = [
@@ -279,6 +303,7 @@ async function refreshStatus() {
     } else {
       $("activeModelTitle").textContent = "Tiada model aktif";
     }
+    updateCtxBadge(data.ctx_used || 0, data.ctx_max || Number($("ctxSelect").value) || 4096);
 
     if (!state.initialized) {
       state.presets = data.presets;
@@ -640,6 +665,11 @@ async function sendPrompt() {
     return;
   }
 
+  state.activeTaskId = job.task_id;
+  $("btnStopTask").disabled = false;
+  $("btnStopTask").textContent = "Stop";
+  $("btnStopTask").classList.remove("hidden");
+
   const placeholder = appendMessage("assistant", "Menunggu giliran dalam barisan...", `ID: ${job.task_id}`);
   refreshStatus();
 
@@ -648,6 +678,7 @@ async function sendPrompt() {
     const r = await fetch(`/api/chat/task/${job.task_id}`);
     const st = await r.json();
     const bodyEl = placeholder.querySelector(".msg-body");
+    if (st.ctx_max) updateCtxBadge(st.ctx_used || 0, st.ctx_max);
 
     if (st.status === "running") {
       renderedApprovalKey = "";
@@ -698,16 +729,21 @@ async function sendPrompt() {
           });
         });
       }
-    } else if (st.status === "done") {
+    } else if (st.status === "done" || st.status === "stopped") {
       clearInterval(poll);
+      if (state.activeTaskId === job.task_id) {
+        state.activeTaskId = null;
+        $("btnStopTask").classList.add("hidden");
+      }
       placeholder.remove();
+      const statusTag = st.status === "stopped" ? "DIHENTIKAN • " : "";
       appendMessage(
         "assistant",
-        st.answer || "(Tiada teks output)",
-        `${st.tokens_per_sec} tok/s • ${job.task_id}`,
+        st.answer || "(Tugasan dihentikan.)",
+        `${statusTag}${st.tokens_per_sec} tok/s • ${job.task_id}`,
         st.thought,
         [],
-        { toolLogs: st.tool_logs || [], todoItems: st.todo_items || [], showSwitchToAct: currentMode === "plan" }
+        { toolLogs: st.tool_logs || [], todoItems: st.todo_items || [], showSwitchToAct: currentMode === "plan" && st.status === "done" }
       );
       if (state.activeWorkspace && currentMode === "act") {
         selectWorkspacePath(state.activeWorkspace);
@@ -715,6 +751,10 @@ async function sendPrompt() {
       refreshStatus();
     } else if (st.status === "error") {
       clearInterval(poll);
+      if (state.activeTaskId === job.task_id) {
+        state.activeTaskId = null;
+        $("btnStopTask").classList.add("hidden");
+      }
       bodyEl.textContent = "Ralat: " + st.error;
       refreshStatus();
     }
@@ -777,6 +817,7 @@ $("btnSaveModelCfg").addEventListener("click", saveCurrentModelSettings);
 $("btnLoadModel").addEventListener("click", loadSelectedModel);
 $("btnStopModel").addEventListener("click", stopModel);
 $("btnResetKv").addEventListener("click", resetContext);
+$("btnStopTask").addEventListener("click", stopActiveTask);
 $("btnSend").addEventListener("click", sendPrompt);
 $("promptInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {

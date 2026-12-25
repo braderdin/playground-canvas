@@ -464,6 +464,8 @@ class QueueTask:
     pending_tool: Optional[Dict[str, Any]] = None
     approval_event: Optional[asyncio.Event] = None
     approval_granted: bool = False
+    cancel_requested: bool = False
+    ctx_used_tokens: int = 0
 
 
 class EngineManager:
@@ -503,6 +505,7 @@ class EngineManager:
         self.llm_params: Dict[str, Any] = dict(PRESETS["default_llm_params"])
         self.history: List[Dict[str, Any]] = []
         self.force_fresh_cache: bool = False
+        self.last_ctx_used: int = 0
 
         self.queue: asyncio.Queue[QueueTask] = asyncio.Queue(maxsize=20)
         self.tasks: Dict[str, QueueTask] = {}
@@ -643,6 +646,7 @@ class EngineManager:
     async def reset_kv_cache(self) -> Dict[str, Any]:
         self.history.clear()
         self.force_fresh_cache = True
+        self.last_ctx_used = 0
         cleared_slot = False
         if self.engine_status == "ready":
             async with httpx.AsyncClient(timeout=5.0) as client:
@@ -710,6 +714,17 @@ class EngineManager:
         else:
             user_content = task.prompt
 
+        # Semak jika pengguna meletakkan fail llm_rules.md di root workspace sebagai peraturan keutamaan
+        if task.workspace_path and mode in ("plan", "act"):
+            try:
+                rules_file = Path(task.workspace_path) / "llm_rules.md"
+                if rules_file.exists() and rules_file.is_file():
+                    rules_txt = rules_file.read_text(encoding="utf-8", errors="ignore").strip()[:3000]
+                    if rules_txt:
+                        messages[0]["content"] += f"\n\n[MANDATORY WORKSPACE RULES FROM llm_rules.md]:\n{rules_txt}"
+            except Exception:
+                pass
+
         messages.append({"role": "user", "content": user_content})
         tools_schema = get_tools_for_mode(mode)
 
@@ -718,10 +733,15 @@ class EngineManager:
         clean_answer = ""
         last_tps = 0.0
         max_steps = 1 if mode == "ask" else max(1, min(30, int(task.max_steps or 10)))
-        seen_signatures: set[str] = set()
+        sig_counts: Dict[str, int] = {}
+        consecutive_sig = ""
+        consecutive_count = 0
 
         async with httpx.AsyncClient(timeout=300.0) as client:
             for step_idx in range(1, max_steps + 1):
+                if task.cancel_requested:
+                    clean_answer = (clean_answer or "") + "\n[Tugasan dihentikan oleh pengguna. Model kekal aktif di dalam RAM.]"
+                    break
                 task.current_step = step_idx
                 payload: Dict[str, Any] = {
                     "messages": messages,
@@ -734,6 +754,7 @@ class EngineManager:
                     "chat_template_kwargs": {"enable_thinking": thinking_on},
                     "cache_prompt": not self.force_fresh_cache,
                     "stream": True,
+                    "stream_options": {"include_usage": True},
                 }
                 if tools_schema:
                     payload["tools"] = tools_schema
@@ -751,6 +772,8 @@ class EngineManager:
                         raise RuntimeError(f"Ralat llama-server ({resp.status_code}): {err_body[:500]}")
 
                     async for line in resp.aiter_lines():
+                        if task.cancel_requested:
+                            break
                         if not line or not line.startswith("data: "):
                             continue
                         chunk_str = line[6:].strip()
@@ -761,9 +784,19 @@ class EngineManager:
                         except Exception:
                             continue
 
+                        usage = chunk.get("usage") or {}
+                        if usage.get("total_tokens"):
+                            task.ctx_used_tokens = int(usage["total_tokens"])
+                            self.last_ctx_used = task.ctx_used_tokens
+
                         timings = chunk.get("timings") or {}
                         if timings.get("predicted_per_second"):
                             last_tps = float(timings["predicted_per_second"])
+                        if timings.get("prompt_n") is not None and timings.get("predicted_n") is not None:
+                            tok_sum = int(timings["prompt_n"]) + int(timings["predicted_n"])
+                            if tok_sum > 0:
+                                task.ctx_used_tokens = tok_sum
+                                self.last_ctx_used = tok_sum
 
                         choices = chunk.get("choices") or []
                         if not choices:
@@ -820,6 +853,10 @@ class EngineManager:
                     step_idx,
                 )
 
+                if task.cancel_requested:
+                    clean_answer = parsed_text or "[Tugasan dihentikan oleh pengguna. Model kekal aktif di dalam RAM.]"
+                    break
+
                 if not parsed_calls or mode == "ask":
                     clean_answer = parsed_text
                     break
@@ -850,14 +887,25 @@ class EngineManager:
                     }
                     task.todo_items.append(todo_entry)
 
-                    if sig in seen_signatures:
-                        tool_res = {
-                            "warning": "Duplicate tool call blocked.",
-                            "instruction": f"You already ran {t_name} with these exact arguments. Do NOT repeat it; proceed immediately to the next required action or final response.",
-                        }
-                        todo_entry["status"] = "done"
+                    if sig == consecutive_sig:
+                        consecutive_count += 1
                     else:
-                        seen_signatures.add(sig)
+                        consecutive_sig = sig
+                        consecutive_count = 1
+                    sig_counts[sig] = sig_counts.get(sig, 0) + 1
+
+                    # Hanya sekat jika 5 kali berturut-turut sama & belum selesai fix
+                    if consecutive_count >= 5:
+                        tool_res = {
+                            "error": "Loop limit reached: identical tool call repeated 5 times consecutively without resolving the issue.",
+                            "system_guidance": (
+                                f"STOP repeating `{t_name}` with the exact same arguments. "
+                                "Inspect the file with `read_file`, fix the root cause in the code first, "
+                                "or explain clearly to the user what is blocking completion."
+                            ),
+                        }
+                        todo_entry["status"] = "error"
+                    else:
                         perm = check_permission(mode, t_name, task.auto_approve)
 
                         if perm == "deny":
@@ -873,7 +921,10 @@ class EngineManager:
                             task.status = "running"
                             task.pending_tool = None
 
-                            if task.approval_granted:
+                            if task.cancel_requested:
+                                tool_res = {"status": "cancelled_by_user", "message": "Tugasan dihentikan oleh pengguna."}
+                                todo_entry["status"] = "error"
+                            elif task.approval_granted:
                                 try:
                                     tool_res = await execute_single_tool(t_name, t_args, task.workspace_path)
                                     todo_entry["status"] = "error" if "error" in tool_res else "done"
@@ -890,6 +941,19 @@ class EngineManager:
                             except Exception as te:
                                 tool_res = {"error": str(te)}
                                 todo_entry["status"] = "error"
+
+                        # Suntikan panduan pintar Bahasa Inggeris di latar belakang jika model mengulang langkah 2-4 kali
+                        if consecutive_count >= 2 and isinstance(tool_res, dict):
+                            tool_res["smart_loop_hint"] = (
+                                f"Notice: You have called `{t_name}` {consecutive_count} times in a row. "
+                                "Review the output/stderr above carefully: if a script failed, modify the file (`write_file` or `replace_in_file`) before running it again; "
+                                "if it already succeeded, move immediately to the next file or verification step."
+                            )
+
+                        # Jika fail berjaya ditulis/disunting, segarkan rekod cubaan supaya ujian semula dibenarkan
+                        if t_name in ("write_file", "replace_in_file") and todo_entry["status"] == "done":
+                            consecutive_sig = ""
+                            consecutive_count = 0
 
                     task.tool_logs.append({"step": step_idx, "tool": t_name, "args": t_args, "result": tool_res})
                     messages.append({
@@ -942,7 +1006,7 @@ class EngineManager:
             task.started_at = time.time()
             try:
                 await self._run_inference(task)
-                task.status = "done"
+                task.status = "stopped" if task.cancel_requested else "done"
             except Exception as exc:
                 task.status = "error"
                 task.error = str(exc)
@@ -1066,6 +1130,8 @@ async def api_status():
         "queue_capacity": 20,
         "recent_tasks": queued_items,
         "history_turns": len(manager.history) // 2,
+        "ctx_used": manager.last_ctx_used,
+        "ctx_max": int(manager.runtime_cfg.get("ctx_size", 4096)),
         "db_stats": manager.db_stats,
         "active_workspace": manager.active_workspace,
         "saved_workspaces": get_workspace_history(),
@@ -1255,7 +1321,24 @@ async def api_get_task(task_id: str):
         "max_steps": t.max_steps,
         "max_tools_per_step": t.max_tools_per_step,
         "todo_items": t.todo_items,
+        "ctx_used": t.ctx_used_tokens or manager.last_ctx_used,
+        "ctx_max": int(manager.runtime_cfg.get("ctx_size", 4096)),
     }
+
+
+@app.post("/api/chat/stop/{task_id}")
+async def api_stop_task(task_id: str):
+    # Hentikan tugasan aktif sahaja tanpa membuang model dari RAM/VRAM
+    t = manager.tasks.get(task_id)
+    if not t:
+        raise HTTPException(status_code=404, detail="Tugasan tidak ditemui.")
+    t.cancel_requested = True
+    if t.approval_event and not t.approval_event.is_set():
+        t.approval_granted = False
+        t.approval_event.set()
+    if t.status == "queued":
+        t.status = "stopped"
+    return {"status": "stopping", "task_id": task_id}
 
 
 def main() -> None:

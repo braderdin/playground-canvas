@@ -191,6 +191,11 @@ button {
   border-radius: 99px;
   margin-left: 6px;
 }
+.ctx-badge { color: #93c5fd; font-family: monospace; }
+.ctx-badge.warn { color: #fcd34d; border-color: var(--warn); }
+.ctx-badge.crit { color: #fca5a5; border-color: var(--danger); }
+.composer-actions { display: flex; flex-direction: column; gap: 4px; justify-content: center; }
+.composer-actions .hidden { display: none; }
 .sys-box { padding: 6px 14px; border-bottom: 1px solid var(--border); font-size: 11px; color: var(--muted); }
 .sys-box summary { cursor: pointer; }
 .tmpl-bar { margin: 6px 0 5px; }
