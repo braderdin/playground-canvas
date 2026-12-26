@@ -97,8 +97,8 @@ function updateParamSummaryBar() {
   const p = $("topPInput").value;
   const k = $("topKInput").value;
   const pp = $("ppInput").value;
-  const th = $("thinkingCheck").checked ? "Think:ON" : "Think:OFF";
-  bar.textContent = `T:${t} • P:${p} • K:${k} • PP:${pp} • ${th}`;
+  const th = $("thinkingCheck").checked ? "Th:ON" : "Th:OFF";
+  bar.textContent = `T:${t} | P:${p} | K:${k} | PP:${pp} | ${th}`;
 }
 
 function clearActivePresetHighlight() {
