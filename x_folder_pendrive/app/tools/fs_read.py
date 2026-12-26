@@ -6,6 +6,7 @@ from app.tools.sandbox import resolve_sandbox_target
 
 
 def tool_read_file(workspace: Path, file_path: str, start_line: int = 1, end_line: int = 250) -> Dict[str, Any]:
+    file_path = (file_path or '').strip().lstrip('@')
     # Membaca kandungan fail mengikut julat baris di dalam workspace
     target = resolve_sandbox_target(workspace, file_path, allow_nonexistent=False)
     if not target.is_file():

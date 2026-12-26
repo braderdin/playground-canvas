@@ -310,44 +310,61 @@ def detect_compute_hardware() -> Dict[str, Any]:
             pass
 
     gpu_name = "Tiada GPU Diskret (CPU AVX2 Mode)"
+    raw_gpu_name = ""
+    vram_mb = 0
     has_discrete_gpu = False
     is_igpu_only = False
 
     try:
         nv = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
+            ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
             capture_output=True,
             text=True,
             timeout=4,
         )
         if nv.returncode == 0 and nv.stdout.strip():
-            gpu_name = f"NVIDIA {nv.stdout.strip().splitlines()[0]}"
-            has_discrete_gpu = True
+            parts = [x.strip() for x in nv.stdout.strip().splitlines()[0].split(",")]
+            raw_gpu_name = f"NVIDIA {parts[0]}"
+            vram_mb = int(float(parts[1])) if len(parts) > 1 and parts[1].replace(".", "", 1).isdigit() else 0
+            if vram_mb >= 2500:
+                gpu_name = f"{raw_gpu_name} ({round(vram_mb / 1024, 1)} GB VRAM)"
+                has_discrete_gpu = True
+            else:
+                gpu_name = f"{raw_gpu_name} ({vram_mb} MB < 2.5GB -> CPU Mode)"
+                is_igpu_only = True
     except Exception:
         pass
 
-    if not has_discrete_gpu and os.name == "nt":
+    if not raw_gpu_name and os.name == "nt":
         try:
             ps_gpu = subprocess.run(
                 [
                     "powershell",
                     "-NoProfile",
                     "-Command",
-                    "(Get-CimInstance Win32_VideoController).Name",
+                    'Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name)|$($_.AdapterRAM)" }',
                 ],
                 capture_output=True,
                 text=True,
                 timeout=5,
             )
             gpus = [ln.strip() for ln in (ps_gpu.stdout or "").splitlines() if ln.strip() and "microsoft basic" not in ln.lower()]
-            for g in gpus:
+            for item in gpus:
+                g_parts = item.split("|")
+                g = g_parts[0].strip()
+                g_bytes = int(g_parts[1]) if len(g_parts) > 1 and g_parts[1].strip().isdigit() else 0
+                g_mb = int(g_bytes / (1024 * 1024)) if g_bytes > 0 else 0
                 gl = g.lower()
-                if any(k in gl for k in ("rtx", "gtx", "radeon rx", "arc a", "arc b")):
+                is_discrete_label = any(k in gl for k in ("rtx", "gtx", "radeon rx", "radeon r9", "quadro", "arc a", "arc b"))
+                if is_discrete_label and (g_mb >= 2500 or g_mb == 0):
+                    raw_gpu_name = g
+                    vram_mb = g_mb if g_mb > 0 else 4096
                     gpu_name = f"{g} (Discrete Vulkan)"
                     has_discrete_gpu = True
                     break
             if not has_discrete_gpu and gpus:
-                gpu_name = f"{gpus[0]} (iGPU -> CPU AVX2 Safe)"
+                first_g = gpus[0].split("|")[0].strip()
+                gpu_name = f"{first_g} (iGPU / <2.5GB -> CPU Mode)"
                 is_igpu_only = True
         except Exception:
             pass
@@ -371,6 +388,7 @@ def detect_compute_hardware() -> Dict[str, Any]:
         "avail_ram_gb": avail_ram_gb,
         "ram_mhz": ram_mhz,
         "has_gpu": has_discrete_gpu,
+        "vram_mb": vram_mb,
         "is_igpu_only": is_igpu_only,
         "is_high_spec": is_high_spec,
         "gpu_name": gpu_name,
@@ -481,14 +499,18 @@ class EngineManager:
         rec_tier = self.hw["recommended_ram_tier"]
         prof = PRESETS["ram_profiles"][rec_tier]
 
-        # Optimumkan threads & kelajuan bagi perkakasan tinggi vs laptop Intel UHD
-        opt_threads = self.hw["physical_cores"]
-        if self.hw["is_high_spec"] and self.hw["logical_threads"] > opt_threads:
-            opt_threads = min(self.hw["logical_threads"], opt_threads + 2)
+        # Optimumkan threads & kelajuan: CPU-only guna ~85-90% logical_threads (anti-stuck Windows)
+        if self.hw["has_gpu"]:
+            opt_threads = self.hw["physical_cores"]
+        else:
+            opt_threads = max(2, self.hw["logical_threads"] - 1) if self.hw["logical_threads"] >= 4 else self.hw["logical_threads"]
 
         self.runtime_cfg: Dict[str, Any] = {
             "ram_tier": rec_tier,
             "threads": opt_threads,
+            "threads_mode": "auto",
+            "gpu_enabled": bool(self.hw["has_gpu"]),
+            "ngl_mode": "auto",
             "ctx_size": prof["ctx_size"],
             "use_mmap": False if self.hw["ram_mhz"] >= 4000 and self.hw["total_ram_gb"] >= 12 else prof["use_mmap"],
             "ngl": prof["ngl_gpu"] if self.hw["has_gpu"] else prof["ngl_cpu"],
@@ -551,15 +573,37 @@ class EngineManager:
         self.engine_error = ""
 
         bin_path, env = self._get_llama_binary()
+        gpu_on = bool(self.runtime_cfg.get("gpu_enabled", True))
+        ngl_mode = str(self.runtime_cfg.get("ngl_mode", "auto")).lower()
+        if not gpu_on:
+            eff_ngl = 0
+        elif ngl_mode == "auto":
+            vram_mb = int(self.hw.get("vram_mb", 0) or 0)
+            if vram_mb < 2500:
+                eff_ngl = 0
+            else:
+                model_mb = float(target.get("size_gb", 2.5)) * 1024.0 + 450.0
+                if vram_mb >= model_mb:
+                    eff_ngl = 99
+                else:
+                    ratio = max(0.25, min(0.85, (vram_mb - 450.0) / max(1024.0, model_mb)))
+                    eff_ngl = max(8, int(round(36 * ratio)))
+        else:
+            eff_ngl = int(self.runtime_cfg.get("ngl", 0))
+
+        eff_threads = max(1, int(self.runtime_cfg.get("threads", 4)))
+        eff_batch_threads = max(eff_threads, int(self.hw.get("logical_threads", eff_threads)))
+
         cmd: List[str] = [
             str(bin_path),
             "-m", target["path"],
             "--host", "127.0.0.1",
             "--port", str(LLAMA_PORT),
             "-np", "1",
-            "-t", str(int(self.runtime_cfg.get("threads", 4))),
+            "-t", str(eff_threads),
+            "-tb", str(eff_batch_threads),
             "-c", str(int(self.runtime_cfg.get("ctx_size", 4096))),
-            "-ngl", str(int(self.runtime_cfg.get("ngl", 0))),
+            "-ngl", str(eff_ngl),
             "-b", str(int(self.runtime_cfg.get("batch_size", 512))),
             "-ub", str(int(self.runtime_cfg.get("ubatch_size", 256))),
             "--cache-reuse", str(int(self.runtime_cfg.get("cache_reuse", 256))),
@@ -694,7 +738,7 @@ class EngineManager:
         else:
             user_content = task.prompt
 
-        # Semak fail llm_rules.md dan auto-lampirkan sebarang rujukan @nama_fail dalam workspace
+        # Gaya Cline/Copilot: Peta workspace + @mention kekal dalam sejarah perbualan
         if task.workspace_path and mode in ("plan", "act"):
             try:
                 ws_root = validate_workspace_dir(task.workspace_path)
@@ -704,16 +748,44 @@ class EngineManager:
                     if rules_txt:
                         messages[0]["content"] += f"\n\n[MANDATORY WORKSPACE RULES FROM llm_rules.md]:\n{rules_txt}"
 
+                ctx_limit = int(self.runtime_cfg.get("ctx_size", 8192) or 8192)
+                char_allowance = max(2500, min(18000, int(ctx_limit * 0.6)))
+                tree_lines = []
+                for item in sorted(ws_root.rglob("*")):
+                    if any(part.startswith(".") or part in ("__pycache__", "node_modules", "venv") for part in item.parts):
+                        continue
+                    if item.is_file():
+                        rel_p = item.relative_to(ws_root).as_posix()
+                        sz_kb = round(item.stat().st_size / 1024, 1)
+                        tree_lines.append(f"- {rel_p} ({sz_kb} KB)")
+                    if len(tree_lines) >= 60:
+                        break
+                if tree_lines:
+                    messages[0]["content"] += (
+                        f"\n\n[ACTIVE WORKSPACE DIRECTORY ({ws_root})]:\n"
+                        + "\n".join(tree_lines)
+                        + "\n(Use exact relative filenames without '@' when calling read_file, write_file, or replace_in_file.)"
+                    )
+
                 mentioned_files = list(dict.fromkeys(re.findall(r"(?<![\w.-])@([a-zA-Z0-9_./\\-]+\.[a-zA-Z0-9]{1,10})", task.prompt or "")))
                 preloaded_blocks = []
-                for rel_name in mentioned_files[:3]:
+                used_preload = 0
+                for rel_name in mentioned_files[:4]:
                     clean_rel = rel_name.replace("\\", "/").lstrip("/")
                     cand = (ws_root / clean_rel).resolve()
                     if str(cand).startswith(str(ws_root)) and cand.exists() and cand.is_file():
-                        f_txt = cand.read_text(encoding="utf-8", errors="ignore")[:8000]
-                        preloaded_blocks.append(f"--- FILE: {clean_rel} ---\n{f_txt}")
+                        rem = char_allowance - used_preload
+                        if rem < 500:
+                            break
+                        f_txt = cand.read_text(encoding="utf-8", errors="ignore")[:rem]
+                        used_preload += len(f_txt)
+                        preloaded_blocks.append(f"--- WORKSPACE FILE: {clean_rel} ---\n{f_txt}")
                 if preloaded_blocks:
-                    messages[0]["content"] += "\n\n[REFERENCED WORKSPACE FILES (@mention)]:\n" + "\n\n".join(preloaded_blocks)
+                    attached_str = "\n\n[ATTACHED FILE CONTEXT]:\n" + "\n\n".join(preloaded_blocks)
+                    if isinstance(user_content, str):
+                        user_content += attached_str
+                    elif isinstance(user_content, list):
+                        user_content.append({"type": "text", "text": attached_str})
             except Exception:
                 pass
 

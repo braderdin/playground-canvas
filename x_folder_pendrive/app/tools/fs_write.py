@@ -18,6 +18,7 @@ def _sanitize_code_content(text: str) -> str:
 
 
 def tool_write_file(workspace: Path, file_path: str, content: str) -> Dict[str, Any]:
+    file_path = (file_path or '').strip().lstrip('@')
     # Menulis atau mencipta fail baharu di dalam workspace (dengan sandaran .bak jika fail wujud)
     target = resolve_sandbox_target(workspace, file_path, allow_nonexistent=True)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -39,6 +40,7 @@ def tool_write_file(workspace: Path, file_path: str, content: str) -> Dict[str, 
 
 
 def tool_replace_in_file(workspace: Path, file_path: str, old_text: str, new_text: str) -> Dict[str, Any]:
+    file_path = (file_path or '').strip().lstrip('@')
     # Menggantikan blok teks tepat di dalam fail sedia ada (dengan sandaran .bak)
     target = resolve_sandbox_target(workspace, file_path, allow_nonexistent=False)
     if not target.is_file():
