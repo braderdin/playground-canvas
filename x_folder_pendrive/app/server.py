@@ -793,8 +793,7 @@ class EngineManager:
         for h in self.history[-12:]:
             messages.append({"role": h["role"], "content": h["content"]})
 
-        # Mekanisme Pintar Auto-VLM: apabila gambar dikesan, aktifkan protokol VLM secara automatik
-        # walaupun pengguna kekal pada template LLM biasa.
+        # Mekanisme Pintar Auto-VLM: apabila gambar dikesan, aktifkan template VLM model secara automatik
         if task.images:
             model_stem = self.active_model.get("name", "")
             vlm_tpl_prompt = ""
@@ -804,18 +803,8 @@ class EngineManager:
                     vlm_tpl_prompt = str(tpl.get("prompt", "")).strip()
                     break
 
-            auto_vlm_guard = (
-                "\n\n[AUTO-VLM VISION MODE ACTIVATED — IMAGES ATTACHED]\n"
-                "- RULE 1 (MANDATORY): Reply strictly in the exact language of the user's prompt. "
-                "When replying in Malay, use natural Malaysian Bahasa Melayu ('pokok Krismas', 'Krismas', 'pergunungan', 'percutian', 'selesa dan mendamaikan' — NEVER 'pokok kereta' or Indonesian 'Natal'/'liburan').\n"
-                "- INTERNAL AUDIT (IN ENGLISH THINKING FIRST): For EACH attached image (Image 1, Image 2, ...), write a detailed 80–130 word (650–1,200 character) report covering: "
-                "(1) Exact object count, (2) Itemized list of objects & positions, (3) Exact legible text/labels ONLY (state 'No visible text' if none; mark tiny blurred text `[unclear]`, NEVER guess fake text), "
-                "(4) Dominant colors, lighting, & visual style, and (5) Full objective visual commentary.\n"
-                "- FINAL OUTPUT: Present clear, structured findings per image (**Gambar 1**, **Gambar 2**, etc.) followed by an overall review in the user's language."
-            )
             if vlm_tpl_prompt and vlm_tpl_prompt not in messages[0]["content"]:
                 messages[0]["content"] += f"\n\n[ACTIVE MODEL VLM SPECIALIST INSTRUCTIONS]:\n{vlm_tpl_prompt}"
-            messages[0]["content"] += auto_vlm_guard
 
             user_content: Any = []
             for img in task.images[:5]:
