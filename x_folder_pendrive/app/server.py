@@ -715,16 +715,31 @@ class EngineManager:
         parts = [p.strip() for p in [reasoning_buf, *closed_thoughts, live_open] if p and p.strip()]
         return "\n".join(parts), visible_ans
 
-    def _parse_qwen35_output(self, raw_text: str) -> tuple[str, str]:
-        thoughts = QWEN_THINK_BLOCK_RE.findall(raw_text)
+    def _normalize_qwen35_raw(self, raw_text: str, thinking_on: bool = True) -> str:
+        # Templat sembang Qwen3.5 menyuntik <think> di hujung prompt apabila thinking_on=True;
+        # selaraskan supaya penstriman langsung sentiasa mengesan pembuka <think> dengan tepat.
+        txt = raw_text or ""
+        if not txt:
+            return txt
+        if "</think>" in txt and "<think>" not in txt:
+            return "<think>\n" + txt
+        if thinking_on and "<think>" not in txt and "</think>" not in txt:
+            return "<think>\n" + txt
+        return txt
+
+    def _parse_qwen35_output(self, raw_text: str, thinking_on: bool = True) -> tuple[str, str]:
+        norm = self._normalize_qwen35_raw(raw_text, thinking_on=thinking_on)
+        thoughts = QWEN_THINK_BLOCK_RE.findall(norm)
         thought_str = "\n".join(t.strip() for t in thoughts if t.strip())
-        clean_answer = QWEN_THINK_BLOCK_RE.sub("", raw_text).strip()
+        clean_answer = QWEN_THINK_BLOCK_RE.sub("", norm).strip()
         return thought_str, clean_answer
 
-    def _extract_qwen35_live_stream_parts(self, raw_text: str, reasoning_buf: str) -> tuple[str, str]:
-        # Ekstrak blok <think>...</think> khusus untuk Qwen3.5 secara terasing
-        closed_thoughts = QWEN_THINK_BLOCK_RE.findall(raw_text)
-        without_closed = QWEN_THINK_BLOCK_RE.sub("", raw_text)
+    def _extract_qwen35_live_stream_parts(self, raw_text: str, reasoning_buf: str, thinking_on: bool = True) -> tuple[str, str]:
+        # Ekstrak blok <think>...</think> khusus untuk Qwen3.5 secara langsung (live stream)
+        norm = "" if reasoning_buf.strip() else self._normalize_qwen35_raw(raw_text, thinking_on=thinking_on)
+        target = norm if norm else (raw_text or "")
+        closed_thoughts = QWEN_THINK_BLOCK_RE.findall(target)
+        without_closed = QWEN_THINK_BLOCK_RE.sub("", target)
         open_tag = "<think>"
         live_open = ""
         if open_tag in without_closed:
@@ -941,7 +956,7 @@ class EngineManager:
                         # Kemas kini paparan thinking secara langsung semasa penstriman berjalan (terasing ikut model)
                         is_qwen35 = "qwen3.5" in (self.active_model.get("name", "").lower()) or "qwen3_5" in (self.active_model.get("name", "").lower())
                         if is_qwen35:
-                            live_step_thought, live_step_ans = self._extract_qwen35_live_stream_parts(raw_reply, reasoning_buf)
+                            live_step_thought, live_step_ans = self._extract_qwen35_live_stream_parts(raw_reply, reasoning_buf, thinking_on=thinking_on)
                         else:
                             live_step_thought, live_step_ans = self._extract_live_stream_parts(raw_reply, reasoning_buf)
                         prefix_thought = "\n---\n".join(completed_thoughts)
@@ -954,7 +969,7 @@ class EngineManager:
                     last_tps = round(streamed_tokens / step_elapsed, 2)
 
                 is_qwen35 = "qwen3.5" in (self.active_model.get("name", "").lower()) or "qwen3_5" in (self.active_model.get("name", "").lower())
-                thought, parsed_text = self._parse_qwen35_output(raw_reply) if is_qwen35 else self._parse_gemma4_output(raw_reply)
+                thought, parsed_text = self._parse_qwen35_output(raw_reply, thinking_on=thinking_on) if is_qwen35 else self._parse_gemma4_output(raw_reply)
                 if reasoning_buf.strip():
                     thought = f"{reasoning_buf.strip()}\n{thought}".strip() if thought else reasoning_buf.strip()
                 if thought:
