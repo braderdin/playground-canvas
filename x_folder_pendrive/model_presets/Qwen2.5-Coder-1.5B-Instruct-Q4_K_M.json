@@ -4,9 +4,12 @@
   "supports_thinking": false,
   "supports_mtp": false,
   "supports_vision": false,
-  "allowed_modes": ["plan", "act"],
+  "allowed_modes": [
+    "plan",
+    "act"
+  ],
   "default_mode": "plan",
-  "default_preset": "qwen25c_sampling_070",
+  "default_preset": "qwen25c_agent_025",
   "presets": {
     "qwen25c_sampling_070": {
       "label": "Sampling Asal (0.70)",

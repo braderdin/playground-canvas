@@ -400,6 +400,10 @@ function applySelectedModelProfile(modelId) {
   }
   const qpVision = document.querySelector('.qp-btn[data-qp="vision"]');
   if (qpVision) qpVision.classList.toggle("hidden", !supportsVision);
+  ["vlmLabelSpan", "vlmResSelect", "vlmCountLabel"].forEach((id) => {
+    const el = $(id);
+    if (el) el.classList.toggle("hidden", !supportsVision);
+  });
   if (!supportsVision && typeof clearImages === "function") clearImages();
 
   document.querySelectorAll(".mode-btn").forEach((/** @type {any} */ btn) => {

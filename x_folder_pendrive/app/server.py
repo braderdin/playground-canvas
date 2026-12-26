@@ -994,8 +994,9 @@ class EngineManager:
                             live_step_thought, live_step_ans = self._extract_live_stream_parts(raw_reply, reasoning_buf)
                         prefix_thought = "\n---\n".join(completed_thoughts)
                         task.thought = f"{prefix_thought}\n---\n{live_step_thought}".strip(" -\n") if prefix_thought and live_step_thought else (live_step_thought or prefix_thought)
-                        if mode == "ask" and live_step_ans:
-                            task.answer = live_step_ans
+                        live_clean_ans = re.sub(r"<tool_call>.*?(?:</tool_call>|$)", "", live_step_ans or "", flags=re.DOTALL).strip()
+                        if live_clean_ans:
+                            task.answer = live_clean_ans
 
                 step_elapsed = max(0.001, time.perf_counter() - step_t0)
                 if last_tps <= 0 and streamed_tokens > 0:

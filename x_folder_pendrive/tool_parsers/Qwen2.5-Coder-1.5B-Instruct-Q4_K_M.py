@@ -3,9 +3,9 @@ import re
 from typing import Any, Dict, List, Tuple
 
 # Parser terasing khas untuk Qwen2.5-Coder-1.5B-Instruct-Q4_K_M
-# Menyokong native_calls, <tool_call> JSON rasmi Qwen2.5, dan sandaran blok kod ```json
+# Menyokong native_calls, <tool_call> JSON rasmi Qwen2.5, dan sandaran blok kod ```json (1 atau lebih objek JSON)
 QWEN25_TOOL_CALL_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
-QWEN25_FENCE_JSON_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
+QWEN25_FENCE_JSON_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 
 
 def _normalize_call_args(raw_args: Any) -> Dict[str, Any]:
@@ -21,6 +21,39 @@ def _normalize_call_args(raw_args: Any) -> Dict[str, Any]:
         except Exception:
             return {"raw": raw_args}
     return {}
+
+
+def _extract_calls_from_json_blob(blob: str, step_idx: int, prefix: str) -> List[Dict[str, Any]]:
+    text = (blob or "").strip()
+    if not text.startswith("{") and not text.startswith("["):
+        return []
+    candidates = [text]
+    if text.startswith("{") and "}," in text:
+        candidates.append(f"[{text}]")
+    for cand in candidates:
+        try:
+            loaded = json.loads(cand)
+        except Exception:
+            continue
+        items = loaded if isinstance(loaded, list) else [loaded]
+        out: List[Dict[str, Any]] = []
+        for idx, obj in enumerate(items):
+            if not isinstance(obj, dict):
+                continue
+            fn_name = str(obj.get("name", "")).strip()
+            has_args_key = ("arguments" in obj) or ("parameters" in obj)
+            if fn_name and has_args_key:
+                raw_args = obj.get("arguments")
+                if raw_args is None:
+                    raw_args = obj.get("parameters", {})
+                out.append({
+                    "id": f"call_{prefix}_{step_idx}_{idx}",
+                    "name": fn_name,
+                    "arguments": _normalize_call_args(raw_args),
+                })
+        if out:
+            return out
+    return []
 
 
 def parse_model_tool_calls(
@@ -48,47 +81,18 @@ def parse_model_tool_calls(
 
     # 2. Format rasmi Qwen2.5-Instruct: <tool_call>{"name": "...", "arguments": {...}}</tool_call>
     for idx, m in enumerate(QWEN25_TOOL_CALL_RE.finditer(text)):
-        try:
-            obj = json.loads(m.group(1))
-            if not isinstance(obj, dict):
-                continue
-            fn_name = str(obj.get("name", "")).strip()
-            raw_args = obj.get("arguments")
-            if raw_args is None:
-                raw_args = obj.get("parameters", {})
-            if fn_name:
-                parsed.append({
-                    "id": f"call_qwen25c15b_tag_{step_idx}_{idx}",
-                    "name": fn_name,
-                    "arguments": _normalize_call_args(raw_args),
-                })
-        except Exception:
-            pass
+        parsed.extend(_extract_calls_from_json_blob(m.group(1), step_idx, f"qwen25c15b_tag_{idx}"))
 
     cleaned = QWEN25_TOOL_CALL_RE.sub("", text)
 
-    # 3. Sandaran selamat: blok ```json {"name": "...", "arguments": {...}} ``` (jika tiada tag <tool_call>)
+    # 3. Sandaran selamat: blok ```json ... ``` (menyokong 1 objek atau beberapa objek dipisahkan koma)
     if not parsed:
         removed_spans: List[Tuple[int, int]] = []
         for idx, m in enumerate(QWEN25_FENCE_JSON_RE.finditer(cleaned)):
-            try:
-                obj = json.loads(m.group(1))
-                if not isinstance(obj, dict):
-                    continue
-                fn_name = str(obj.get("name", "")).strip()
-                has_args_key = ("arguments" in obj) or ("parameters" in obj)
-                if fn_name and has_args_key:
-                    raw_args = obj.get("arguments")
-                    if raw_args is None:
-                        raw_args = obj.get("parameters", {})
-                    parsed.append({
-                        "id": f"call_qwen25c15b_fence_{step_idx}_{idx}",
-                        "name": fn_name,
-                        "arguments": _normalize_call_args(raw_args),
-                    })
-                    removed_spans.append((m.start(), m.end()))
-            except Exception:
-                pass
+            found = _extract_calls_from_json_blob(m.group(1), step_idx, f"qwen25c15b_fence_{idx}")
+            if found:
+                parsed.extend(found)
+                removed_spans.append((m.start(), m.end()))
         if removed_spans:
             parts: List[str] = []
             cursor = 0
