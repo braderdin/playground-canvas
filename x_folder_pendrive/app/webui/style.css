@@ -168,6 +168,7 @@ button {
   cursor: pointer;
   transition: 0.15s;
 }
+.q-actions { display: flex; align-items: center; gap: 4px; }
 .btn-mini {
   background: var(--card);
   color: var(--ok);
@@ -176,6 +177,19 @@ button {
   font-size: 10px;
 }
 .btn-mini:hover { border-color: var(--ok); }
+.btn-mini-reset { color: var(--muted); }
+.btn-mini-reset:hover { color: #fca5a5; border-color: #7f1d1d; }
+.param-summary-bar {
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 3px 7px;
+  font-size: 10px;
+  font-family: monospace;
+  color: #93c5fd;
+  margin-bottom: 4px;
+  text-align: center;
+}
 .btn-primary { background: var(--accent); color: #fff; }
 .btn-primary:hover { background: var(--accent-hover); }
 .btn-danger { background: #3f1d24; color: #fca5a5; border: 1px solid #7f1d1d; }

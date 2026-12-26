@@ -73,6 +73,13 @@ function bindSliders() {
     $(inp).addEventListener("input", () => {
       $(out).textContent = $(inp).value;
       clearActivePresetHighlight();
+      updateParamSummaryBar();
+    });
+  });
+  ["topKInput", "maxTokensInput", "thinkingCheck"].forEach((id) => {
+    $(id).addEventListener("change", () => {
+      clearActivePresetHighlight();
+      updateParamSummaryBar();
     });
   });
   $("maxStepsInput").addEventListener("input", () => {
@@ -81,6 +88,17 @@ function bindSliders() {
   $("maxToolsInput").addEventListener("input", () => {
     $("maxToolsVal").textContent = $("maxToolsInput").value;
   });
+}
+
+function updateParamSummaryBar() {
+  const bar = $("paramSummaryBar");
+  if (!bar) return;
+  const t = $("tempInput").value;
+  const p = $("topPInput").value;
+  const k = $("topKInput").value;
+  const pp = $("ppInput").value;
+  const th = $("thinkingCheck").checked ? "Think:ON" : "Think:OFF";
+  bar.textContent = `T:${t} • P:${p} • K:${k} • PP:${pp} • ${th}`;
 }
 
 function clearActivePresetHighlight() {
@@ -135,10 +153,43 @@ function getAutoApproveFlags() {
   };
 }
 
+/** @param {any} [modelObj] */
+function getActiveModelPresetsMap(modelObj) {
+  const m = modelObj || state.models.find((/** @type {any} */ x) => x.id === $("modelSelect").value);
+  if (m && m.model_presets && m.model_presets.presets && Object.keys(m.model_presets.presets).length > 0) {
+    return m.model_presets.presets;
+  }
+  return (state.presets && state.presets.param_presets) ? state.presets.param_presets : {};
+}
+
+/** @param {any} modelObj */
+function renderModelPresetButtons(modelObj) {
+  const box = $("presetButtons");
+  const lbl = $("presetOwnerLabel");
+  if (!box) return;
+  box.innerHTML = "";
+
+  const mp = (modelObj && modelObj.model_presets) ? modelObj.model_presets : {};
+  const shortName = mp.short_name || (modelObj ? modelObj.name : "Model");
+  if (lbl) lbl.textContent = `Preset Pantas (${shortName})`;
+
+  const pmap = getActiveModelPresetsMap(modelObj);
+  Object.entries(pmap).forEach(([key, cfg]) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "preset-btn";
+    btn.dataset.preset = key;
+    btn.textContent = String(/** @type {any} */ (cfg).label || key);
+    btn.addEventListener("click", () => applyParamPreset(key));
+    box.appendChild(btn);
+  });
+}
+
 /** @param {string} presetKey */
 function applyParamPreset(presetKey) {
-  if (!state.presets || !state.presets.param_presets[presetKey]) return;
-  const p = state.presets.param_presets[presetKey];
+  const pmap = getActiveModelPresetsMap();
+  const p = pmap[presetKey];
+  if (!p) return;
   $("tempInput").value = String(p.temperature);
   $("tempVal").textContent = String(p.temperature);
   $("topPInput").value = String(p.top_p);
@@ -154,6 +205,7 @@ function applyParamPreset(presetKey) {
   document.querySelectorAll(".preset-btn").forEach((/** @type {any} */ btn) => {
     btn.classList.toggle("active", btn.dataset.preset === presetKey);
   });
+  updateParamSummaryBar();
 }
 
 /**
@@ -245,21 +297,29 @@ function isHeavyModelOnLowRam(modelObj) {
 function resetControlsToHardwareDefault(modelObj) {
   const hw = state.hw || { recommended_ram_tier: "8", has_gpu: false };
   const tierKey = String(hw.recommended_ram_tier || "8");
-  const isQwen35 = Boolean(modelObj && /qwen3\.5|qwen3_5/i.test(String(modelObj.name || "")));
+  const mp = (modelObj && modelObj.model_presets) ? modelObj.model_presets : {};
+  const supportsMtp = mp.supports_mtp !== undefined ? Boolean(mp.supports_mtp) : Boolean(modelObj && modelObj.has_mtp);
+
   $("ramTierSelect").value = tierKey;
   if (state.presets && state.presets.ram_profiles[tierKey]) {
     const p = state.presets.ram_profiles[tierKey];
     $("ctxSelect").value = String(p.ctx_size);
     $("mmapCheck").checked = Boolean(p.use_mmap);
-    $("mtpCheck").checked = isQwen35 ? false : Boolean(p.mtp_default);
+    $("mtpCheck").disabled = !supportsMtp;
+    $("mtpCheck").checked = supportsMtp ? Boolean(p.mtp_default) : false;
   }
   $("visionCheck").checked = true;
   $("gpuEnabledCheck").checked = Boolean(hw.has_gpu);
   $("nglPresetSelect").value = "auto";
   $("threadsPresetSelect").value = "auto";
   syncHardwareControlsUI(modelObj);
-  applyParamPreset(isQwen35 ? "qwen35_coding_vl_think" : "sampling_default");
+
+  const pmap = getActiveModelPresetsMap(modelObj);
+  const firstKey = Object.keys(pmap)[0] || "sampling_default";
+  const defPreset = (mp.default_preset && pmap[mp.default_preset]) ? mp.default_preset : firstKey;
+  applyParamPreset(defPreset);
   syncMaxTokensForModeAndRam();
+  updateParamSummaryBar();
 }
 
 /**
@@ -308,6 +368,16 @@ function populatePromptTemplates(modelObj) {
 function applySelectedModelProfile(modelId) {
   const m = state.models.find((/** @type {any} */ x) => x.id === modelId);
   if (!m) return;
+  const mp = m.model_presets || {};
+  const thinkTag = mp.think_tag || "<|think|>";
+  const supportsMtp = mp.supports_mtp !== undefined ? Boolean(mp.supports_mtp) : Boolean(m.has_mtp);
+  if ($("thinkingToggleLabel")) {
+    $("thinkingToggleLabel").textContent = `Aktifkan Thinking Mode (${thinkTag})`;
+  }
+  $("mtpCheck").disabled = !supportsMtp;
+  if (!supportsMtp) $("mtpCheck").checked = false;
+
+  renderModelPresetButtons(m);
   populatePromptTemplates(m);
 
   // Pengasingan 100% per model: muatkan profil tersimpan khas model ini, atau reset bersih ke lalai perkakasan
@@ -350,6 +420,7 @@ function applySelectedModelProfile(modelId) {
     }
     if (lp.max_tokens !== undefined) $("maxTokensInput").value = String(lp.max_tokens);
     if (lp.thinking_mode !== undefined) $("thinkingCheck").checked = Boolean(lp.thinking_mode);
+    updateParamSummaryBar();
   } else {
     resetControlsToHardwareDefault(m);
   }
@@ -1376,6 +1447,27 @@ $("btnLowRamProceed").addEventListener("click", () => {
   loadSelectedModel();
 });
 
+async function resetCurrentModelSettings() {
+  const modelId = $("modelSelect").value;
+  if (!modelId) return;
+  const res = await fetch("/api/model/reset_config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model_id: modelId }),
+  });
+  if (res.ok) {
+    const m = state.models.find((/** @type {any} */ x) => x.id === modelId);
+    if (m) {
+      m.saved_profile = null;
+      applySelectedModelProfile(modelId);
+    }
+    $("btnResetModelCfg").textContent = "Direset!";
+    setTimeout(() => { $("btnResetModelCfg").textContent = "Reset"; }, 1400);
+    refreshStatus();
+  }
+}
+
+$("btnResetModelCfg").addEventListener("click", resetCurrentModelSettings);
 $("btnSaveModelCfg").addEventListener("click", saveCurrentModelSettings);
 $("btnLoadModel").addEventListener("click", loadSelectedModel);
 $("btnStopModel").addEventListener("click", stopModel);

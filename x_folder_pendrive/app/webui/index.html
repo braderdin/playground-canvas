@@ -125,22 +125,16 @@
       <section class="card card-compact">
         <div class="q-head">
           <h2>2. Parameter Inferens LLM</h2>
-          <button id="btnSaveModelCfg" class="btn-mini" title="Kunci tetapan ini khusus untuk model yang dipilih">Simpan Model</button>
+          <div class="q-actions">
+            <button id="btnResetModelCfg" class="btn-mini btn-mini-reset" title="Padam profil tersimpan & kembali ke lalai model ini">Reset</button>
+            <button id="btnSaveModelCfg" class="btn-mini" title="Kunci tetapan ini khusus untuk model yang dipilih">Simpan Model</button>
+          </div>
         </div>
 
-        <label>Template Preset Pantas (Boleh Laras Manual)</label>
-        <div class="preset-grid" id="presetButtons">
-          <button type="button" class="preset-btn active" data-preset="sampling_default">Sampling Asal</button>
-          <button type="button" class="preset-btn" data-preset="precision_ocr">Ketepatan / OCR</button>
-          <button type="button" class="preset-btn" data-preset="coding_logic">Koding / Logik</button>
-          <button type="button" class="preset-btn" data-preset="creative_chat">Kreatif / Santai</button>
-          <button type="button" class="preset-btn" data-preset="qwen35_coding_vl_think" data-qwen-preset="1">Qwen Kod/VLM (0.6)</button>
-          <button type="button" class="preset-btn" data-preset="qwen35_text_think" data-qwen-preset="1">Qwen Teks Think (1.0)</button>
-          <button type="button" class="preset-btn" data-preset="qwen35_fast_nothink" data-qwen-preset="1">Qwen No-Think (0.7)</button>
-          <button type="button" class="preset-btn" data-preset="qwen35_low_015" data-qwen-preset="1">Qwen Ketat (0.15)</button>
-          <button type="button" class="preset-btn" data-preset="qwen35_low_030" data-qwen-preset="1">Qwen Kod Tepat (0.30)</button>
-          <button type="button" class="preset-btn" data-preset="qwen35_low_045" data-qwen-preset="1">Qwen Analisis (0.45)</button>
-        </div>
+        <div id="paramSummaryBar" class="param-summary-bar">T:1.0 • P:0.95 • K:64 • PP:0.0</div>
+
+        <label id="presetOwnerLabel">Preset Pantas (Auto Ikut Model)</label>
+        <div class="preset-grid" id="presetButtons"></div>
 
         <div class="grid-2">
           <div>
@@ -177,7 +171,7 @@
 
         <label class="chk thinking-toggle">
           <input type="checkbox" id="thinkingCheck" checked />
-          <span>Aktifkan Thinking Mode (&lt;|think|&gt;)</span>
+          <span id="thinkingToggleLabel">Aktifkan Thinking Mode (&lt;|think|&gt;)</span>
         </label>
       </section>
 
