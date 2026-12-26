@@ -1095,6 +1095,11 @@ async function resetContext() {
  * @param {number} maxDim
  * @returns {Promise<any>}
  */
+/**
+ * Pengecilan berperingkat (Multi-Step 0.5x) sebelum eksport PNG Lossless supaya teks & butiran kekal tajam
+ * @param {File} file
+ * @param {number} maxDim
+ */
 function convertImageToLosslessPng(file, maxDim) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -1103,28 +1108,53 @@ function convertImageToLosslessPng(file, maxDim) {
       const img = new Image();
       img.onerror = () => reject(new Error("Format gambar tidak sah."));
       img.onload = () => {
-        let w = img.naturalWidth || img.width;
-        let h = img.naturalHeight || img.height;
-        if (w > maxDim || h > maxDim) {
-          if (w >= h) {
-            h = Math.max(1, Math.round((h * maxDim) / w));
-            w = maxDim;
+        const origW = img.naturalWidth || img.width;
+        const origH = img.naturalHeight || img.height;
+        let targetW = origW;
+        let targetH = origH;
+        if (targetW > maxDim || targetH > maxDim) {
+          if (targetW >= targetH) {
+            targetH = Math.max(1, Math.round((targetH * maxDim) / targetW));
+            targetW = maxDim;
           } else {
-            w = Math.max(1, Math.round((w * maxDim) / h));
-            h = maxDim;
+            targetW = Math.max(1, Math.round((targetW * maxDim) / targetH));
+            targetH = maxDim;
           }
         }
+
+        // Langkah pengecilan separuh demi separuh jika resolusi asal > 2x sasaran
+        /** @type {HTMLImageElement | HTMLCanvasElement} */
+        let curSource = img;
+        let curW = origW;
+        let curH = origH;
+        while (curW * 0.5 > targetW && curH * 0.5 > targetH) {
+          const nextW = Math.max(targetW, Math.round(curW * 0.5));
+          const nextH = Math.max(targetH, Math.round(curH * 0.5));
+          const stepCanvas = document.createElement("canvas");
+          stepCanvas.width = nextW;
+          stepCanvas.height = nextH;
+          const stepCtx = stepCanvas.getContext("2d");
+          if (!stepCtx) break;
+          stepCtx.imageSmoothingEnabled = true;
+          stepCtx.imageSmoothingQuality = "high";
+          stepCtx.drawImage(curSource, 0, 0, nextW, nextH);
+          curSource = stepCanvas;
+          curW = nextW;
+          curH = nextH;
+        }
+
         const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
+        canvas.width = targetW;
+        canvas.height = targetH;
         const ctx = canvas.getContext("2d");
         if (!ctx) return reject(new Error("Kanvas 2D tidak disokong pelayar."));
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
-        ctx.drawImage(img, 0, 0, w, h);
+        ctx.drawImage(curSource, 0, 0, targetW, targetH);
 
-        const pngDataUrl = canvas.toDataURL("image/png", 1.0);
-        const pngName = file.name.replace(/\.[^.]+$/, "") + `_${w}x${h}.png`;
+        const pngDataUrl = canvas.toDataURL("image/png");
+        const baseName = (file.name || "pasted_image.png").replace(/\.[^.]+$/, "");
+        const pngName = `${baseName}_${targetW}x${targetH}.png`;
         resolve({
           b64: pngDataUrl.split(",")[1],
           mime: "image/png",
@@ -1139,16 +1169,39 @@ function convertImageToLosslessPng(file, maxDim) {
   });
 }
 
+/** @param {File} file */
+function readDroppedTextFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error(`Gagal membaca fail ${file.name}`));
+    reader.onload = () => {
+      const raw = String(reader.result || "");
+      const clipped = raw.slice(0, 14000);
+      resolve({
+        name: file.name,
+        content: clipped,
+        truncated: raw.length > 14000,
+        kb: Math.max(0.1, Math.round((file.size / 1024) * 10) / 10),
+      });
+    };
+    reader.readAsText(file);
+  });
+}
+
 function renderPendingImages() {
+  if (!Array.isArray(state.pendingFiles)) state.pendingFiles = [];
   const bar = $("imagePreviewBar");
-  $("vlmCountLabel").textContent = `${state.pendingImages.length} / 5 gambar`;
-  if (state.pendingImages.length === 0) {
+  const fileSuffix = state.pendingFiles.length > 0 ? ` • ${state.pendingFiles.length} fail` : "";
+  $("vlmCountLabel").textContent = `${state.pendingImages.length} / 5 gambar${fileSuffix}`;
+
+  if (state.pendingImages.length === 0 && state.pendingFiles.length === 0) {
     bar.classList.add("hidden");
     bar.innerHTML = "";
     return;
   }
   bar.classList.remove("hidden");
   bar.innerHTML = "";
+
   state.pendingImages.forEach((/** @type {any} */ item, /** @type {number} */ idx) => {
     const chip = document.createElement("div");
     chip.className = "thumb-chip";
@@ -1166,23 +1219,138 @@ function renderPendingImages() {
     }
     bar.appendChild(chip);
   });
+
+  state.pendingFiles.forEach((/** @type {any} */ fItem, /** @type {number} */ fIdx) => {
+    const chip = document.createElement("div");
+    chip.className = "thumb-chip file-chip";
+    chip.innerHTML = `
+      <span>📄 ${escapeHtml(fItem.name)} (${fItem.kb} KB)</span>
+      <button type="button" data-fidx="${fIdx}">x</button>
+    `;
+    const rmBtn = chip.querySelector("button");
+    if (rmBtn) {
+      rmBtn.addEventListener("click", () => {
+        state.pendingFiles.splice(fIdx, 1);
+        renderPendingImages();
+      });
+    }
+    bar.appendChild(chip);
+  });
 }
 
 function clearImages() {
   state.pendingImages = [];
+  state.pendingFiles = [];
   $("imageFileInput").value = "";
   renderPendingImages();
 }
 
+/** @param {FileList | File[]} fileList */
+async function handleIncomingDroppedOrPastedFiles(fileList) {
+  if (!Array.isArray(state.pendingFiles)) state.pendingFiles = [];
+  const files = Array.from(fileList || []);
+  if (files.length === 0) return;
+
+  const maxDim = Number($("vlmResSelect").value) || 512;
+  const textExtRe = /\.(py|js|ts|jsx|tsx|html|htm|css|json|md|txt|log|csv|xml|yaml|yml|sh|bat|ps1|sql|ini|toml)$/i;
+
+  for (const f of files) {
+    if (f.type && f.type.startsWith("image/")) {
+      if (state.pendingImages.length >= 5) continue;
+      try {
+        const converted = await convertImageToLosslessPng(f, maxDim);
+        state.pendingImages.push(converted);
+      } catch (err) {
+        console.error("Image drop error:", err);
+      }
+    } else if (textExtRe.test(f.name) || (f.type && f.type.startsWith("text/"))) {
+      if (state.pendingFiles.length >= 4) continue;
+      try {
+        const docItem = await readDroppedTextFile(f);
+        state.pendingFiles.push(docItem);
+      } catch (err) {
+        console.error("File drop error:", err);
+      }
+    }
+  }
+  renderPendingImages();
+}
+
+(function bindChatDragDropAndPaste() {
+  const chatPanel = document.querySelector(".chat-panel");
+  const overlay = $("chatDropOverlay");
+  const promptEl = $("promptInput");
+  if (!chatPanel || !overlay) return;
+
+  let dragDepth = 0;
+  chatPanel.addEventListener("dragenter", (e) => {
+    e.preventDefault();
+    dragDepth += 1;
+    overlay.classList.remove("hidden");
+  });
+  chatPanel.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    const de = /** @type {DragEvent} */ (e);
+    if (de.dataTransfer) de.dataTransfer.dropEffect = "copy";
+  });
+  chatPanel.addEventListener("dragleave", (e) => {
+    e.preventDefault();
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) overlay.classList.add("hidden");
+  });
+  chatPanel.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    overlay.classList.add("hidden");
+    const de = /** @type {DragEvent} */ (e);
+    if (de.dataTransfer && de.dataTransfer.files && de.dataTransfer.files.length > 0) {
+      await handleIncomingDroppedOrPastedFiles(de.dataTransfer.files);
+    }
+  });
+
+  if (promptEl) {
+    promptEl.addEventListener("paste", async (/** @type {ClipboardEvent} */ e) => {
+      const ce = e;
+      const items = ce.clipboardData && ce.clipboardData.items ? Array.from(ce.clipboardData.items) : [];
+      /** @type {File[]} */
+      const pastedImgs = [];
+      for (const it of items) {
+        if (it.kind === "file" && it.type.startsWith("image/")) {
+          const blob = it.getAsFile();
+          if (blob) pastedImgs.push(blob);
+        }
+      }
+      if (pastedImgs.length > 0) {
+        e.preventDefault();
+        await handleIncomingDroppedOrPastedFiles(pastedImgs);
+      }
+    });
+  }
+})();
+
 async function sendPrompt() {
-  const prompt = $("promptInput").value.trim();
-  if (!prompt) return;
+  const rawPrompt = $("promptInput").value.trim();
+  if (!rawPrompt) return;
+
+  if (!Array.isArray(state.pendingFiles)) state.pendingFiles = [];
+  const attachedDocs = state.pendingFiles.slice(0, 4);
+  let prompt = rawPrompt;
+  if (attachedDocs.length > 0) {
+    const docBlocks = attachedDocs.map((/** @type {any} */ d) =>
+      `--- DROPPED FILE: ${d.name} (${d.kb} KB) ---\n${d.content}`
+    );
+    prompt += `\n\n[ATTACHED DROPPED FILES]:\n${docBlocks.join("\n\n")}`;
+  }
 
   const currentMode = state.agentMode;
   /** @type {any[]} */
   const imgsToSend = state.pendingImages.slice(0, 5);
-  const metaLabel = `[${currentMode.toUpperCase()}]` + (imgsToSend.length > 0 ? ` (${imgsToSend.length} PNG Lossless)` : "");
-  appendMessage("user", prompt, metaLabel, "", imgsToSend);
+  const metaParts = [`[${currentMode.toUpperCase()}]`];
+  if (imgsToSend.length > 0) metaParts.push(`(${imgsToSend.length} PNG Lossless • Auto-VLM)`);
+  if (attachedDocs.length > 0) metaParts.push(`(${attachedDocs.length} Fail Dilampirkan)`);
+  const metaLabel = metaParts.join(" ");
+
+  appendMessage("user", rawPrompt, metaLabel, "", imgsToSend);
   $("promptInput").value = "";
   clearImages();
 
