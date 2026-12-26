@@ -57,6 +57,7 @@ DB_RETENTION_DAYS = 14
 DB_MAX_ROWS = 500
 
 THOUGHT_BLOCK_RE = re.compile(r"<\|channel>thought\n(.*?)<channel\|>", re.DOTALL)
+QWEN_THINK_BLOCK_RE = re.compile(r"<think>\s*(.*?)\s*</think>", re.DOTALL)
 TMPL_HEADER_RE = re.compile(r"^\[TEMPLATE:\s*([A-Za-z0-9_-]+)\s*\|\s*(.+?)\]\s*$")
 
 
@@ -693,6 +694,28 @@ class EngineManager:
         parts = [p.strip() for p in [reasoning_buf, *closed_thoughts, live_open] if p and p.strip()]
         return "\n".join(parts), visible_ans
 
+    def _parse_qwen35_output(self, raw_text: str) -> tuple[str, str]:
+        thoughts = QWEN_THINK_BLOCK_RE.findall(raw_text)
+        thought_str = "\n".join(t.strip() for t in thoughts if t.strip())
+        clean_answer = QWEN_THINK_BLOCK_RE.sub("", raw_text).strip()
+        return thought_str, clean_answer
+
+    def _extract_qwen35_live_stream_parts(self, raw_text: str, reasoning_buf: str) -> tuple[str, str]:
+        # Ekstrak blok <think>...</think> khusus untuk Qwen3.5 secara terasing
+        closed_thoughts = QWEN_THINK_BLOCK_RE.findall(raw_text)
+        without_closed = QWEN_THINK_BLOCK_RE.sub("", raw_text)
+        open_tag = "<think>"
+        live_open = ""
+        if open_tag in without_closed:
+            before_open, after_open = without_closed.split(open_tag, 1)
+            live_open = after_open.lstrip("\n")
+            visible_ans = before_open.strip()
+        else:
+            visible_ans = without_closed.strip()
+
+        parts = [p.strip() for p in [reasoning_buf, *closed_thoughts, live_open] if p and p.strip()]
+        return "\n".join(parts), visible_ans
+
     async def _run_inference(self, task: QueueTask) -> None:
         # Gelung inferens multi-step berstrim langsung menyokong ASK, PLAN (baca sahaja), dan ACT
         if self.engine_status != "ready" or not self.active_model:
@@ -894,8 +917,12 @@ class EngineManager:
                             if fn_delta.get("arguments"):
                                 native_calls_map[c_idx]["function"]["arguments"] += fn_delta["arguments"]
 
-                        # Kemas kini paparan thinking secara langsung semasa penstriman berjalan
-                        live_step_thought, live_step_ans = self._extract_live_stream_parts(raw_reply, reasoning_buf)
+                        # Kemas kini paparan thinking secara langsung semasa penstriman berjalan (terasing ikut model)
+                        is_qwen35 = "qwen3.5" in (self.active_model.get("name", "").lower()) or "qwen3_5" in (self.active_model.get("name", "").lower())
+                        if is_qwen35:
+                            live_step_thought, live_step_ans = self._extract_qwen35_live_stream_parts(raw_reply, reasoning_buf)
+                        else:
+                            live_step_thought, live_step_ans = self._extract_live_stream_parts(raw_reply, reasoning_buf)
                         prefix_thought = "\n---\n".join(completed_thoughts)
                         task.thought = f"{prefix_thought}\n---\n{live_step_thought}".strip(" -\n") if prefix_thought and live_step_thought else (live_step_thought or prefix_thought)
                         if mode == "ask" and live_step_ans:
@@ -905,7 +932,8 @@ class EngineManager:
                 if last_tps <= 0 and streamed_tokens > 0:
                     last_tps = round(streamed_tokens / step_elapsed, 2)
 
-                thought, parsed_text = self._parse_gemma4_output(raw_reply)
+                is_qwen35 = "qwen3.5" in (self.active_model.get("name", "").lower()) or "qwen3_5" in (self.active_model.get("name", "").lower())
+                thought, parsed_text = self._parse_qwen35_output(raw_reply) if is_qwen35 else self._parse_gemma4_output(raw_reply)
                 if reasoning_buf.strip():
                     thought = f"{reasoning_buf.strip()}\n{thought}".strip() if thought else reasoning_buf.strip()
                 if thought:

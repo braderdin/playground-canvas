@@ -245,19 +245,20 @@ function isHeavyModelOnLowRam(modelObj) {
 function resetControlsToHardwareDefault(modelObj) {
   const hw = state.hw || { recommended_ram_tier: "8", has_gpu: false };
   const tierKey = String(hw.recommended_ram_tier || "8");
+  const isQwen35 = Boolean(modelObj && /qwen3\.5|qwen3_5/i.test(String(modelObj.name || "")));
   $("ramTierSelect").value = tierKey;
   if (state.presets && state.presets.ram_profiles[tierKey]) {
     const p = state.presets.ram_profiles[tierKey];
     $("ctxSelect").value = String(p.ctx_size);
     $("mmapCheck").checked = Boolean(p.use_mmap);
-    $("mtpCheck").checked = Boolean(p.mtp_default);
+    $("mtpCheck").checked = isQwen35 ? false : Boolean(p.mtp_default);
   }
   $("visionCheck").checked = true;
   $("gpuEnabledCheck").checked = Boolean(hw.has_gpu);
   $("nglPresetSelect").value = "auto";
   $("threadsPresetSelect").value = "auto";
   syncHardwareControlsUI(modelObj);
-  applyParamPreset("sampling_default");
+  applyParamPreset(isQwen35 ? "qwen35_coding_vl_think" : "sampling_default");
   syncMaxTokensForModeAndRam();
 }
 
