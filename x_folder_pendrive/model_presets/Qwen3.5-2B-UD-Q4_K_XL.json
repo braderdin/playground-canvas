@@ -1,0 +1,68 @@
+{
+  "short_name": "Qwen3.5-2B",
+  "think_tag": "<think>",
+  "supports_mtp": false,
+  "default_preset": "qwen35_coding_vl_think",
+  "presets": {
+    "qwen35_coding_vl_think": {
+      "label": "Kod / VLM (0.6)",
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "repeat_penalty": 1.0,
+      "presence_penalty": 0.0,
+      "max_tokens": 8192,
+      "thinking_mode": true
+    },
+    "qwen35_text_think": {
+      "label": "Teks Think (1.0)",
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "repeat_penalty": 1.0,
+      "presence_penalty": 1.5,
+      "max_tokens": 4096,
+      "thinking_mode": true
+    },
+    "qwen35_fast_nothink": {
+      "label": "No-Think (0.7)",
+      "temperature": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "repeat_penalty": 1.0,
+      "presence_penalty": 1.5,
+      "max_tokens": 4096,
+      "thinking_mode": false
+    },
+    "qwen35_low_015": {
+      "label": "Ketat (0.15)",
+      "temperature": 0.15,
+      "top_p": 0.8,
+      "top_k": 15,
+      "repeat_penalty": 1.05,
+      "presence_penalty": 0.5,
+      "max_tokens": 4096,
+      "thinking_mode": true
+    },
+    "qwen35_low_030": {
+      "label": "Kod Tepat (0.30)",
+      "temperature": 0.3,
+      "top_p": 0.85,
+      "top_k": 20,
+      "repeat_penalty": 1.02,
+      "presence_penalty": 0.5,
+      "max_tokens": 8192,
+      "thinking_mode": true
+    },
+    "qwen35_low_045": {
+      "label": "Analisis (0.45)",
+      "temperature": 0.45,
+      "top_p": 0.9,
+      "top_k": 20,
+      "repeat_penalty": 1.0,
+      "presence_penalty": 0.8,
+      "max_tokens": 4096,
+      "thinking_mode": true
+    }
+  }
+}

@@ -45,8 +45,10 @@ APP_DIR = ROOT_DIR / "app"
 WEBUI_DIR = APP_DIR / "webui"
 LOGS_DIR = ROOT_DIR / "logs_db"
 TMPL_DIR = ROOT_DIR / "prompt_templates"
+MODEL_PRESETS_DIR = ROOT_DIR / "model_presets"
 LOGS_DIR.mkdir(parents=True, exist_ok=True)
 TMPL_DIR.mkdir(parents=True, exist_ok=True)
+MODEL_PRESETS_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = LOGS_DIR / "pocket_history.sqlite"
 PRESETS = json.loads((APP_DIR / "presets.json").read_text(encoding="utf-8"))
 
@@ -215,6 +217,24 @@ def load_model_prompt_templates(model_stem: str) -> List[Dict[str, str]]:
         templates.append({"key": cur_key, "label": cur_label, "prompt": "\n".join(buf).strip()})
 
     return templates
+
+
+def load_model_presets(model_stem: str) -> Dict[str, Any]:
+    # Baca 1 fail .json preset khusus bagi model yang dipilih di dalam model_presets/
+    json_file = MODEL_PRESETS_DIR / f"{model_stem}.json"
+    if not json_file.exists():
+        return {}
+    try:
+        data = json.loads(json_file.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def delete_model_profile(model_id: str) -> None:
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("DELETE FROM model_configs WHERE model_id = ?", (model_id,))
+        conn.commit()
 
 
 def save_model_profile(model_id: str, runtime_cfg: Dict[str, Any], llm_params: Dict[str, Any]) -> None:
@@ -450,6 +470,7 @@ def discover_models() -> List[Dict[str, Any]]:
                 "is_gemma4": "gemma-4" in name_low or "gemma4" in name_low,
                 "saved_profile": saved_profiles.get(rel_id),
                 "prompt_templates": load_model_prompt_templates(gguf.stem),
+                "model_presets": load_model_presets(gguf.stem),
             }
         )
     return found
@@ -1188,6 +1209,10 @@ class SaveModelConfigReq(BaseModel):
     llm_params: Dict[str, Any]
 
 
+class ResetModelConfigReq(BaseModel):
+    model_id: str
+
+
 class WorkspaceSelectReq(BaseModel):
     path: str
 
@@ -1349,6 +1374,12 @@ async def api_load_model(req: LoadModelReq):
 async def api_save_model_config(req: SaveModelConfigReq):
     save_model_profile(req.model_id, req.runtime_cfg, req.llm_params)
     return {"status": "saved", "model_id": req.model_id}
+
+
+@app.post("/api/model/reset_config")
+async def api_reset_model_config(req: ResetModelConfigReq):
+    delete_model_profile(req.model_id)
+    return {"status": "reset", "model_id": req.model_id}
 
 
 @app.post("/api/model/stop")
