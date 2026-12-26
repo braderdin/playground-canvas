@@ -16,6 +16,12 @@ from app.tools.fs_search import tool_file_search, tool_list_dir
 from app.tools.fs_write import tool_replace_in_file, tool_write_file
 from app.tools.sandbox import validate_workspace_dir
 from app.tools.terminal_tool import tool_run_terminal
+from app.tools.extra_tools import (
+    tool_edit_lines,
+    tool_manage_todo_list,
+    tool_read_document_markdown,
+    tool_memory_note,
+)
 from app.tools.web_tool import tool_fetch_webpage, tool_web_search
 from tool_parsers import dispatch_model_tool_parser
 
@@ -35,6 +41,10 @@ TOOL_CATEGORY_MAP = {
     "run_python_eval": "execute_commands",
     "web_search": "fetch_web",
     "fetch_webpage": "fetch_web",
+    "edit_lines": "edit_files",
+    "manage_todo_list": "read_files",
+    "read_document_markdown": "read_files",
+    "memory_note": "read_files",
 }
 
 ALL_OPENAI_TOOLS: List[Dict[str, Any]] = [
@@ -260,6 +270,83 @@ ALL_OPENAI_TOOLS: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_lines",
+            "description": "Edit a file by 1-indexed line numbers from read_file (ACT mode only). Safer than replace_in_file when indentation is tricky.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "file_path": {"type": "string", "description": "Relative path inside the workspace."},
+                    "start_line": {"type": "integer", "description": "1-indexed start line."},
+                    "end_line": {"type": "integer", "description": "1-indexed inclusive end line (ignored for insert_before/append)."},
+                    "new_text": {"type": "string", "description": "Exact replacement or inserted text (no placeholders)."},
+                    "mode": {"type": "string", "enum": ["replace", "insert_before", "append"], "default": "replace"},
+                },
+                "required": ["file_path", "start_line", "end_line", "new_text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "manage_todo_list",
+            "description": "Create or update a compact multi-step task checklist (pending, in_progress, done, error) to stay organized.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {"type": "integer"},
+                                "title": {"type": "string"},
+                                "status": {"type": "string", "enum": ["pending", "in_progress", "done", "error"]},
+                            },
+                            "required": ["title", "status"],
+                        },
+                    }
+                },
+                "required": ["items"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_document_markdown",
+            "description": "Read .docx, .xlsx, .csv, .html, .md, .txt, or .pdf workspace documents as clean paginated text/Markdown (4000 chars per step).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "file_path": {"type": "string", "description": "Relative path inside the workspace."},
+                    "offset": {"type": "integer", "default": 0},
+                    "max_chars": {"type": "integer", "default": 4000},
+                },
+                "required": ["file_path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "memory_note",
+            "description": "Save, search, list, or delete persistent project notes in local SQLite (max 150 notes, 500 chars each).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["save", "search", "list", "delete"]},
+                    "title": {"type": "string"},
+                    "content": {"type": "string"},
+                    "query": {"type": "string"},
+                    "tags": {"type": "string"},
+                },
+                "required": ["action"],
+            },
+        },
+    },
 ]
 
 GEMMA_TOOL_CALL_RE = re.compile(r"<\|tool_call>call:([a-zA-Z0-9_]+)\{(.*?)\}<tool_call\|>", re.DOTALL)
@@ -281,6 +368,9 @@ def get_tools_for_mode(agent_mode: str) -> List[Dict[str, Any]]:
             "web_search",
             "fetch_webpage",
             "run_terminal",
+            "manage_todo_list",
+            "read_document_markdown",
+            "memory_note",
         }
         return [t for t in ALL_OPENAI_TOOLS if t["function"]["name"] in allowed]
     return list(ALL_OPENAI_TOOLS)
@@ -353,6 +443,17 @@ async def execute_single_tool(
                 offset=int(args.get("offset", 0)),
             )
 
+    if tool_name == "manage_todo_list":
+        return tool_manage_todo_list(args.get("items", []))
+    if tool_name == "memory_note":
+        return tool_memory_note(
+            args.get("action", ""),
+            args.get("title", ""),
+            args.get("content", ""),
+            args.get("query", ""),
+            args.get("tags", ""),
+        )
+
     if not workspace_path:
         return {"error": "Tiada folder workspace dipilih. Sila pilih atau tampal laluan folder di bar atas dahulu."}
 
@@ -383,5 +484,21 @@ async def execute_single_tool(
         return tool_run_python_eval(ws, args.get("code", ""), int(args.get("timeout_sec", 20)))
     if tool_name == "update_project_memory":
         return tool_update_project_memory(ws, args.get("rule_entry", ""), args.get("section", "Project Rules & Architecture"))
+    if tool_name == "edit_lines":
+        return tool_edit_lines(
+            ws,
+            args.get("file_path", ""),
+            int(args.get("start_line", 1)),
+            int(args.get("end_line", args.get("start_line", 1))),
+            args.get("new_text", ""),
+            args.get("mode", "replace"),
+        )
+    if tool_name == "read_document_markdown":
+        return tool_read_document_markdown(
+            ws,
+            args.get("file_path", ""),
+            int(args.get("offset", 0)),
+            int(args.get("max_chars", 4000)),
+        )
 
     return {"error": f"Pelaksanaan tidak disokong untuk {tool_name}"}
