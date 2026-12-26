@@ -1,0 +1,6 @@
+# Pustaka ringan carian & pengambilan web (8 GB - 64 GB, tanpa pelayar Camoufox)
+curl-cffi>=0.7.4
+ddgs>=9.0.0
+selectolax>=1.0.0
+beautifulsoup4>=4.12.3
+certifi
