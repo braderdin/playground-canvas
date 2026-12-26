@@ -900,6 +900,8 @@ class EngineManager:
                     clean_answer = (clean_answer or "") + "\n[Tugasan dihentikan oleh pengguna. Model kekal aktif di dalam RAM.]"
                     break
                 task.current_step = step_idx
+                active_mp = self.active_model.get("model_presets") or {}
+                supports_thinking = active_mp.get("supports_thinking", True) is not False
                 payload: Dict[str, Any] = {
                     "messages": messages,
                     "temperature": float(p.get("temperature", 1.0)),
@@ -908,11 +910,12 @@ class EngineManager:
                     "repeat_penalty": float(p.get("repeat_penalty", 1.05)),
                     "presence_penalty": float(p.get("presence_penalty", 0.0)),
                     "max_tokens": int(p.get("max_tokens", 2048)),
-                    "chat_template_kwargs": {"enable_thinking": thinking_on},
                     "cache_prompt": not self.force_fresh_cache,
                     "stream": True,
                     "stream_options": {"include_usage": True},
                 }
+                if supports_thinking:
+                    payload["chat_template_kwargs"] = {"enable_thinking": thinking_on}
                 if tools_schema:
                     payload["tools"] = tools_schema
 
@@ -1455,6 +1458,18 @@ async def api_enqueue_chat(req: EnqueueChatReq):
     if len(req.images) > 5:
         raise HTTPException(status_code=400, detail="Maksimum 5 keping gambar dibenarkan per muat naik.")
 
+    active_mp = (manager.active_model or {}).get("model_presets") or {}
+    if active_mp.get("supports_vision") is False and req.images:
+        raise HTTPException(status_code=400, detail="Model aktif ialah model teks/kod sahaja dan tidak menyokong muat naik gambar.")
+    allowed_modes = active_mp.get("allowed_modes")
+    if isinstance(allowed_modes, list) and allowed_modes:
+        allowed_low = [str(x).lower() for x in allowed_modes]
+        if (req.agent_mode or "ask").lower() not in allowed_low:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Mod '{req.agent_mode.upper()}' tidak disokong oleh model ini. Sila guna: {', '.join(m.upper() for m in allowed_low)}.",
+            )
+
     ws_to_use = req.workspace_path or manager.active_workspace
     if ws_to_use:
         try:
@@ -1472,7 +1487,7 @@ async def api_enqueue_chat(req: EnqueueChatReq):
         "repeat_penalty": req.repeat_penalty,
         "presence_penalty": req.presence_penalty,
         "max_tokens": req.max_tokens,
-        "thinking_mode": req.thinking_mode,
+        "thinking_mode": False if active_mp.get("supports_thinking") is False else req.thinking_mode,
     }
     manager.llm_params.update(params)
 

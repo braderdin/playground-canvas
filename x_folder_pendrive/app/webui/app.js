@@ -308,7 +308,9 @@ function resetControlsToHardwareDefault(modelObj) {
     $("mtpCheck").disabled = !supportsMtp;
     $("mtpCheck").checked = supportsMtp ? Boolean(p.mtp_default) : false;
   }
-  $("visionCheck").checked = true;
+  const supportsVision = mp.supports_vision !== false;
+  $("visionCheck").checked = supportsVision;
+  $("visionCheck").disabled = !supportsVision;
   $("gpuEnabledCheck").checked = Boolean(hw.has_gpu);
   $("nglPresetSelect").value = "auto";
   $("threadsPresetSelect").value = "auto";
@@ -369,13 +371,49 @@ function applySelectedModelProfile(modelId) {
   const m = state.models.find((/** @type {any} */ x) => x.id === modelId);
   if (!m) return;
   const mp = m.model_presets || {};
+  const supportsThinking = mp.supports_thinking !== false;
+  const supportsVision = mp.supports_vision !== false;
+  const allowedModes = Array.isArray(mp.allowed_modes) && mp.allowed_modes.length > 0
+    ? mp.allowed_modes.map((/** @type {any} */ x) => String(x).toLowerCase())
+    : ["ask", "plan", "act"];
   const thinkTag = mp.think_tag || "<|think|>";
   const supportsMtp = mp.supports_mtp !== undefined ? Boolean(mp.supports_mtp) : Boolean(m.has_mtp);
+
   if ($("thinkingToggleLabel")) {
-    $("thinkingToggleLabel").textContent = `Aktifkan Thinking Mode (${thinkTag})`;
+    $("thinkingToggleLabel").textContent = supportsThinking
+      ? `Aktifkan Thinking Mode (${thinkTag})`
+      : "Thinking Mode tidak disokong (Model Teks Sahaja)";
   }
+  $("thinkingCheck").disabled = !supportsThinking;
+  if (!supportsThinking) $("thinkingCheck").checked = false;
+
   $("mtpCheck").disabled = !supportsMtp;
   if (!supportsMtp) $("mtpCheck").checked = false;
+
+  $("visionCheck").disabled = !supportsVision;
+  if (!supportsVision) $("visionCheck").checked = false;
+  const imgInput = $("imageFileInput");
+  if (imgInput) {
+    imgInput.disabled = !supportsVision;
+    const attachLbl = imgInput.closest(".btn-attach");
+    if (attachLbl) attachLbl.classList.toggle("hidden", !supportsVision);
+  }
+  const qpVision = document.querySelector('.qp-btn[data-qp="vision"]');
+  if (qpVision) qpVision.classList.toggle("hidden", !supportsVision);
+  if (!supportsVision && typeof clearImages === "function") clearImages();
+
+  document.querySelectorAll(".mode-btn").forEach((/** @type {any} */ btn) => {
+    const mKey = String(btn.dataset.mode || "").toLowerCase();
+    const ok = allowedModes.includes(mKey);
+    btn.disabled = !ok;
+    btn.classList.toggle("hidden", !ok);
+  });
+  if (!allowedModes.includes(String(state.agentMode || "").toLowerCase())) {
+    const fallbackMode = (mp.default_mode && allowedModes.includes(String(mp.default_mode).toLowerCase()))
+      ? String(mp.default_mode).toLowerCase()
+      : allowedModes[0];
+    setAgentMode(fallbackMode);
+  }
 
   renderModelPresetButtons(m);
   populatePromptTemplates(m);
@@ -398,7 +436,7 @@ function applySelectedModelProfile(modelId) {
 
     if (rc.ctx_size) $("ctxSelect").value = String(rc.ctx_size);
     if (rc.use_mtp !== undefined) $("mtpCheck").checked = Boolean(rc.use_mtp);
-    if (rc.use_vision !== undefined) $("visionCheck").checked = Boolean(rc.use_vision);
+    if (rc.use_vision !== undefined) $("visionCheck").checked = supportsVision ? Boolean(rc.use_vision) : false;
     if (rc.use_mmap !== undefined) $("mmapCheck").checked = Boolean(rc.use_mmap);
 
     if (lp.temperature !== undefined) {
@@ -419,7 +457,7 @@ function applySelectedModelProfile(modelId) {
       $("ppVal").textContent = String(lp.presence_penalty);
     }
     if (lp.max_tokens !== undefined) $("maxTokensInput").value = String(lp.max_tokens);
-    if (lp.thinking_mode !== undefined) $("thinkingCheck").checked = Boolean(lp.thinking_mode);
+    if (lp.thinking_mode !== undefined) $("thinkingCheck").checked = supportsThinking ? Boolean(lp.thinking_mode) : false;
     updateParamSummaryBar();
   } else {
     resetControlsToHardwareDefault(m);
@@ -1304,7 +1342,14 @@ async function handleIncomingDroppedOrPastedFiles(fileList) {
     overlay.classList.add("hidden");
     const de = /** @type {DragEvent} */ (e);
     if (de.dataTransfer && de.dataTransfer.files && de.dataTransfer.files.length > 0) {
-      await handleIncomingDroppedOrPastedFiles(de.dataTransfer.files);
+      const curModel = state.models.find((/** @type {any} */ x) => x.id === $("modelSelect").value);
+      const curMp = (curModel && curModel.model_presets) ? curModel.model_presets : {};
+      if (curMp.supports_vision === false) {
+        const nonImgFiles = Array.from(de.dataTransfer.files).filter((f) => !f.type.startsWith("image/"));
+        if (nonImgFiles.length > 0) await handleIncomingDroppedOrPastedFiles(nonImgFiles);
+      } else {
+        await handleIncomingDroppedOrPastedFiles(de.dataTransfer.files);
+      }
     }
   });
 
@@ -1322,7 +1367,11 @@ async function handleIncomingDroppedOrPastedFiles(fileList) {
       }
       if (pastedImgs.length > 0) {
         e.preventDefault();
-        await handleIncomingDroppedOrPastedFiles(pastedImgs);
+        const curModel = state.models.find((/** @type {any} */ x) => x.id === $("modelSelect").value);
+        const curMp = (curModel && curModel.model_presets) ? curModel.model_presets : {};
+        if (curMp.supports_vision !== false) {
+          await handleIncomingDroppedOrPastedFiles(pastedImgs);
+        }
       }
     });
   }
