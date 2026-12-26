@@ -71,5 +71,6 @@
       "max_tokens": 4096,
       "thinking_mode": false
     }
-  }
+  },
+  "max_ctx": 32768
 }

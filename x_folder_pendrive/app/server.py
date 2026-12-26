@@ -595,6 +595,13 @@ class EngineManager:
         self.engine_error = ""
 
         bin_path, env = self._get_llama_binary()
+        target_mp = target.get("model_presets") or {}
+        eff_ctx = int(self.runtime_cfg.get("ctx_size", 4096))
+        max_ctx_limit = int(target_mp.get("max_ctx", 0) or 0)
+        if max_ctx_limit > 0 and eff_ctx > max_ctx_limit:
+            eff_ctx = max_ctx_limit
+            self.runtime_cfg["ctx_size"] = eff_ctx
+
         gpu_on = bool(self.runtime_cfg.get("gpu_enabled", True))
         ngl_mode = str(self.runtime_cfg.get("ngl_mode", "auto")).lower()
         if not gpu_on:
@@ -604,16 +611,28 @@ class EngineManager:
             if vram_mb < 2500:
                 eff_ngl = 0
             else:
-                model_mb = float(target.get("size_gb", 2.5)) * 1024.0 + 450.0
-                if vram_mb >= model_mb:
+                size_gb = float(target.get("size_gb", 2.5))
+                weight_mb = size_gb * 1024.0
+                kv_per_1k = 18.0 if size_gb < 2.5 else (32.0 if size_gb < 4.0 else 48.0)
+                kv_est_mb = (eff_ctx / 1024.0) * kv_per_1k
+                free_for_weights_mb = vram_mb - 750.0 - kv_est_mb
+                if free_for_weights_mb < 400.0:
+                    eff_ngl = 0
+                elif free_for_weights_mb >= weight_mb:
                     eff_ngl = 99
                 else:
-                    ratio = max(0.25, min(0.85, (vram_mb - 450.0) / max(1024.0, model_mb)))
-                    eff_ngl = max(8, int(round(36 * ratio)))
+                    est_layers = 28 if size_gb >= 3.8 else 36
+                    ratio = max(0.20, min(0.70, free_for_weights_mb / max(1024.0, weight_mb)))
+                    eff_ngl = max(6, int(round(est_layers * ratio)))
         else:
-            eff_ngl = int(self.runtime_cfg.get("ngl", 0))
+            eff_ngl = max(0, int(self.runtime_cfg.get("ngl", 0)))
 
-        eff_threads = max(1, int(self.runtime_cfg.get("threads", 4)))
+        threads_mode = str(self.runtime_cfg.get("threads_mode", "auto")).lower()
+        if eff_ngl == 0 and threads_mode == "auto":
+            lt = int(self.hw.get("logical_threads", 4) or 4)
+            eff_threads = max(2, lt - 1) if lt >= 4 else lt
+        else:
+            eff_threads = max(1, int(self.runtime_cfg.get("threads", 4)))
         eff_batch_threads = max(eff_threads, int(self.hw.get("logical_threads", eff_threads)))
 
         cmd: List[str] = [
@@ -624,7 +643,7 @@ class EngineManager:
             "-np", "1",
             "-t", str(eff_threads),
             "-tb", str(eff_batch_threads),
-            "-c", str(int(self.runtime_cfg.get("ctx_size", 4096))),
+            "-c", str(eff_ctx),
             "-ngl", str(eff_ngl),
             "-b", str(int(self.runtime_cfg.get("batch_size", 512))),
             "-ub", str(int(self.runtime_cfg.get("ubatch_size", 256))),
@@ -1416,7 +1435,7 @@ async def api_load_model(req: LoadModelReq):
             "batch_size": prof.get("batch_size", 512),
             "ubatch_size": prof.get("ubatch_size", 256),
         })
-    for field_name in ("threads", "ctx_size", "use_mmap", "ngl", "use_mtp", "use_vision"):
+    for field_name in ("threads", "threads_mode", "gpu_enabled", "ngl_mode", "ctx_size", "use_mmap", "ngl", "use_mtp", "use_vision"):
         val = getattr(req, field_name)
         if val is not None:
             overrides[field_name] = val

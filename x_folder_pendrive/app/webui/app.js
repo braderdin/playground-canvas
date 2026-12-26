@@ -245,10 +245,16 @@ function computeNglForMode(gpuOn, nglMode, modelObj) {
     const vramMb = Number(hw.vram_mb) || 0;
     if (vramMb < 2500) return 0;
     const sizeGb = modelObj ? Number(modelObj.size_gb) || 2.5 : 2.5;
-    const modelMb = sizeGb * 1024 + 450;
-    if (vramMb >= modelMb) return 99;
-    const ratio = Math.max(0.25, Math.min(0.85, (vramMb - 450) / Math.max(1024, modelMb)));
-    return Math.max(8, Math.round(36 * ratio));
+    const effCtx = Number($("ctxSelect").value) || 4096;
+    const weightMb = sizeGb * 1024;
+    const kvPer1k = sizeGb < 2.5 ? 18 : (sizeGb < 4.0 ? 32 : 48);
+    const kvEstMb = (effCtx / 1024) * kvPer1k;
+    const freeForWeightsMb = vramMb - 750 - kvEstMb;
+    if (freeForWeightsMb < 400) return 0;
+    if (freeForWeightsMb >= weightMb) return 99;
+    const estLayers = sizeGb >= 3.8 ? 28 : 36;
+    const ratio = Math.max(0.20, Math.min(0.70, freeForWeightsMb / Math.max(1024, weightMb)));
+    return Math.max(6, Math.round(estLayers * ratio));
   }
   if (nglMode === "custom") {
     return Math.max(0, Number($("nglInput").value) || 0);
@@ -303,7 +309,9 @@ function resetControlsToHardwareDefault(modelObj) {
   $("ramTierSelect").value = tierKey;
   if (state.presets && state.presets.ram_profiles[tierKey]) {
     const p = state.presets.ram_profiles[tierKey];
-    $("ctxSelect").value = String(p.ctx_size);
+    const maxCtx = Number(mp.max_ctx || 0);
+    const targetCtx = (maxCtx > 0 && Number(p.ctx_size) > maxCtx) ? maxCtx : Number(p.ctx_size);
+    $("ctxSelect").value = String(targetCtx);
     $("mmapCheck").checked = Boolean(p.use_mmap);
     $("mtpCheck").disabled = !supportsMtp;
     $("mtpCheck").checked = supportsMtp ? Boolean(p.mtp_default) : false;
@@ -331,13 +339,16 @@ function resetControlsToHardwareDefault(modelObj) {
 function applyRamTierPreset(tierKey, hasGpu) {
   if (!state.presets || !state.presets.ram_profiles[tierKey]) return;
   const p = state.presets.ram_profiles[tierKey];
-  $("ctxSelect").value = String(p.ctx_size);
+  const curModel = state.models.find((/** @type {any} */ x) => x.id === $("modelSelect").value);
+  const curMp = (curModel && curModel.model_presets) ? curModel.model_presets : {};
+  const maxCtx = Number(curMp.max_ctx || 0);
+  const targetCtx = (maxCtx > 0 && Number(p.ctx_size) > maxCtx) ? maxCtx : Number(p.ctx_size);
+  $("ctxSelect").value = String(targetCtx);
   $("mmapCheck").checked = Boolean(p.use_mmap);
   $("mtpCheck").checked = Boolean(p.mtp_default);
   if (!hasGpu) {
     $("gpuEnabledCheck").checked = false;
   }
-  const curModel = state.models.find((/** @type {any} */ x) => x.id === $("modelSelect").value);
   syncHardwareControlsUI(curModel);
   syncMaxTokensForModeAndRam();
 }
@@ -419,6 +430,18 @@ function applySelectedModelProfile(modelId) {
     setAgentMode(fallbackMode);
   }
 
+  const maxCtxLimit = Number(mp.max_ctx || 0);
+  const ctxSel = $("ctxSelect");
+  if (ctxSel) {
+    Array.from(ctxSel.options).forEach((opt) => {
+      const v = Number(opt.value || 0);
+      opt.disabled = maxCtxLimit > 0 && v > maxCtxLimit;
+    });
+    if (maxCtxLimit > 0 && Number(ctxSel.value || 0) > maxCtxLimit) {
+      ctxSel.value = String(maxCtxLimit);
+    }
+  }
+
   renderModelPresetButtons(m);
   populatePromptTemplates(m);
 
@@ -438,7 +461,7 @@ function applySelectedModelProfile(modelId) {
     }
     syncHardwareControlsUI(m);
 
-    if (rc.ctx_size) $("ctxSelect").value = String(rc.ctx_size);
+    if (rc.ctx_size) { const cv = Number(rc.ctx_size); $("ctxSelect").value = String(maxCtxLimit > 0 && cv > maxCtxLimit ? maxCtxLimit : cv); }
     if (rc.use_mtp !== undefined) $("mtpCheck").checked = Boolean(rc.use_mtp);
     if (rc.use_vision !== undefined) $("visionCheck").checked = supportsVision ? Boolean(rc.use_vision) : false;
     if (rc.use_mmap !== undefined) $("mmapCheck").checked = Boolean(rc.use_mmap);
@@ -801,7 +824,7 @@ async function refreshStatus() {
       $("gpuEnabledCheck").checked = data.runtime_cfg.gpu_enabled !== undefined ? Boolean(data.runtime_cfg.gpu_enabled) : Boolean(hw.has_gpu);
       $("nglPresetSelect").value = data.runtime_cfg.ngl_mode || "auto";
       $("ramTierSelect").value = data.runtime_cfg.ram_tier;
-      $("ctxSelect").value = String(data.runtime_cfg.ctx_size);
+      { const _m = data.active_model; const _mc = Number((_m && _m.model_presets && _m.model_presets.max_ctx) || 0); const _cv = Number(data.runtime_cfg.ctx_size); $("ctxSelect").value = String(_mc > 0 && _cv > _mc ? _mc : _cv); }
       $("nglInput").value = String(data.runtime_cfg.ngl);
       $("mtpCheck").checked = Boolean(data.runtime_cfg.use_mtp);
       $("visionCheck").checked = Boolean(data.runtime_cfg.use_vision);

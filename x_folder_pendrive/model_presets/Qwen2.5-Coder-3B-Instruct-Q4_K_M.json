@@ -4,7 +4,10 @@
   "supports_thinking": false,
   "supports_mtp": false,
   "supports_vision": false,
-  "allowed_modes": ["plan", "act"],
+  "allowed_modes": [
+    "plan",
+    "act"
+  ],
   "default_mode": "plan",
   "default_preset": "qwen25c3b_agent_025",
   "presets": {
@@ -68,5 +71,6 @@
       "max_tokens": 4096,
       "thinking_mode": false
     }
-  }
+  },
+  "max_ctx": 32768
 }
