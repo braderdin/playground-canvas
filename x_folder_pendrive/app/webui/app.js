@@ -765,13 +765,24 @@ async function refreshStatus() {
       $("visionCheck").checked = Boolean(data.runtime_cfg.use_vision);
       $("mmapCheck").checked = Boolean(data.runtime_cfg.use_mmap);
 
+      const formatShortModelLabel = (/** @type {any} */ m) => {
+        const mp = m.model_presets || {};
+        let base = mp.short_name || String(m.name || "")
+          .replace(/-(it|instruct|qat|UD|GGUF)/gi, "")
+          .replace(/-(IQ|Q)[0-9]_[A-Z0-9_]+/gi, "")
+          .replace(/[-_]+/g, " ")
+          .trim();
+        const cap = m.has_vision && m.has_mtp ? "VLM+MTP" : (m.has_vision ? "VLM" : "LLM");
+        return `${base} [${cap} • ${m.size_gb}G]`;
+      };
+
       const sel = $("modelSelect");
       sel.innerHTML = "";
       data.models.forEach((/** @type {any} */ m) => {
         const opt = document.createElement("option");
         opt.value = m.id;
-        const tags = [m.has_vision ? "VLM" : "LLM", m.has_mtp ? "MTP" : "", `${m.size_gb}GB`].filter(Boolean).join(" • ");
-        opt.textContent = `${m.name} [${tags}]`;
+        opt.title = `${m.name} (${m.size_gb} GB)`;
+        opt.textContent = formatShortModelLabel(m);
         sel.appendChild(opt);
       });
 
