@@ -5,42 +5,62 @@
   "default_preset": "sampling_default",
   "presets": {
     "sampling_default": {
-      "label": "Sampling Asal",
+      "label": "Sampling Asal (1.0)",
       "temperature": 1.0,
       "top_p": 0.95,
       "top_k": 64,
-      "repeat_penalty": 1.05,
+      "repeat_penalty": 1.0,
       "presence_penalty": 0.0,
       "max_tokens": 4096,
       "thinking_mode": true
     },
-    "precision_ocr": {
-      "label": "Ketepatan / OCR",
-      "temperature": 0.2,
+    "gemma4_low_010": {
+      "label": "Audit Ketat (0.10)",
+      "temperature": 0.1,
       "top_p": 0.8,
-      "top_k": 20,
-      "repeat_penalty": 1.05,
+      "top_k": 16,
+      "repeat_penalty": 1.0,
       "presence_penalty": 0.0,
       "max_tokens": 4096,
       "thinking_mode": true
     },
-    "coding_logic": {
-      "label": "Koding / Logik",
-      "temperature": 0.15,
+    "gemma4_low_025": {
+      "label": "VLM / OCR (0.25)",
+      "temperature": 0.25,
       "top_p": 0.85,
-      "top_k": 25,
-      "repeat_penalty": 1.03,
+      "top_k": 24,
+      "repeat_penalty": 1.0,
+      "presence_penalty": 0.0,
+      "max_tokens": 4096,
+      "thinking_mode": true
+    },
+    "gemma4_low_045": {
+      "label": "Ejen Koding (0.45)",
+      "temperature": 0.45,
+      "top_p": 0.9,
+      "top_k": 32,
+      "repeat_penalty": 1.0,
       "presence_penalty": 0.0,
       "max_tokens": 8192,
       "thinking_mode": true
     },
+    "gemma4_low_065": {
+      "label": "Analisis DBP (0.65)",
+      "temperature": 0.65,
+      "top_p": 0.92,
+      "top_k": 48,
+      "repeat_penalty": 1.02,
+      "presence_penalty": 0.0,
+      "max_tokens": 4096,
+      "thinking_mode": true
+    },
     "creative_chat": {
-      "label": "Kreatif / Santai",
+      "label": "Kreatif (0.85)",
       "temperature": 0.85,
       "top_p": 0.95,
       "top_k": 64,
-      "repeat_penalty": 1.08,
-      "presence_penalty": 0.15,
+      "repeat_penalty": 1.02,
+      "presence_penalty": 0.0,
       "max_tokens": 4096,
       "thinking_mode": false
     }

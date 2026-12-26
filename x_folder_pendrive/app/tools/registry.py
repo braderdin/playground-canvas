@@ -234,7 +234,7 @@ ALL_OPENAI_TOOLS: List[Dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "run_python_eval",
-            "description": "Execute a quick Python snippet in memory inside the workspace for calculations, unit checks, or benchmarks without creating temporary files (ACT mode only).",
+            "description": "Execute a quick Python snippet in a fresh subprocess inside the workspace (always import workspace modules explicitly, e.g. from pkg.mod import fn) without creating temporary files (ACT mode only).",
             "parameters": {
                 "type": "object",
                 "properties": {
