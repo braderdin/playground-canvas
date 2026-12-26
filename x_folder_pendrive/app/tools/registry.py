@@ -3,6 +3,14 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.tools.extended_tools import (
+    tool_code_outline_and_check,
+    tool_create_directory,
+    tool_inspect_workspace_image,
+    tool_move_or_delete_file,
+    tool_run_python_eval,
+    tool_update_project_memory,
+)
 from app.tools.fs_read import tool_grep_search, tool_read_file
 from app.tools.fs_search import tool_file_search, tool_list_dir
 from app.tools.fs_write import tool_replace_in_file, tool_write_file
@@ -16,9 +24,15 @@ TOOL_CATEGORY_MAP = {
     "file_search": "read_files",
     "read_file": "read_files",
     "grep_search": "read_files",
+    "code_outline_and_check": "read_files",
+    "inspect_workspace_image": "read_files",
+    "create_directory": "edit_files",
     "write_file": "edit_files",
     "replace_in_file": "edit_files",
+    "move_or_delete_file": "edit_files",
+    "update_project_memory": "edit_files",
     "run_terminal": "execute_commands",
+    "run_python_eval": "execute_commands",
     "web_search": "fetch_web",
     "fetch_webpage": "fetch_web",
 }
@@ -158,6 +172,94 @@ ALL_OPENAI_TOOLS: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "code_outline_and_check",
+            "description": "Inspect Python/JSON/HTML/JS structure (imports, classes, functions, line numbers) and verify syntax without reading the whole file.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "file_path": {"type": "string", "description": "Relative path to file inside workspace"},
+                },
+                "required": ["file_path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "inspect_workspace_image",
+            "description": "Inspect image file dimensions (width/height), format, file size, and average color inside the workspace.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "file_path": {"type": "string", "description": "Relative path to image file"},
+                },
+                "required": ["file_path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "create_directory",
+            "description": "Create a new folder or nested directory structure inside the workspace (ACT mode only).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "dir_path": {"type": "string", "description": "Relative directory path to create"},
+                },
+                "required": ["dir_path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "move_or_delete_file",
+            "description": "Move, rename, or safely delete a file (with .deleted.bak backup) inside the workspace (ACT mode only).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "description": "One of: 'move', 'rename', or 'delete'"},
+                    "source_path": {"type": "string", "description": "Relative path of source file/empty dir"},
+                    "dest_path": {"type": "string", "description": "Relative destination path (required for move/rename)"},
+                },
+                "required": ["action", "source_path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_python_eval",
+            "description": "Execute a quick Python snippet in memory inside the workspace for calculations, unit checks, or benchmarks without creating temporary files (ACT mode only).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "code": {"type": "string", "description": "Python code snippet to execute"},
+                    "timeout_sec": {"type": "integer", "description": "Timeout in seconds (default 20)"},
+                },
+                "required": ["code"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "update_project_memory",
+            "description": "Save persistent project architecture notes, conventions, or user rules into llm_rules.md in the workspace root (ACT mode only).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "rule_entry": {"type": "string", "description": "Concise rule or architectural note to remember"},
+                    "section": {"type": "string", "description": "Markdown section heading inside llm_rules.md"},
+                },
+                "required": ["rule_entry"],
+            },
+        },
+    },
 ]
 
 GEMMA_TOOL_CALL_RE = re.compile(r"<\|tool_call>call:([a-zA-Z0-9_]+)\{(.*?)\}<tool_call\|>", re.DOTALL)
@@ -168,8 +270,17 @@ def get_tools_for_mode(agent_mode: str) -> List[Dict[str, Any]]:
     if mode == "ask":
         return []
     if mode == "plan":
-        # PLAN mode: hanya alat baca & carian dokumentasi dibenarkan
-        allowed = {"list_dir", "file_search", "read_file", "grep_search", "web_search", "fetch_webpage"}
+        # PLAN mode: alat baca, audit sintaks, semakan imej, & carian dokumentasi dibenarkan
+        allowed = {
+            "list_dir",
+            "file_search",
+            "read_file",
+            "grep_search",
+            "code_outline_and_check",
+            "inspect_workspace_image",
+            "web_search",
+            "fetch_webpage",
+        }
         return [t for t in ALL_OPENAI_TOOLS if t["function"]["name"] in allowed]
     return list(ALL_OPENAI_TOOLS)
 
@@ -256,5 +367,17 @@ async def execute_single_tool(
         return tool_replace_in_file(ws, args.get("file_path", ""), args.get("old_text", ""), args.get("new_text", ""))
     if tool_name == "run_terminal":
         return tool_run_terminal(ws, args.get("command", ""), int(args.get("timeout_sec", 25)))
+    if tool_name == "code_outline_and_check":
+        return tool_code_outline_and_check(ws, args.get("file_path", ""))
+    if tool_name == "inspect_workspace_image":
+        return tool_inspect_workspace_image(ws, args.get("file_path", ""))
+    if tool_name == "create_directory":
+        return tool_create_directory(ws, args.get("dir_path", ""))
+    if tool_name == "move_or_delete_file":
+        return tool_move_or_delete_file(ws, args.get("action", ""), args.get("source_path", ""), args.get("dest_path", ""))
+    if tool_name == "run_python_eval":
+        return tool_run_python_eval(ws, args.get("code", ""), int(args.get("timeout_sec", 20)))
+    if tool_name == "update_project_memory":
+        return tool_update_project_memory(ws, args.get("rule_entry", ""), args.get("section", "Project Rules & Architecture"))
 
     return {"error": f"Pelaksanaan tidak disokong untuk {tool_name}"}
