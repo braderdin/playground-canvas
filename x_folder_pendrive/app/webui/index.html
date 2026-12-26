@@ -63,8 +63,16 @@
 
         <div class="grid-2">
           <div>
-            <label>CPU Threads (<span id="threadsVal">4</span>)</label>
-            <input type="range" id="threadsInput" min="1" max="32" value="4" />
+            <label>CPU Aktif (<span id="threadsVal">4</span>T)</label>
+            <select id="threadsPresetSelect">
+              <option value="auto" selected>Auto (Optimum Pintar)</option>
+              <option value="50">50% (Teras Fizikal)</option>
+              <option value="75">75% (Seimbang)</option>
+              <option value="90">90% (Prestasi Tinggi)</option>
+              <option value="100">100% (Semua Threads)</option>
+              <option value="custom">Laras Manual (Slider)</option>
+            </select>
+            <input type="range" id="threadsInput" min="1" max="32" value="4" style="margin-top:4px;" />
           </div>
           <div>
             <label>Context (ctx)</label>
@@ -82,8 +90,24 @@
 
         <div class="grid-2">
           <div>
-            <label>GPU Layers (-ngl)</label>
-            <input type="number" id="nglInput" min="0" max="999" value="0" />
+            <label style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+              <span>GPU Layers (-ngl)</span>
+              <span style="display:inline-flex;align-items:center;gap:3px;font-weight:700;cursor:pointer;">
+                <input type="checkbox" id="gpuEnabledCheck" checked />
+                <span id="gpuToggleLabel">Aktif</span>
+              </span>
+            </label>
+            <select id="nglPresetSelect">
+              <option value="auto" selected>Auto (Pintar VRAM)</option>
+              <option value="0">0 (100% CPU Sahaja)</option>
+              <option value="12">12 (2.5GB-3GB VRAM)</option>
+              <option value="20">20 (4GB VRAM Hibrid)</option>
+              <option value="28">28 (6GB VRAM)</option>
+              <option value="35">35 (8GB VRAM)</option>
+              <option value="99">99 (Semua ke VRAM)</option>
+              <option value="custom">Laras Manual (Angka)</option>
+            </select>
+            <input type="number" id="nglInput" min="0" max="999" value="0" style="margin-top:4px;" />
           </div>
           <div class="checks">
             <label class="chk"><input type="checkbox" id="mtpCheck" /> MTP Drafter</label>
@@ -343,6 +367,22 @@
         </div>
       </div>
       <div id="diagContentBox" class="lic-panel">Memuatkan maklumat perkakasan & lesen...</div>
+    </div>
+  </div>
+
+  <!-- MODAL 5: AMARAN LEMBUT RAM 8GB UNTUK MODEL BERAT (>=7B) -->
+  <div id="lowRamModal" class="modal-backdrop hidden">
+    <div class="modal-box" style="width:460px;max-width:94vw;">
+      <div class="q-head">
+        <h2 style="color:#fbbf24;">Amaran Kapasiti RAM 8 GB</h2>
+      </div>
+      <p id="lowRamModalMsg" style="line-height:1.5;margin:10px 0;">
+        Model ini bersaiz besar (7B ke atas) dan kurang serasi pada komputer dengan 8 GB RAM. Sila tambah RAM jika ingin mencubanya, atau pilih model ringan (4B ke bawah) untuk prestasi stabil.
+      </p>
+      <div class="btn-row" style="justify-content:flex-end;margin-top:12px;">
+        <button type="button" id="btnLowRamChooseLight" class="btn-primary">Pilih Model Ringan (&le;4B)</button>
+        <button type="button" id="btnLowRamProceed" class="btn-mini">Teruskan Juga</button>
+      </div>
     </div>
   </div>
 

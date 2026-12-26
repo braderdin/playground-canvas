@@ -1066,7 +1066,8 @@ class EngineManager:
         task.tokens_per_sec = round(last_tps, 2)
 
         img_note = f" [VLM: {len(task.images)} PNG]" if task.images else ""
-        self.history.append({"role": "user", "content": f"{task.prompt}{img_note}"})
+        hist_user_txt = user_content if isinstance(user_content, str) else f"{task.prompt}{img_note}"
+        self.history.append({"role": "user", "content": hist_user_txt})
         self.history.append({"role": "assistant", "content": task.answer})
 
         # Simpan log teks ringan sahaja (sifar base64 gambar) ke SQLite
@@ -1143,6 +1144,9 @@ class LoadModelReq(BaseModel):
     model_id: str
     ram_tier: Optional[str] = None
     threads: Optional[int] = None
+    threads_mode: Optional[str] = None
+    gpu_enabled: Optional[bool] = None
+    ngl_mode: Optional[str] = None
     ctx_size: Optional[int] = None
     use_mmap: Optional[bool] = None
     ngl: Optional[int] = None

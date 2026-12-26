@@ -22,6 +22,8 @@ let state = {
   sessionLog: [],
   previewFile: null,
   lastDiagData: null,
+  lowRamWarnedModels: {},
+  pendingLoadBypassWarn: false,
 };
 
 /** @type {Record<string, string>} */
@@ -158,13 +160,122 @@ function applyParamPreset(presetKey) {
  * @param {string} tierKey
  * @param {boolean} hasGpu
  */
+/**
+ * Kira bilangan thread CPU mengikut mod dropdown ('auto' | '50' | '75' | '90' | '100' | 'custom')
+ * @param {string} mode
+ * @param {boolean} gpuOn
+ */
+function computeThreadsForMode(mode, gpuOn) {
+  const hw = state.hw || { physical_cores: 4, logical_threads: 4 };
+  const phys = Math.max(1, Number(hw.physical_cores) || 4);
+  const logi = Math.max(phys, Number(hw.logical_threads) || phys);
+  if (mode === "50") return phys;
+  if (mode === "75") return Math.max(1, Math.min(logi, Math.round(logi * 0.75)));
+  if (mode === "90") return Math.max(1, Math.min(logi, Math.round(logi * 0.90)));
+  if (mode === "100") return logi;
+  if (mode === "auto") {
+    if (gpuOn) return phys;
+    return logi >= 4 ? Math.max(2, logi - 1) : logi;
+  }
+  return Math.max(1, Math.min(logi, Number($("threadsInput").value) || phys));
+}
+
+/**
+ * Kira nilai pratonton GPU Layers (-ngl) mengikut VRAM (>=2500MB) dan saiz fail model
+ * @param {boolean} gpuOn
+ * @param {string} nglMode
+ * @param {any} modelObj
+ */
+function computeNglForMode(gpuOn, nglMode, modelObj) {
+  if (!gpuOn) return 0;
+  if (nglMode === "auto") {
+    const hw = state.hw || { vram_mb: 0 };
+    const vramMb = Number(hw.vram_mb) || 0;
+    if (vramMb < 2500) return 0;
+    const sizeGb = modelObj ? Number(modelObj.size_gb) || 2.5 : 2.5;
+    const modelMb = sizeGb * 1024 + 450;
+    if (vramMb >= modelMb) return 99;
+    const ratio = Math.max(0.25, Math.min(0.85, (vramMb - 450) / Math.max(1024, modelMb)));
+    return Math.max(8, Math.round(36 * ratio));
+  }
+  if (nglMode === "custom") {
+    return Math.max(0, Number($("nglInput").value) || 0);
+  }
+  return Math.max(0, Number(nglMode) || 0);
+}
+
+/** @param {any} [modelObj] */
+function syncHardwareControlsUI(modelObj) {
+  const gpuOn = $("gpuEnabledCheck").checked;
+  $("gpuToggleLabel").textContent = gpuOn ? "Aktif" : "Tak Aktif";
+  $("nglPresetSelect").disabled = !gpuOn;
+  $("nglInput").disabled = !gpuOn;
+
+  const nglMode = $("nglPresetSelect").value || "auto";
+  const calcNgl = computeNglForMode(gpuOn, nglMode, modelObj);
+  $("nglInput").value = String(calcNgl);
+
+  const tMode = $("threadsPresetSelect").value || "auto";
+  if (tMode !== "custom") {
+    const calcT = computeThreadsForMode(tMode, gpuOn);
+    $("threadsInput").value = String(calcT);
+    $("threadsVal").textContent = String(calcT);
+  } else {
+    $("threadsVal").textContent = String($("threadsInput").value);
+  }
+}
+
+/**
+ * Semak sama ada komputer RAM <= 8GB dan model berat (>=7B / >3.8GB)
+ * @param {any} modelObj
+ */
+function isHeavyModelOnLowRam(modelObj) {
+  if (!modelObj || !state.hw) return false;
+  const totalRam = Number(state.hw.total_ram_gb) || 16;
+  if (totalRam > 9.0) return false;
+  const nm = String(modelObj.name || "").toLowerCase();
+  const sz = Number(modelObj.size_gb) || 0;
+  return sz > 3.8 || /(7b|8b|9b|12b|13b|14b)/.test(nm);
+}
+
+/**
+ * Tetapkan semula kawalan perkakasan & parameter ke profil lalai perkakasan khas untuk model ini
+ * @param {any} modelObj
+ */
+function resetControlsToHardwareDefault(modelObj) {
+  const hw = state.hw || { recommended_ram_tier: "8", has_gpu: false };
+  const tierKey = String(hw.recommended_ram_tier || "8");
+  $("ramTierSelect").value = tierKey;
+  if (state.presets && state.presets.ram_profiles[tierKey]) {
+    const p = state.presets.ram_profiles[tierKey];
+    $("ctxSelect").value = String(p.ctx_size);
+    $("mmapCheck").checked = Boolean(p.use_mmap);
+    $("mtpCheck").checked = Boolean(p.mtp_default);
+  }
+  $("visionCheck").checked = true;
+  $("gpuEnabledCheck").checked = Boolean(hw.has_gpu);
+  $("nglPresetSelect").value = "auto";
+  $("threadsPresetSelect").value = "auto";
+  syncHardwareControlsUI(modelObj);
+  applyParamPreset("sampling_default");
+  syncMaxTokensForModeAndRam();
+}
+
+/**
+ * @param {string} tierKey
+ * @param {boolean} hasGpu
+ */
 function applyRamTierPreset(tierKey, hasGpu) {
   if (!state.presets || !state.presets.ram_profiles[tierKey]) return;
   const p = state.presets.ram_profiles[tierKey];
   $("ctxSelect").value = String(p.ctx_size);
   $("mmapCheck").checked = Boolean(p.use_mmap);
-  $("nglInput").value = hasGpu ? p.ngl_gpu : p.ngl_cpu;
   $("mtpCheck").checked = Boolean(p.mtp_default);
+  if (!hasGpu) {
+    $("gpuEnabledCheck").checked = false;
+  }
+  const curModel = state.models.find((/** @type {any} */ x) => x.id === $("modelSelect").value);
+  syncHardwareControlsUI(curModel);
   syncMaxTokensForModeAndRam();
 }
 
@@ -198,16 +309,23 @@ function applySelectedModelProfile(modelId) {
   if (!m) return;
   populatePromptTemplates(m);
 
+  // Pengasingan 100% per model: muatkan profil tersimpan khas model ini, atau reset bersih ke lalai perkakasan
   if (m.saved_profile) {
     const rc = m.saved_profile.runtime_cfg || {};
     const lp = m.saved_profile.llm_params || {};
     if (rc.ram_tier) $("ramTierSelect").value = String(rc.ram_tier);
+    $("gpuEnabledCheck").checked = rc.gpu_enabled !== undefined ? Boolean(rc.gpu_enabled) : (Number(rc.ngl) > 0);
+    $("nglPresetSelect").value = rc.ngl_mode ? String(rc.ngl_mode) : (rc.ngl !== undefined ? "custom" : "auto");
+    if (rc.ngl !== undefined) $("nglInput").value = String(rc.ngl);
+
+    $("threadsPresetSelect").value = rc.threads_mode ? String(rc.threads_mode) : (rc.threads ? "custom" : "auto");
     if (rc.threads) {
       $("threadsInput").value = String(rc.threads);
       $("threadsVal").textContent = String(rc.threads);
     }
+    syncHardwareControlsUI(m);
+
     if (rc.ctx_size) $("ctxSelect").value = String(rc.ctx_size);
-    if (rc.ngl !== undefined) $("nglInput").value = String(rc.ngl);
     if (rc.use_mtp !== undefined) $("mtpCheck").checked = Boolean(rc.use_mtp);
     if (rc.use_vision !== undefined) $("visionCheck").checked = Boolean(rc.use_vision);
     if (rc.use_mmap !== undefined) $("mmapCheck").checked = Boolean(rc.use_mmap);
@@ -232,7 +350,15 @@ function applySelectedModelProfile(modelId) {
     if (lp.max_tokens !== undefined) $("maxTokensInput").value = String(lp.max_tokens);
     if (lp.thinking_mode !== undefined) $("thinkingCheck").checked = Boolean(lp.thinking_mode);
   } else {
-    applyParamPreset("sampling_default");
+    resetControlsToHardwareDefault(m);
+  }
+
+  // Paparkan popup amaran lembut jika RAM <= 8GB dan pengguna memilih model berat (>=7B)
+  if (isHeavyModelOnLowRam(m) && !state.lowRamWarnedModels[m.id]) {
+    state.lowRamWarnedModels[m.id] = true;
+    $("lowRamModalMsg").textContent =
+      `Model "${m.name}" (${m.size_gb} GB) tergolong dalam model berat (7B ke atas) dan kurang serasi pada komputer dengan ${state.hw.total_ram_gb} GB RAM. Sila tambah RAM jika ingin mencubanya, atau pilih model ringan (4B ke bawah) untuk prestasi stabil.`;
+    $("lowRamModal").classList.remove("hidden");
   }
 }
 
@@ -557,6 +683,9 @@ async function refreshStatus() {
       $("threadsInput").max = String(hw.logical_threads);
       $("threadsInput").value = String(data.runtime_cfg.threads);
       $("threadsVal").textContent = String(data.runtime_cfg.threads);
+      $("threadsPresetSelect").value = data.runtime_cfg.threads_mode || "auto";
+      $("gpuEnabledCheck").checked = data.runtime_cfg.gpu_enabled !== undefined ? Boolean(data.runtime_cfg.gpu_enabled) : Boolean(hw.has_gpu);
+      $("nglPresetSelect").value = data.runtime_cfg.ngl_mode || "auto";
       $("ramTierSelect").value = data.runtime_cfg.ram_tier;
       $("ctxSelect").value = String(data.runtime_cfg.ctx_size);
       $("nglInput").value = String(data.runtime_cfg.ngl);
@@ -788,8 +917,11 @@ async function saveCurrentModelSettings() {
     runtime_cfg: {
       ram_tier: $("ramTierSelect").value,
       threads: Number($("threadsInput").value),
+      threads_mode: $("threadsPresetSelect").value,
+      gpu_enabled: $("gpuEnabledCheck").checked,
+      ngl_mode: $("nglPresetSelect").value,
       ctx_size: Number($("ctxSelect").value),
-      ngl: Number($("nglInput").value),
+      ngl: $("gpuEnabledCheck").checked ? Number($("nglInput").value) : 0,
       use_mtp: $("mtpCheck").checked,
       use_vision: $("visionCheck").checked,
       use_mmap: $("mmapCheck").checked,
@@ -819,15 +951,29 @@ async function saveCurrentModelSettings() {
 async function loadSelectedModel() {
   const modelId = $("modelSelect").value;
   if (!modelId) return alert("Tiada model GGUF ditemui.");
+  const mObj = state.models.find((/** @type {any} */ x) => x.id === modelId);
+
+  if (!state.pendingLoadBypassWarn && isHeavyModelOnLowRam(mObj)) {
+    $("lowRamModalMsg").textContent =
+      `Model "${mObj.name}" (${mObj.size_gb} GB) tergolong dalam model berat (7B ke atas) dan kurang serasi pada komputer dengan ${state.hw.total_ram_gb} GB RAM. Sila tambah RAM jika ingin mencubanya, atau pilih model ringan (4B ke bawah) untuk prestasi stabil.`;
+    $("lowRamModal").classList.remove("hidden");
+    return;
+  }
+  state.pendingLoadBypassWarn = false;
+
   $("btnLoadModel").disabled = true;
   $("btnLoadModel").textContent = "Memuatkan...";
   try {
+    const gpuOn = $("gpuEnabledCheck").checked;
     const body = {
       model_id: modelId,
       ram_tier: $("ramTierSelect").value,
       threads: Number($("threadsInput").value),
+      threads_mode: $("threadsPresetSelect").value,
+      gpu_enabled: gpuOn,
+      ngl_mode: $("nglPresetSelect").value,
       ctx_size: Number($("ctxSelect").value),
-      ngl: Number($("nglInput").value),
+      ngl: gpuOn ? Number($("nglInput").value) : 0,
       use_mtp: $("mtpCheck").checked,
       use_vision: $("visionCheck").checked,
       use_mmap: $("mmapCheck").checked,
@@ -1194,6 +1340,39 @@ document.querySelectorAll(".qp-btn").forEach((/** @type {any} */ btn) => {
     $("promptInput").value = txt;
     $("promptInput").focus();
   });
+});
+
+// Kawalan Dropdown & Suis CPU / GPU + Modal RAM 8GB
+$("threadsPresetSelect").addEventListener("change", () => {
+  const curModel = state.models.find((/** @type {any} */ x) => x.id === $("modelSelect").value);
+  syncHardwareControlsUI(curModel);
+});
+$("threadsInput").addEventListener("input", () => {
+  $("threadsPresetSelect").value = "custom";
+});
+$("gpuEnabledCheck").addEventListener("change", () => {
+  const curModel = state.models.find((/** @type {any} */ x) => x.id === $("modelSelect").value);
+  syncHardwareControlsUI(curModel);
+});
+$("nglPresetSelect").addEventListener("change", () => {
+  const curModel = state.models.find((/** @type {any} */ x) => x.id === $("modelSelect").value);
+  syncHardwareControlsUI(curModel);
+});
+$("nglInput").addEventListener("input", () => {
+  $("nglPresetSelect").value = "custom";
+});
+$("btnLowRamChooseLight").addEventListener("click", () => {
+  $("lowRamModal").classList.add("hidden");
+  const light = state.models.find((/** @type {any} */ x) => !isHeavyModelOnLowRam(x));
+  if (light) {
+    $("modelSelect").value = light.id;
+    applySelectedModelProfile(light.id);
+  }
+});
+$("btnLowRamProceed").addEventListener("click", () => {
+  $("lowRamModal").classList.add("hidden");
+  state.pendingLoadBypassWarn = true;
+  loadSelectedModel();
 });
 
 $("btnSaveModelCfg").addEventListener("click", saveCurrentModelSettings);
