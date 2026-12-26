@@ -815,7 +815,15 @@ class EngineManager:
             sys_text = f"<|think|>\n{sys_text}"
 
         messages: List[Dict[str, Any]] = [{"role": "system", "content": sys_text}]
-        for h in self.history[-12:]:
+        # Had sejarah perbualan dinamik mengikut saiz ctx semasa (output mentah tool kekal tidak disalin)
+        eff_ctx = int((getattr(self, "runtime_cfg", None) or {}).get("ctx_size", 8192) or 8192)
+        if eff_ctx >= 32768:
+            hist_limit = 40
+        elif eff_ctx >= 16384:
+            hist_limit = 24
+        else:
+            hist_limit = 12
+        for h in self.history[-hist_limit:]:
             messages.append({"role": h["role"], "content": h["content"]})
 
         # Mekanisme Pintar Auto-VLM: aktifkan template VLM & tandakan indeks setiap gambar secara eksplisit
