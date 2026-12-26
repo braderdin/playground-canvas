@@ -793,7 +793,7 @@ class EngineManager:
         for h in self.history[-12:]:
             messages.append({"role": h["role"], "content": h["content"]})
 
-        # Mekanisme Pintar Auto-VLM: apabila gambar dikesan, aktifkan template VLM model secara automatik
+        # Mekanisme Pintar Auto-VLM: aktifkan template VLM & tandakan indeks setiap gambar secara eksplisit
         if task.images:
             model_stem = self.active_model.get("name", "")
             vlm_tpl_prompt = ""
@@ -806,12 +806,24 @@ class EngineManager:
             if vlm_tpl_prompt and vlm_tpl_prompt not in messages[0]["content"]:
                 messages[0]["content"] += f"\n\n[ACTIVE MODEL VLM SPECIALIST INSTRUCTIONS]:\n{vlm_tpl_prompt}"
 
-            user_content: Any = []
-            for img in task.images[:5]:
+            attached_imgs = task.images[:5]
+            n_imgs = len(attached_imgs)
+            user_content: Any = [
+                {
+                    "type": "text",
+                    "text": (
+                        f"[CURRENT TURN VISUAL INPUT: EXACTLY {n_imgs} IMAGE(S) ATTACHED — Image 1 to Image {n_imgs}. "
+                        f"Analyze ONLY these {n_imgs} image(s) in strict order and ignore image counts from previous messages.]"
+                    ),
+                }
+            ]
+            for idx, img in enumerate(attached_imgs, start=1):
                 mime = img.get("mime", "image/png")
+                img_name = img.get("name", f"image_{idx}.png")
                 data_uri = f"data:{mime};base64,{img['b64']}"
+                user_content.append({"type": "text", "text": f"[Image {idx} of {n_imgs}: {img_name}]"})
                 user_content.append({"type": "image_url", "image_url": {"url": data_uri}})
-            user_content.append({"type": "text", "text": task.prompt})
+            user_content.append({"type": "text", "text": f"[USER REQUEST]:\n{task.prompt}"})
         else:
             user_content = task.prompt
 
@@ -867,7 +879,7 @@ class EngineManager:
                 pass
 
         messages.append({"role": "user", "content": user_content})
-        tools_schema = get_tools_for_mode(mode)
+        tools_schema = [] if task.images else get_tools_for_mode(mode)
 
         t0 = time.perf_counter()
         completed_thoughts: List[str] = []
