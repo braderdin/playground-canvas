@@ -794,6 +794,13 @@ class EngineManager:
         thinking_on = bool(p.get("thinking_mode", True))
         mode = (task.agent_mode or "ask").lower()
 
+        if os.name == "nt":
+            has_pwsh7 = (ROOT_DIR / "runtime" / "pwsh_win" / "pwsh.exe").exists()
+            shell_label = "Windows PowerShell 7 (pwsh.exe)" if has_pwsh7 else "Windows PowerShell"
+            shell_env_note = f"{shell_label} + Portable Python (use PowerShell syntax & python; avoid bash-only commands like grep/sed/awk)"
+        else:
+            shell_env_note = "Linux Bash + Portable Python (use standard bash & python3 commands)"
+
         sys_text = task.system_prompt.strip()
         if mode == "plan":
             sys_text += (
@@ -801,6 +808,7 @@ class EngineManager:
                 "- You have direct access to the active project workspace via tools: `list_dir`, `file_search`, `read_file`, and `grep_search`.\n"
                 "- If the user mentions `@filename` (e.g., `@dashboard.html`), inspect it using `read_file` or read any preloaded `@filename` block below.\n"
                 "- You also have `web_search` (queries 1,815+ offline docs in `docs_index.sqlite` even without internet, plus online web) and `fetch_webpage`.\n"
+                f"- Host environment: {shell_env_note}. Plan any terminal commands to match this shell.\n"
                 "- Never claim you cannot access local workspace files or offline docs. Inspect files first and output a clear structured plan. Do NOT modify files."
             )
         elif mode == "act":
@@ -808,6 +816,7 @@ class EngineManager:
                 "\n[CURRENT MODE: ACT (FULL WORKSPACE EXECUTION)]\n"
                 "- You have direct workspace tools: `list_dir`, `file_search`, `read_file`, `grep_search`, `write_file`, `replace_in_file`, and `run_terminal`.\n"
                 "- You also have `web_search` (local SQLite FTS5 offline docs + web) and `fetch_webpage`.\n"
+                f"- Host environment for `run_terminal`: {shell_env_note}. Verify edits directly via `run_terminal` when helpful instead of asking the user to copy-paste code.\n"
                 "- Read target files (`read_file`) before editing, edit one file at a time, and verify your changes."
             )
 
