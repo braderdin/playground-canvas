@@ -805,7 +805,7 @@ class EngineManager:
         if mode == "plan":
             sys_text += (
                 "\n[CURRENT MODE: PLAN ONLY (READ-ONLY)]\n"
-                "- You have direct access to the active project workspace via tools: `list_dir`, `file_search`, `read_file`, and `grep_search`.\n"
+                "- You have direct access to the active project workspace via tools: `list_dir`, `file_search`, `read_file`, `grep_search`, and read-only `run_terminal` (diagnostics/version/listing only — file writes/deletes are blocked).\n"
                 "- If the user mentions `@filename` (e.g., `@dashboard.html`), inspect it using `read_file` or read any preloaded `@filename` block below.\n"
                 "- You also have `web_search` (queries 1,815+ offline docs in `docs_index.sqlite` even without internet, plus online web) and `fetch_webpage`.\n"
                 f"- Host environment: {shell_env_note}. Plan any terminal commands to match this shell.\n"
@@ -1138,7 +1138,7 @@ class EngineManager:
                                 todo_entry["status"] = "error"
                             elif task.approval_granted:
                                 try:
-                                    tool_res = await execute_single_tool(t_name, t_args, task.workspace_path, active_ram_prof)
+                                    tool_res = await execute_single_tool(t_name, t_args, task.workspace_path, active_ram_prof, read_only_terminal=(mode == "plan"))
                                     todo_entry["status"] = "error" if "error" in tool_res else "done"
                                 except Exception as te:
                                     tool_res = {"error": str(te)}
@@ -1148,7 +1148,7 @@ class EngineManager:
                                 todo_entry["status"] = "error"
                         else:
                             try:
-                                tool_res = await execute_single_tool(t_name, t_args, task.workspace_path, active_ram_prof)
+                                tool_res = await execute_single_tool(t_name, t_args, task.workspace_path, active_ram_prof, read_only_terminal=(mode == "plan"))
                                 todo_entry["status"] = "error" if "error" in tool_res else "done"
                             except Exception as te:
                                 tool_res = {"error": str(te)}

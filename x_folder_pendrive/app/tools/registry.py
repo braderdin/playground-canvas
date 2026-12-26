@@ -130,7 +130,7 @@ ALL_OPENAI_TOOLS: List[Dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "run_terminal",
-            "description": "Execute a shell command inside the active workspace directory (ACT mode only).",
+            "description": "Execute a shell command inside the active workspace directory (READ-ONLY commands allowed in PLAN mode; full execution in ACT mode).",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -270,7 +270,7 @@ def get_tools_for_mode(agent_mode: str) -> List[Dict[str, Any]]:
     if mode == "ask":
         return []
     if mode == "plan":
-        # PLAN mode: alat baca, audit sintaks, semakan imej, & carian dokumentasi dibenarkan
+        # PLAN mode: alat baca, audit sintaks, semakan imej, carian dokumentasi & terminal baca sahaja dibenarkan
         allowed = {
             "list_dir",
             "file_search",
@@ -280,6 +280,7 @@ def get_tools_for_mode(agent_mode: str) -> List[Dict[str, Any]]:
             "inspect_workspace_image",
             "web_search",
             "fetch_webpage",
+            "run_terminal",
         }
         return [t for t in ALL_OPENAI_TOOLS if t["function"]["name"] in allowed]
     return list(ALL_OPENAI_TOOLS)
@@ -315,6 +316,8 @@ def check_permission(agent_mode: str, tool_name: str, auto_approve: Dict[str, bo
     if mode == "ask":
         return "deny"
     if mode == "plan":
+        if tool_name == "run_terminal":
+            return "allow" if auto_approve.get(cat, True) else "ask_user"
         if cat in ("edit_files", "execute_commands"):
             return "deny"
         return "allow" if auto_approve.get(cat, True) else "ask_user"
@@ -327,6 +330,7 @@ async def execute_single_tool(
     args: Dict[str, Any],
     workspace_path: Optional[str],
     ram_profile: Optional[Dict[str, Any]] = None,
+    read_only_terminal: bool = False,
 ) -> Dict[str, Any]:
     cat = TOOL_CATEGORY_MAP.get(tool_name)
     if not cat:
@@ -366,7 +370,7 @@ async def execute_single_tool(
     if tool_name == "replace_in_file":
         return tool_replace_in_file(ws, args.get("file_path", ""), args.get("old_text", ""), args.get("new_text", ""))
     if tool_name == "run_terminal":
-        return tool_run_terminal(ws, args.get("command", ""), int(args.get("timeout_sec", 25)))
+        return tool_run_terminal(ws, args.get("command", ""), int(args.get("timeout_sec", 25)), read_only=read_only_terminal)
     if tool_name == "code_outline_and_check":
         return tool_code_outline_and_check(ws, args.get("file_path", ""))
     if tool_name == "inspect_workspace_image":

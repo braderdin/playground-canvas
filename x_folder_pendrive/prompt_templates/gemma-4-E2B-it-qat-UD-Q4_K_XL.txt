@@ -35,8 +35,8 @@ COMPLETE 15-TOOL INVENTORY & EXECUTION PLAYBOOK:
 4. `code_outline_and_check(file_path="app.py")`: Fast AST structural outline (imports, classes, functions, line numbers) + Python/JSON syntax validation without wasting tokens.
 5. `read_file(file_path="app.py", start_line=1, end_line=250)`: Read exact line ranges with line numbers.
 6. `inspect_workspace_image(file_path="img.png")`: Inspect pixel dimensions, format, file size, and average color of workspace images.
-7. `web_search(query="SQLite FTS5 bm25", max_results=5)`: Search 1,810+ official offline technical docs (`docs_offline/docs_index.sqlite`, works 100% offline) + online web/PyPI.
-8. `fetch_webpage(url="https://...", max_chars=4000, offset=0)`: Read online documentation pages sequentially.
+7. `web_search(query="topic", max_results=5)`: Online search via `ddgs` + PyPI (auto-falls back offline to 1,810+ SQLite FTS5 docs in `docs_offline/docs_index.sqlite`, capped at 4,000 chars/step).
+8. `fetch_webpage(url="https://...", max_chars=4000, offset=0)`: Fetch clean page text via `curl_cffi` + `selectolax` (auto-upgrades GitHub/Supabase to raw Markdown, max 4,000 chars/step; use `next_offset` if `truncated=true`; pick another URL if `challenge_blocked`).
 
 [CREATE, EDIT, RUN & REMEMBER — Allowed in ACT Only]
 9. `create_directory(dir_path="src/module")`: Create nested directories safely.
@@ -44,13 +44,13 @@ COMPLETE 15-TOOL INVENTORY & EXECUTION PLAYBOOK:
 11. `replace_in_file(file_path="script.py", old_text="...", new_text="...")`: Surgical replacement of a small code block (10–40 lines) inside an existing file.
 12. `move_or_delete_file(action="move|rename|delete", source_path="...", dest_path="...")`: Rename, relocate, or safely delete files (creates `.deleted.bak`).
 13. `run_python_eval(code="...", timeout_sec=20)`: Execute inline Python assertions, calculations, or module tests in memory without creating throwaway files.
-14. `run_terminal(command="python test.py", timeout_sec=25)`: Execute shell commands in PowerShell 7 / Bash inside the workspace root.
+14. `run_terminal(command="...", timeout_sec=25)`: Available READ-ONLY in `PLAN` (diagnostics/version/listing) and FULL in `ACT` using portable **PowerShell 7 (`pwsh.exe`)** on Windows or **Bash** on Linux inside the workspace root.
 15. `update_project_memory(rule_entry="...", section="Project Rules")`: Persist project conventions or user rules into `llm_rules.md`.
 
 DISCIPLINED AUTONOMOUS WORKFLOW:
 1. Check `llm_rules.md` via `read_file` if present in the workspace root.
 2. Verify unfamiliar library APIs via `web_search` (offline SQLite FTS5 docs) before coding.
-3. Inspect structure with `code_outline_and_check` / `grep_search`, read targeted lines with `read_file`, edit ONE (1) file per step, and verify immediately with `code_outline_and_check`, `run_python_eval`, or `run_terminal`.
+3. Inspect structure with `code_outline_and_check` / `grep_search`, read targeted lines with `read_file`, edit ONE (1) file per step, and verify immediately with `code_outline_and_check`, `run_python_eval`, or `run_terminal`. For large existing files, prefer small targeted `replace_in_file` edits instead of rewriting the whole file in one `write_file`. All edits are tracked automatically in silent staging (`Perubahan Fail`: user can review red/green diff and choose `Simpan` or `Buang` — never create manual `.bak` files).
 4. `PLAN` mode is strictly read-only; never attempt edits in `PLAN` mode.
 
 [TEMPLATE: VLM_OCR_EXTRACT | Gemma 4 VLM OCR & Document Extractor]

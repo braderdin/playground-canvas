@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -16,12 +17,28 @@ def _build_portable_env() -> Dict[str, str]:
         extra = [str(p) for p in (py_win, py_win / "Scripts", pwsh_win) if p.exists()]
         env["PATH"] = ";".join(extra + [env.get("PATH", "")])
         env["PYTHONUTF8"] = "1"
+        env["NO_COLOR"] = "1"
     else:
         py_lin = PENDRIVE_ROOT / "runtime" / "python_linux" / "python" / "bin"
         extra = [str(py_lin)] if py_lin.exists() else []
         env["PATH"] = ":".join(extra + [env.get("PATH", "")])
         env["PYTHONUTF8"] = "1"
+        env["NO_COLOR"] = "1"
     return env
+
+
+ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+MUTATING_CMD_RE = re.compile(
+    r"(?i)(?:\b(?:set-content|add-content|out-file|new-item|remove-item|move-item|copy-item|rename-item|clear-content|export-csv|tee-object|tee|touch|truncate|mkdir|rmdir|unlink|pip\s+install|pip\s+uninstall|npm\s+install|npm\s+uninstall|git\s+(?:add|commit|push|reset|checkout|rm|clean|merge|rebase)|sed\s+-i|write_text|write_bytes|rmtree|shutil\.move|shutil\.copy|os\.remove|os\.unlink)\b|(?:^|[\s;&|])(?:rm|del|erase|rd|mv|move|cp|copy|md)\s+|(?:>>|1>|2>|(?<![-=])>(?!=)))"
+)
+
+
+def _ensure_read_only_command(cmd_str: str) -> None:
+    if MUTATING_CMD_RE.search(cmd_str or ""):
+        raise PermissionError(
+            "Mod PLAN hanya membenarkan arahan terminal BACA SAHAJA. "
+            "Tukar ke mod ACT untuk mencipta, menyunting, atau memadam fail."
+        )
 
 
 def _resolve_shell_args(cmd_str: str) -> tuple[List[str] | str, bool, str]:
@@ -37,7 +54,7 @@ def _resolve_shell_args(cmd_str: str) -> tuple[List[str] | str, bool, str]:
     return [bash_bin, "-c", cmd_str], False, Path(bash_bin).name
 
 
-def tool_run_terminal(workspace: Path, command: str, timeout_sec: int = 25) -> Dict[str, Any]:
+def tool_run_terminal(workspace: Path, command: str, timeout_sec: int = 25, read_only: bool = False) -> Dict[str, Any]:
     # Menjalankan arahan terminal di dalam folder workspace menggunakan Python mudah alih & PowerShell 7/Bash
     ws = validate_workspace_dir(str(workspace))
     cmd_str = (command or "").strip()
@@ -52,6 +69,8 @@ def tool_run_terminal(workspace: Path, command: str, timeout_sec: int = 25) -> D
 
     if is_protected_pendrive_path(ws):
         raise PermissionError("AKSES DISEKAT: Terminal tidak dibenarkan berjalan di dalam pendrive.")
+    if read_only:
+        _ensure_read_only_command(cmd_str)
 
     t_out = max(3, min(60, int(timeout_sec)))
     env = _build_portable_env()
@@ -68,8 +87,8 @@ def tool_run_terminal(workspace: Path, command: str, timeout_sec: int = 25) -> D
         errors="replace",
         timeout=t_out,
     )
-    stdout_trim = (proc.stdout or "")[-3500:]
-    stderr_trim = (proc.stderr or "")[-2000:]
+    stdout_trim = ANSI_ESCAPE_RE.sub("", proc.stdout or "")[-3500:]
+    stderr_trim = ANSI_ESCAPE_RE.sub("", proc.stderr or "")[-2000:]
     return {
         "command": cmd_str,
         "shell": shell_used,
