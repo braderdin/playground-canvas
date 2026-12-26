@@ -40,6 +40,12 @@ from app.tools.sandbox import (
     translate_user_path,
     validate_workspace_dir,
 )
+from app.tools.staging import (
+    discard_staged,
+    get_staged_diff,
+    keep_staged,
+    list_staged_changes,
+)
 
 APP_DIR = ROOT_DIR / "app"
 WEBUI_DIR = APP_DIR / "webui"
@@ -1650,6 +1656,68 @@ async def api_stop_task(task_id: str):
     if t.status == "queued":
         t.status = "stopped"
     return {"status": "stopping", "task_id": task_id}
+
+
+class StagingActionReq(BaseModel):
+    path: Optional[str] = None
+    all: bool = False
+
+
+@app.get("/api/staging/list")
+async def api_staging_list():
+    # Pulangkan senarai fail yang diubah sementara menunggu keputusan Simpan / Buang
+    if not manager.active_workspace:
+        return {"count": 0, "total_added": 0, "total_removed": 0, "items": []}
+    try:
+        ws = validate_workspace_dir(manager.active_workspace)
+        items = list_staged_changes(ws)
+    except Exception:
+        return {"count": 0, "total_added": 0, "total_removed": 0, "items": []}
+    return {
+        "count": len(items),
+        "total_added": sum(int(x.get("added", 0)) for x in items),
+        "total_removed": sum(int(x.get("removed", 0)) for x in items),
+        "items": items,
+    }
+
+
+@app.get("/api/staging/diff")
+async def api_staging_diff(rel_path: str):
+    if not manager.active_workspace:
+        raise HTTPException(status_code=400, detail="Tiada folder workspace aktif.")
+    ws = validate_workspace_dir(manager.active_workspace)
+    try:
+        return get_staged_diff(ws, rel_path)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/staging/keep")
+async def api_staging_keep(req: StagingActionReq):
+    if not manager.active_workspace:
+        raise HTTPException(status_code=400, detail="Tiada folder workspace aktif.")
+    if not req.all and not (req.path or "").strip():
+        raise HTTPException(status_code=400, detail="Nyatakan laluan fail atau tetapkan all=true.")
+    ws = validate_workspace_dir(manager.active_workspace)
+    try:
+        return keep_staged(ws, rel_path=None if req.all else req.path)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/staging/discard")
+async def api_staging_discard(req: StagingActionReq):
+    if not manager.active_workspace:
+        raise HTTPException(status_code=400, detail="Tiada folder workspace aktif.")
+    if not req.all and not (req.path or "").strip():
+        raise HTTPException(status_code=400, detail="Nyatakan laluan fail atau tetapkan all=true.")
+    ws = validate_workspace_dir(manager.active_workspace)
+    try:
+        return discard_staged(ws, rel_path=None if req.all else req.path)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 def _launch_default_browser_when_ready(port: int) -> None:

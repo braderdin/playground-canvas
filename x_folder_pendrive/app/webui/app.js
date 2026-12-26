@@ -1743,3 +1743,212 @@ bindSliders();
 setAgentMode("ask");
 refreshStatus();
 setInterval(refreshStatus, 2500);
+
+
+// === SEMAKAN PERUBAHAN FAIL (STAGING DIFF: SIMPAN / BUANG) ===
+const stagingState = { items: /** @type {any[]} */ ([]), selectedPath: /** @type {string | null} */ (null) };
+
+/** @param {string} status */
+function _stagingStatusLabel(status) {
+  if (status === "created") return "BARU";
+  if (status === "deleted") return "DIPADAM";
+  return "DIUBAH";
+}
+
+/** @param {any} data */
+function _renderStagingBar(data) {
+  const count = Number(data.count || 0);
+  const add = Number(data.total_added || 0);
+  const rem = Number(data.total_removed || 0);
+  const btn = $("btnOpenStaging");
+  if (!btn) return;
+  $("stagingCountBadge").textContent = String(count);
+  if (count > 0) {
+    btn.classList.add("has-changes");
+    $("stagingDeltaMeta").textContent = `+${add} / -${rem}`;
+  } else {
+    btn.classList.remove("has-changes");
+    $("stagingDeltaMeta").textContent = "Tiada perubahan";
+  }
+}
+
+async function refreshStagingCount() {
+  try {
+    const res = await fetch("/api/staging/list");
+    if (!res.ok) return null;
+    const data = await res.json();
+    stagingState.items = data.items || [];
+    _renderStagingBar(data);
+    return data;
+  } catch (_) {
+    return null;
+  }
+}
+
+/** @param {string} diffText */
+function _renderStagingDiff(diffText) {
+  const box = $("stagingDiffBox");
+  box.innerHTML = "";
+  const text = diffText || "";
+  if (!text.trim()) {
+    const empty = document.createElement("div");
+    empty.className = "muted";
+    empty.style.padding = "12px";
+    empty.textContent = "Tiada perbezaan teks untuk dipaparkan.";
+    box.appendChild(empty);
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  text.split("\n").forEach((/** @type {string} */ ln) => {
+    const div = document.createElement("div");
+    div.className = "diff-line ";
+    if (ln.startsWith("+++") || ln.startsWith("---")) {
+      div.className += "diff-line-meta";
+    } else if (ln.startsWith("@@")) {
+      div.className += "diff-line-hunk";
+    } else if (ln.startsWith("+")) {
+      div.className += "diff-line-add";
+    } else if (ln.startsWith("-")) {
+      div.className += "diff-line-del";
+    } else {
+      div.className += "diff-line-ctx";
+    }
+    div.textContent = ln || " ";
+    frag.appendChild(div);
+  });
+  box.appendChild(frag);
+}
+
+/** @param {string} relPath */
+async function loadStagingDiff(relPath) {
+  stagingState.selectedPath = relPath;
+  $("stagingActivePath").textContent = relPath;
+  $("btnStagingKeepOne").disabled = !relPath;
+  $("btnStagingDiscardOne").disabled = !relPath;
+  $("stagingDiffBox").innerHTML = '<div class="muted" style="padding:12px;">Memuatkan diff...</div>';
+
+  document.querySelectorAll(".staging-item").forEach((el) => {
+    el.classList.toggle("active", el.getAttribute("data-path") === relPath);
+  });
+
+  try {
+    const res = await fetch(`/api/staging/diff?rel_path=${encodeURIComponent(relPath)}`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      $("stagingDiffBox").innerHTML = `<div class="muted" style="padding:12px;">Gagal memuatkan diff: ${err.detail || res.status}</div>`;
+      return;
+    }
+    const data = await res.json();
+    _renderStagingDiff(data.diff);
+  } catch (e) {
+    $("stagingDiffBox").innerHTML = `<div class="muted" style="padding:12px;">Ralat rangkaian semasa memuatkan diff.</div>`;
+  }
+}
+
+async function renderStagingModalContent() {
+  const data = await refreshStagingCount();
+  const listEl = $("stagingFileList");
+  const items = (data && data.items) || [];
+  const totalAdd = Number((data && data.total_added) || 0);
+  const totalRem = Number((data && data.total_removed) || 0);
+  $("stagingModalSummary").textContent = `${items.length} fail menunggu kelulusan (+${totalAdd} / -${totalRem})`;
+  $("btnStagingKeepAll").disabled = items.length === 0;
+  $("btnStagingDiscardAll").disabled = items.length === 0;
+
+  listEl.innerHTML = "";
+  if (items.length === 0) {
+    stagingState.selectedPath = null;
+    $("stagingActivePath").textContent = "Semua perubahan telah diselesaikan.";
+    $("btnStagingKeepOne").disabled = true;
+    $("btnStagingDiscardOne").disabled = true;
+    $("stagingDiffBox").innerHTML = '<div class="muted" style="padding:12px;">Tiada perubahan fail sementara.</div>';
+    listEl.innerHTML = '<p class="muted" style="margin:6px;">Tiada perubahan fail sementara.</p>';
+    return;
+  }
+
+  items.forEach((/** @type {any} */ it) => {
+    const row = document.createElement("div");
+    row.className = "staging-item";
+    row.setAttribute("data-path", it.rel_path);
+
+    const pathEl = document.createElement("div");
+    pathEl.className = "staging-item-path";
+    pathEl.textContent = it.rel_path;
+
+    const metaEl = document.createElement("div");
+    metaEl.className = "staging-item-meta";
+
+    const badge = document.createElement("span");
+    badge.className = `staging-badge ${it.status || "modified"}`;
+    badge.textContent = _stagingStatusLabel(it.status);
+
+    const counts = document.createElement("span");
+    counts.innerHTML = `<span class="staging-diff-add-num">+${it.added || 0}</span> <span class="staging-diff-del-num">-${it.removed || 0}</span>`;
+
+    metaEl.appendChild(badge);
+    metaEl.appendChild(counts);
+    row.appendChild(pathEl);
+    row.appendChild(metaEl);
+    row.addEventListener("click", () => loadStagingDiff(it.rel_path));
+    listEl.appendChild(row);
+  });
+
+  const keepSel = items.some((/** @type {any} */ x) => x.rel_path === stagingState.selectedPath)
+    ? stagingState.selectedPath
+    : items[0].rel_path;
+  loadStagingDiff(keepSel);
+}
+
+/**
+ * @param {string} endpoint
+ * @param {any} payload
+ * @param {boolean} isDiscard
+ */
+async function runStagingAction(endpoint, payload, isDiscard) {
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    alert(`Gagal memproses perubahan fail: ${err.detail || res.status}`);
+    return;
+  }
+  await renderStagingModalContent();
+  if (isDiscard && $("btnRefreshTree")) {
+    $("btnRefreshTree").click();
+  }
+}
+
+$("btnOpenStaging").addEventListener("click", () => {
+  $("stagingModal").classList.remove("hidden");
+  renderStagingModalContent();
+});
+$("btnCloseStagingModal").addEventListener("click", () => {
+  $("stagingModal").classList.add("hidden");
+});
+$("stagingModal").addEventListener("click", (/** @type {MouseEvent} */ e) => {
+  if (e.target === $("stagingModal")) $("stagingModal").classList.add("hidden");
+});
+$("btnStagingRefresh").addEventListener("click", renderStagingModalContent);
+$("btnStagingKeepOne").addEventListener("click", () => {
+  if (!stagingState.selectedPath) return;
+  runStagingAction("/api/staging/keep", { path: stagingState.selectedPath, all: false }, false);
+});
+$("btnStagingDiscardOne").addEventListener("click", () => {
+  if (!stagingState.selectedPath) return;
+  if (!confirm(`Buang perubahan dan pulihkan fail asal?\n${stagingState.selectedPath}`)) return;
+  runStagingAction("/api/staging/discard", { path: stagingState.selectedPath, all: false }, true);
+});
+$("btnStagingKeepAll").addEventListener("click", () => {
+  if (!confirm("Simpan semua perubahan fail semasa?")) return;
+  runStagingAction("/api/staging/keep", { all: true }, false);
+});
+$("btnStagingDiscardAll").addEventListener("click", () => {
+  if (!confirm("Buang SEMUA perubahan dan pulihkan semua fail ke versi asal?")) return;
+  runStagingAction("/api/staging/discard", { all: true }, true);
+});
+
+refreshStagingCount();
+setInterval(refreshStagingCount, 3000);

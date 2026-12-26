@@ -298,6 +298,15 @@
         <div id="queueList" class="queue-list"></div>
       </section>
 
+      <!-- BUTANG SEMAKAN PERUBAHAN FAIL (NO. 2) -->
+      <button type="button" id="btnOpenStaging" class="staging-bar-btn" title="Semak, bandingkan diff merah/hijau, dan pilih Simpan atau Buang perubahan fail">
+        <span class="staging-bar-left">
+          <span>Perubahan Fail</span>
+          <span class="badge" id="stagingCountBadge">0</span>
+        </span>
+        <span class="staging-bar-meta" id="stagingDeltaMeta">Tiada perubahan</span>
+      </button>
+
       <!-- ZON 2: SENARAI FOLDER & FAIL WORKSPACE -->
       <section class="card half-h">
         <div class="q-head">
@@ -390,6 +399,42 @@
       <div class="btn-row" style="justify-content:flex-end;margin-top:12px;">
         <button type="button" id="btnLowRamChooseLight" class="btn-primary">Pilih Model Ringan (&le;4B)</button>
         <button type="button" id="btnLowRamProceed" class="btn-mini">Teruskan Juga</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 6: SEMAKAN PERUBAHAN FAIL (DIFF MERAH/HIJAU + SIMPAN / BUANG) -->
+  <div id="stagingModal" class="modal-backdrop hidden">
+    <div class="modal-box staging-modal-box">
+      <div class="q-head" style="gap:8px;flex-wrap:wrap;">
+        <div>
+          <h2 style="margin:0;">Semakan Perubahan Fail</h2>
+          <span class="muted" id="stagingModalSummary">0 fail menunggu kelulusan</span>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <button type="button" id="btnStagingRefresh" class="btn-mini">Muat Semula</button>
+          <button type="button" id="btnStagingKeepAll" class="btn-primary btn-xs">Simpan Semua</button>
+          <button type="button" id="btnStagingDiscardAll" class="btn-danger btn-xs">Buang Semua</button>
+          <button type="button" id="btnCloseStagingModal" class="btn-mini">Tutup</button>
+        </div>
+      </div>
+
+      <div class="staging-layout">
+        <div class="staging-file-list" id="stagingFileList">
+          <p class="muted" style="margin:6px;">Tiada perubahan fail sementara.</p>
+        </div>
+        <div class="staging-diff-pane">
+          <div class="staging-diff-head">
+            <span id="stagingActivePath" class="staging-active-path">Pilih fail di sebelah kiri untuk melihat diff</span>
+            <div style="display:flex;gap:6px;" id="stagingFileActions">
+              <button type="button" id="btnStagingKeepOne" class="btn-primary btn-xs" disabled>Simpan</button>
+              <button type="button" id="btnStagingDiscardOne" class="btn-danger btn-xs" disabled>Buang</button>
+            </div>
+          </div>
+          <div id="stagingDiffBox" class="staging-diff-box">
+            <div class="muted" style="padding:12px;">Tiada pratonton diff dipilih.</div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

@@ -604,3 +604,159 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+
+/* BUTANG & MODAL SEMAKAN PERUBAHAN FAIL (STAGING DIFF) */
+.staging-bar-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.staging-bar-btn:hover {
+  border-color: var(--accent);
+  background: #142033;
+}
+.staging-bar-btn.has-changes {
+  border-color: #3b82f6;
+  background: rgba(59, 130, 246, 0.12);
+}
+.staging-bar-btn.has-changes #stagingCountBadge {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #60a5fa;
+}
+.staging-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.staging-bar-meta {
+  font-size: 10px;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: nowrap;
+}
+.staging-modal-box {
+  width: 1040px;
+  max-width: 96vw;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+}
+.staging-layout {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: 310px 1fr;
+  gap: 10px;
+  min-height: 420px;
+  max-height: 68vh;
+}
+.staging-file-list {
+  background: #0b1019;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.staging-item {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.staging-item:hover { border-color: #475569; }
+.staging-item.active {
+  border-color: var(--accent);
+  background: rgba(59, 130, 246, 0.12);
+}
+.staging-item-path {
+  font-size: 11px;
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  word-break: break-all;
+}
+.staging-item-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+}
+.staging-badge {
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-weight: 700;
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+}
+.staging-badge.created { background: rgba(34, 197, 94, 0.2); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.45); }
+.staging-badge.modified { background: rgba(245, 158, 11, 0.2); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.45); }
+.staging-badge.deleted { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+.staging-diff-add-num { color: #4ade80; font-family: monospace; }
+.staging-diff-del-num { color: #f87171; font-family: monospace; }
+.staging-diff-pane {
+  background: #080c13;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+.staging-diff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  background: #0f1623;
+  border-bottom: 1px solid var(--border);
+}
+.staging-active-path {
+  font-size: 11px;
+  color: #cbd5e1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.staging-diff-box {
+  flex: 1;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  padding: 6px 0;
+}
+.diff-line {
+  padding: 0 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.diff-line-add { background: rgba(34, 197, 94, 0.16); color: #bbf7d0; }
+.diff-line-del { background: rgba(239, 68, 68, 0.18); color: #fecaca; }
+.diff-line-hunk { background: rgba(56, 189, 248, 0.12); color: #7dd3fc; font-weight: 600; }
+.diff-line-meta { color: #94a3b8; font-weight: 600; }
+.diff-line-ctx { color: #cbd5e1; }
+
+@media (max-width: 900px) {
+  .staging-layout { grid-template-columns: 1fr; }
+}

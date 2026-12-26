@@ -13,6 +13,7 @@ from app.tools.sandbox import (
     resolve_sandbox_target,
     validate_workspace_dir,
 )
+from app.tools.staging import snapshot_before_mutation
 
 
 def tool_create_directory(workspace: Path, dir_path: str) -> Dict[str, Any]:
@@ -52,13 +53,12 @@ def tool_move_or_delete_file(
                 )
             src.rmdir()
             return {"status": "deleted_empty_dir", "target": src_clean}
-        bak = src.with_name(src.name + ".deleted.bak")
-        shutil.copy2(src, bak)
+        snapshot_before_mutation(workspace, src, action="delete")
         src.unlink()
         return {
             "status": "deleted_file",
             "deleted": src_clean,
-            "backup": bak.relative_to(workspace).as_posix(),
+            "staged_backup": True,
         }
 
     dst_clean = (dest_path or "").strip().lstrip("@")
@@ -66,6 +66,9 @@ def tool_move_or_delete_file(
         raise ValueError("dest_path wajib diisi untuk tindakan 'move' atau 'rename'.")
     dst = resolve_sandbox_target(workspace, dst_clean, allow_nonexistent=True)
     dst.parent.mkdir(parents=True, exist_ok=True)
+    if src.is_file():
+        snapshot_before_mutation(workspace, src, action="delete")
+        snapshot_before_mutation(workspace, dst, action="write")
     shutil.move(str(src), str(dst))
     return {
         "status": f"{act}_ok",

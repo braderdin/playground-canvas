@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from app.tools.sandbox import resolve_sandbox_target
+from app.tools.staging import snapshot_before_mutation
 
 LEAKED_THINK_RE = re.compile(
     r"(<\|channel>thought.*?<channel\|>|<think>.*?</think>|<\|think\|>)",
@@ -30,16 +31,13 @@ def _strip_line_prefixes(block: str) -> str:
 
 def tool_write_file(workspace: Path, file_path: str, content: str) -> Dict[str, Any]:
     file_path = (file_path or "").strip().lstrip("@")
-    # Menulis atau mencipta fail baharu di dalam workspace (dengan sandaran .bak jika fail wujud)
+    # Menulis atau mencipta fail baharu di dalam workspace (dengan snapshot senyap ke staging)
     target = resolve_sandbox_target(workspace, file_path, allow_nonexistent=True)
     target.parent.mkdir(parents=True, exist_ok=True)
     clean_content = _sanitize_code_content(content)
 
-    backed_up = False
-    if target.exists() and target.is_file():
-        bak_path = target.with_name(target.name + ".bak")
-        shutil.copy2(target, bak_path)
-        backed_up = True
+    backed_up = target.exists() and target.is_file()
+    snapshot_before_mutation(workspace, target, action="write")
 
     target.write_text(clean_content, encoding="utf-8")
     return {
@@ -52,7 +50,7 @@ def tool_write_file(workspace: Path, file_path: str, content: str) -> Dict[str, 
 
 def tool_replace_in_file(workspace: Path, file_path: str, old_text: str, new_text: str) -> Dict[str, Any]:
     file_path = (file_path or "").strip().lstrip("@")
-    # Menggantikan blok teks tepat di dalam fail sedia ada (dengan sandaran .bak & normalisasi baris)
+    # Menggantikan blok teks tepat di dalam fail sedia ada (dengan snapshot senyap staging & normalisasi baris)
     target = resolve_sandbox_target(workspace, file_path, allow_nonexistent=False)
     if not target.is_file():
         raise FileNotFoundError(f"Fail tidak ditemui: {file_path}")
@@ -82,8 +80,7 @@ def tool_replace_in_file(workspace: Path, file_path: str, old_text: str, new_tex
         merged_lines = orig_lines[:match_idx] + clean_new.split("\n") + orig_lines[match_idx + n_old :]
         updated = "\n".join(merged_lines)
 
-    bak_path = target.with_name(target.name + ".bak")
-    shutil.copy2(target, bak_path)
+    snapshot_before_mutation(workspace, target, action="write")
     target.write_text(updated, encoding="utf-8")
     return {
         "status": "replaced",
