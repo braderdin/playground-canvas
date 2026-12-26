@@ -1468,8 +1468,11 @@ async function sendPrompt() {
       if (st.tool_logs && st.tool_logs.length > 0) {
         liveHtml += renderTerminalConsoleHtml(st.tool_logs);
       }
-      const liveText = (currentMode === "ask" && st.answer) ? st.answer : stepLabel;
-      liveHtml += `<div>${escapeHtml(liveText)}</div>`;
+      if (st.answer) {
+        liveHtml += `<div class="muted" style="font-size:11px;margin-bottom:4px;">${escapeHtml(stepLabel)}</div><div>${escapeHtml(st.answer)}</div>`;
+      } else {
+        liveHtml += `<div>${escapeHtml(stepLabel)}</div>`;
+      }
       bodyEl.innerHTML = liveHtml;
       $("chatStream").scrollTop = $("chatStream").scrollHeight;
     } else if (st.status === "awaiting_approval" && st.pending_tool) {

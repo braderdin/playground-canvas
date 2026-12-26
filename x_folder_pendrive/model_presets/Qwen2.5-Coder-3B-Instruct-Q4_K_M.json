@@ -1,0 +1,72 @@
+{
+  "short_name": "Qwen2.5-Coder-3B",
+  "think_tag": "",
+  "supports_thinking": false,
+  "supports_mtp": false,
+  "supports_vision": false,
+  "allowed_modes": ["plan", "act"],
+  "default_mode": "plan",
+  "default_preset": "qwen25c3b_agent_025",
+  "presets": {
+    "qwen25c3b_sampling_070": {
+      "label": "Sampling Asal (0.70)",
+      "temperature": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "repeat_penalty": 1.1,
+      "presence_penalty": 0.0,
+      "max_tokens": 4096,
+      "thinking_mode": false
+    },
+    "qwen25c3b_strict_005": {
+      "label": "Audit Ketat (0.05)",
+      "temperature": 0.05,
+      "top_p": 0.75,
+      "top_k": 10,
+      "repeat_penalty": 1.05,
+      "presence_penalty": 0.0,
+      "max_tokens": 4096,
+      "thinking_mode": false
+    },
+    "qwen25c3b_debug_015": {
+      "label": "Debug / Patch (0.15)",
+      "temperature": 0.15,
+      "top_p": 0.8,
+      "top_k": 15,
+      "repeat_penalty": 1.05,
+      "presence_penalty": 0.0,
+      "max_tokens": 4096,
+      "thinking_mode": false
+    },
+    "qwen25c3b_agent_025": {
+      "label": "Ejen Koding (0.25)",
+      "temperature": 0.25,
+      "top_p": 0.8,
+      "top_k": 20,
+      "repeat_penalty": 1.05,
+      "presence_penalty": 0.0,
+      "max_tokens": 6144,
+      "thinking_mode": false
+    },
+    "qwen25c3b_refactor_040": {
+      "label": "Refaktor (0.40)",
+      "temperature": 0.4,
+      "top_p": 0.8,
+      "top_k": 20,
+      "repeat_penalty": 1.08,
+      "presence_penalty": 0.0,
+      "max_tokens": 4096,
+      "thinking_mode": false
+    },
+    "qwen25c3b_explain_055": {
+      "label": "Analisis DBP (0.55)",
+      "temperature": 0.55,
+      "top_p": 0.8,
+      "top_k": 20,
+      "repeat_penalty": 1.1,
+      "presence_penalty": 0.0,
+      "max_tokens": 4096,
+      "thinking_mode": false
+    }
+  }
+}
