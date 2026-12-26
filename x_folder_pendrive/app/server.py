@@ -935,6 +935,17 @@ class EngineManager:
         tool_fail_streak: Dict[str, int] = {}
         consecutive_sig = ""
         consecutive_count = 0
+        unresolved_failure: Optional[Dict[str, str]] = None
+        auto_recovery_count = 0
+        max_auto_recovery = 2
+        if mode != "ask":
+            try:
+                from app.tools.skill_memory import format_skill_hints
+                skill_note = format_skill_hints(task.prompt)
+                if skill_note:
+                    messages.append({"role": "system", "content": skill_note})
+            except Exception:
+                pass
 
         async with httpx.AsyncClient(timeout=300.0) as client:
             for step_idx in range(1, max_steps + 1):
@@ -1070,6 +1081,26 @@ class EngineManager:
                     break
 
                 if not parsed_calls or mode == "ask":
+                    if (
+                        mode != "ask"
+                        and unresolved_failure
+                        and auto_recovery_count < max_auto_recovery
+                        and step_idx < max_steps
+                    ):
+                        auto_recovery_count += 1
+                        if parsed_text:
+                            messages.append({"role": "assistant", "content": parsed_text})
+                        messages.append({
+                            "role": "user",
+                            "content": (
+                                f"[RECOVERY REQUIRED {auto_recovery_count}/{max_auto_recovery}] "
+                                f"Tool `{unresolved_failure['tool']}` previously failed with: "
+                                f"{unresolved_failure['summary']}. "
+                                "Do NOT claim completion yet. Inspect the target file or error first "
+                                "(read_file / list_dir), fix the root issue, and verify using a tool."
+                            ),
+                        })
+                        continue
                     clean_answer = parsed_text
                     break
 
@@ -1166,11 +1197,57 @@ class EngineManager:
 
                         if has_exec_failure:
                             tool_fail_streak[t_name] = tool_fail_streak.get(t_name, 0) + 1
+                            err_snip = str(
+                                tool_res.get("error")
+                                or tool_res.get("stderr")
+                                or tool_res.get("stdout")
+                                or f"returncode={tool_res.get('returncode')}"
+                            ).strip().replace("\n", " ")[:180]
+                            unresolved_failure = {
+                                "tool": t_name,
+                                "target": str(t_args.get("path") or t_args.get("rel_path") or t_args.get("command") or "")[:100],
+                                "summary": err_snip,
+                            }
                         else:
                             tool_fail_streak[t_name] = 0
+                            if unresolved_failure and (
+                                t_name == unresolved_failure["tool"]
+                                or t_name in ("write_file", "replace_in_file", "run_terminal")
+                            ):
+                                try:
+                                    from app.tools.skill_memory import record_skill
+                                    record_skill(
+                                        tool_name=t_name,
+                                        category=f"recovered_{unresolved_failure['tool']}",
+                                        recipe=(
+                                            f"After {unresolved_failure['tool']} failed, inspected/adjusted approach "
+                                            f"and succeeded with {t_name}."
+                                        ),
+                                        context_text=f"{unresolved_failure['target']} {unresolved_failure['summary']}",
+                                    )
+                                except Exception:
+                                    pass
+                                unresolved_failure = None
 
-                        # Suntikan arahan Bahasa Inggeris selepas 3-4 kali ulangan arahan sama atau cara sama yang gagal
+                        # Suntikan arahan Bahasa Inggeris selepas ralat pertama (ringan) atau 3-4 kali ulangan gagal (tegas)
                         fail_streak = tool_fail_streak.get(t_name, 0)
+                        if isinstance(tool_res, dict) and fail_streak == 1 and has_exec_failure:
+                            if t_name == "replace_in_file":
+                                tool_res["recovery_action"] = (
+                                    "First attempt failed. Do NOT claim the edit succeeded. "
+                                    "Call read_file on the target file first, copy the exact matching lines, "
+                                    "then retry replace_in_file with a smaller unique block (or write_file)."
+                                )
+                            elif t_name in ("write_file", "create_directory", "move_or_delete_file"):
+                                tool_res["recovery_action"] = (
+                                    "File operation failed. Verify the directory/path via list_dir first, "
+                                    "then adjust the path or payload and retry."
+                                )
+                            else:
+                                tool_res["recovery_action"] = (
+                                    "Command or tool failed. Inspect the error/stderr and source file first, "
+                                    "fix the root cause, then re-run to verify. Do NOT claim success yet."
+                                )
                         if isinstance(tool_res, dict) and (consecutive_count >= 3 or fail_streak >= 3):
                             tool_res["MANDATORY_STRATEGY_SWITCH"] = (
                                 f"SYSTEM INTERVENTION (Attempt {max(consecutive_count, fail_streak)}): "
