@@ -364,6 +364,49 @@ CONTEXT7_EXTRA_TOPICS_2: dict[str, list[tuple[str, list[str]]]] = {
 for _cat, _specs in CONTEXT7_EXTRA_TOPICS_2.items():
     CONTEXT7_TOPICS.setdefault(_cat, []).extend(_specs)
 
+CONTEXT7_CORE_LANG_TOPICS: dict[str, list[tuple[str, list[str]]]] = {
+    "Core_Python_Logic": [
+        ("python", ["tutorial control flow if for while break continue match case"]),
+        ("python", ["functions args kwargs lambda decorators closures scope"]),
+        ("python", ["list dict set comprehension generators yield iterators"]),
+        ("python", ["classes inheritance __init__ dunder methods properties oop"]),
+        ("python", ["exceptions try except else finally raise custom exception"]),
+        ("python", ["context manager with statement contextlib asynccontextmanager"]),
+        ("python", ["data structures list dict deque heap bisect sorting key"]),
+    ],
+    "Core_HTML_CSS_JS": [
+        ("mdn-web-docs", ["html semantic elements forms input validation accessibility"]),
+        ("mdn-web-docs", ["html tables buttons details dialog canvas svg attributes"]),
+        ("mdn-web-docs", ["css box model display position z-index overflow units"]),
+        ("mdn-web-docs", ["css selectors specificity cascade inheritance variables"]),
+        ("mdn-web-docs", ["javascript variables scope hoisting closures prototypes this"]),
+        ("mdn-web-docs", ["javascript array map filter reduce find sort spread destructuring"]),
+        ("mdn-web-docs", ["javascript promises async await try catch error handling fetch"]),
+        ("mdn-web-docs", ["javascript es modules import export classes json map set"]),
+        ("mdn-web-docs", ["javascript regex date intl numbers math string methods"]),
+    ],
+    "Core_TypeScript": [
+        ("typescript", ["everyday types annotations union literal type inference"]),
+        ("typescript", ["narrowing type guards discriminated unions instanceof in"]),
+        ("typescript", ["interfaces types extending generics constraints"]),
+        ("typescript", ["utility types partial required pick omit record readonly"]),
+        ("typescript", ["async promise typing error handling tsconfig strict mode"]),
+    ],
+    "Core_Other_Languages": [
+        ("go", ["goroutines channels select error handling slices maps structs"]),
+        ("rust", ["ownership borrowing lifetimes result option match traits"]),
+        ("cpp", ["smart pointers unique_ptr shared_ptr vector map lambdas raii"]),
+        ("bash", ["arrays loops conditionals functions parameter expansion quoting"]),
+        ("sql", ["select join group by having order by subquery cte case when"]),
+        ("php", ["arrays functions oop pdo prepared statements json error handling"]),
+        ("java", ["collections streams optional lambda records exception handling"]),
+        ("csharp", ["linq async await records pattern matching nullable reference types"]),
+    ],
+}
+
+for _cat, _specs in CONTEXT7_CORE_LANG_TOPICS.items():
+    CONTEXT7_TOPICS.setdefault(_cat, []).extend(_specs)
+
 # ---------------------------------------------------------------------------
 # Utiliti Konfigurasi & Persekitaran
 # ---------------------------------------------------------------------------
