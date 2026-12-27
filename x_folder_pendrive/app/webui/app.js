@@ -232,7 +232,7 @@ function computeThreadsForMode(mode, gpuOn) {
 }
 
 /**
- * Kira nilai pratonton GPU Layers (-ngl) mengikut VRAM (>=2500MB) dan saiz fail model
+ * Kira nilai pratonton GPU Layers (-ngl) mengikut VRAM (>=3000MB) dan saiz fail model
  * @param {boolean} gpuOn
  * @param {string} nglMode
  * @param {any} modelObj
@@ -242,7 +242,7 @@ function computeNglForMode(gpuOn, nglMode, modelObj) {
   if (nglMode === "auto") {
     const hw = state.hw || { vram_mb: 0 };
     const vramMb = Number(hw.vram_mb) || 0;
-    if (vramMb < 2500) return 0;
+    if (vramMb < 3000) return 0;
     const sizeGb = modelObj ? Number(modelObj.size_gb) || 2.5 : 2.5;
     const effCtx = Number($("ctxSelect").value) || 4096;
     const weightMb = sizeGb * 1024;
@@ -846,6 +846,18 @@ async function refreshStatus() {
       $("activeModelTitle").textContent = "Tiada model aktif";
     }
     updateCtxBadge(data.ctx_used || 0, data.ctx_max || Number($("ctxSelect").value) || 4096);
+    const scBadge = $("safetyCapBadge");
+    if (scBadge) {
+      const caps = Array.isArray(data.safety_caps) ? data.safety_caps : [];
+      if (caps.length > 0) {
+        scBadge.style.display = "inline-flex";
+        scBadge.textContent = caps.length > 1 ? `[SAFETY-CAP x${caps.length}]` : "[SAFETY-CAP]";
+        scBadge.title = caps.join("\n");
+      } else {
+        scBadge.style.display = "none";
+        scBadge.title = "";
+      }
+    }
 
     if (!state.initialized) {
       state.presets = data.presets;

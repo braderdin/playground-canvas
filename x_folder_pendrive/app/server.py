@@ -353,7 +353,7 @@ def detect_compute_hardware() -> Dict[str, Any]:
         )
         if nv.returncode == 0 and nv.stdout.strip():
             parts = [x.strip() for x in nv.stdout.strip().splitlines()[0].split(",")]
-            raw_gpu_name = f"NVIDIA {parts[0]}"
+            raw_gpu_name = parts[0] if parts[0].upper().startswith("NVIDIA") else f"NVIDIA {parts[0]}"
             vram_mb = int(float(parts[1])) if len(parts) > 1 and parts[1].replace(".", "", 1).isdigit() else 0
             if vram_mb >= 3000:
                 gpu_name = f"{raw_gpu_name} ({round(vram_mb / 1024, 1)} GB VRAM)"
@@ -561,6 +561,7 @@ class EngineManager:
         self.active_model: Optional[Dict[str, Any]] = None
         self.engine_status: str = "stopped"
         self.engine_error: str = ""
+        self.safety_caps: List[str] = []
         self.active_workspace: Optional[str] = None
 
         rec_tier = self.hw["recommended_ram_tier"]
@@ -825,6 +826,7 @@ class EngineManager:
                         r = await client.get(f"{LLAMA_BASE_URL}/health")
                         if r.status_code == 200:
                             self.engine_status = "ready"
+                            self.safety_caps = list(safety_caps)
                             await self.reset_kv_cache()
                             return {
                                 "status": "ready",
@@ -1604,6 +1606,7 @@ async def api_status():
     ]
     return {
         "hardware": manager.hw,
+        "safety_caps": manager.safety_caps if manager.engine_status == "ready" else [],
         "live_ram_used_gb": round((mem.total - mem.available) / (1024 ** 3), 2),
         "live_ram_avail_gb": round(mem.available / (1024 ** 3), 2),
         "presets": PRESETS,
