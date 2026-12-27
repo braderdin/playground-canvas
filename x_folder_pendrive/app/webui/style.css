@@ -760,3 +760,106 @@ button {
 @media (max-width: 900px) {
   .staging-layout { grid-template-columns: 1fr; }
 }
+
+
+/* === CUSTOM PROMPT TEMPLATES (+ BUTTON & MODAL) === */
+.sys-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.btn-tiny-plus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid #3b82f6;
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.btn-tiny-plus:hover {
+  background: #2563eb;
+  color: #ffffff;
+}
+.custom-prompt-modal-card {
+  width: min(760px, 94vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+}
+.cp-modal-body {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 12px;
+  margin-top: 10px;
+  min-height: 280px;
+}
+.cp-list-col {
+  border: 1px solid #1e293b;
+  border-radius: 8px;
+  background: #0b1220;
+  overflow-y: auto;
+  max-height: 360px;
+}
+.cp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+}
+.cp-item {
+  text-align: left;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: #111827;
+  color: #e2e8f0;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cp-item:hover {
+  border-color: #334155;
+}
+.cp-item.active {
+  border-color: #3b82f6;
+  background: rgba(37, 99, 235, 0.22);
+  color: #bfdbfe;
+}
+.cp-editor-col {
+  display: flex;
+  flex-direction: column;
+}
+.cp-editor-col input,
+.cp-editor-col textarea {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid #334155;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-family: inherit;
+}
+.cp-editor-col textarea {
+  resize: vertical;
+  min-height: 165px;
+}
+@media (max-width: 640px) {
+  .cp-modal-body {
+    grid-template-columns: 1fr;
+  }
+}

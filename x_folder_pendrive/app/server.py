@@ -56,6 +56,8 @@ LOGS_DIR.mkdir(parents=True, exist_ok=True)
 TMPL_DIR.mkdir(parents=True, exist_ok=True)
 MODEL_PRESETS_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = LOGS_DIR / "pocket_history.sqlite"
+CUSTOM_PROMPTS_DB = LOGS_DIR / "custom_prompts.sqlite"
+MAX_CUSTOM_PROMPTS = 10
 PRESETS = json.loads((APP_DIR / "presets.json").read_text(encoding="utf-8"))
 
 LLAMA_PORT = int(os.environ.get("LLAMA_INTERNAL_PORT", "18081"))
@@ -1799,6 +1801,90 @@ async def api_staging_keep(req: StagingActionReq):
         return keep_staged(ws, rel_path=None if req.all else req.path)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+
+class CustomPromptSaveReq(BaseModel):
+    id: Optional[int] = None
+    title: str
+    prompt: str
+
+
+class CustomPromptDeleteReq(BaseModel):
+    id: int
+
+
+def _init_custom_prompts_db() -> None:
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(CUSTOM_PROMPTS_DB) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS custom_prompts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                prompt TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            )
+            """
+        )
+        conn.commit()
+
+
+@app.get("/api/custom_prompts")
+async def api_custom_prompts_list():
+    _init_custom_prompts_db()
+    with sqlite3.connect(CUSTOM_PROMPTS_DB) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT id, title, prompt, created_at, updated_at FROM custom_prompts ORDER BY updated_at DESC, id DESC"
+        ).fetchall()
+    items = [dict(r) for r in rows]
+    return {"items": items, "count": len(items), "max": MAX_CUSTOM_PROMPTS}
+
+
+@app.post("/api/custom_prompts/save")
+async def api_custom_prompts_save(req: CustomPromptSaveReq):
+    _init_custom_prompts_db()
+    title = (req.title or "").strip()[:80]
+    prompt = (req.prompt or "").strip()[:8000]
+    if not title or not prompt:
+        raise HTTPException(status_code=400, detail="Nama template dan teks system prompt diperlukan.")
+    now = time.time()
+    with sqlite3.connect(CUSTOM_PROMPTS_DB) as conn:
+        if req.id is not None:
+            cur = conn.execute(
+                "UPDATE custom_prompts SET title = ?, prompt = ?, updated_at = ? WHERE id = ?",
+                (title, prompt, now, int(req.id)),
+            )
+            if cur.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Template pengguna tidak ditemui.")
+            saved_id = int(req.id)
+        else:
+            cnt = conn.execute("SELECT COUNT(*) FROM custom_prompts").fetchone()[0]
+            if cnt >= MAX_CUSTOM_PROMPTS:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Had maksimum {MAX_CUSTOM_PROMPTS} template pengguna telah dicapai. Sila padam atau sunting yang sedia ada.",
+                )
+            cur = conn.execute(
+                "INSERT INTO custom_prompts (title, prompt, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                (title, prompt, now, now),
+            )
+            saved_id = int(cur.lastrowid or 0)
+        conn.commit()
+    return {"status": "saved", "id": saved_id, "title": title}
+
+
+@app.post("/api/custom_prompts/delete")
+async def api_custom_prompts_delete(req: CustomPromptDeleteReq):
+    _init_custom_prompts_db()
+    with sqlite3.connect(CUSTOM_PROMPTS_DB) as conn:
+        cur = conn.execute("DELETE FROM custom_prompts WHERE id = ?", (int(req.id),))
+        conn.commit()
+    if cur.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Template pengguna tidak ditemui.")
+    return {"status": "deleted", "id": int(req.id)}
 
 
 @app.post("/api/staging/discard")

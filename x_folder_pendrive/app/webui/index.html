@@ -234,7 +234,7 @@
       </div>
 
       <details class="sys-box" open>
-        <summary>Template Prompt (.txt Model) & System Prompt</summary>
+        <summary class="sys-summary"><span>Template Prompt (.txt Model) &amp; System Prompt</span><button type="button" id="btnOpenCustomPromptModal" class="btn-tiny-plus" title="Tambah / Urus Template Prompt Pengguna (Maks 10)">+</button></summary>
         <div class="tmpl-bar">
           <select id="promptTemplateSelect"></select>
         </div>
@@ -433,6 +433,41 @@
           </div>
           <div id="stagingDiffBox" class="staging-diff-box">
             <div class="muted" style="padding:12px;">Tiada pratonton diff dipilih.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Modal 7: Tambah / Urus Template Prompt Pengguna (custom_prompts.sqlite) -->
+  <div id="customPromptModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="customPromptTitle">
+    <div class="modal-card custom-prompt-modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="customPromptTitle" style="margin:0;">Template Prompt Pengguna</h3>
+          <div id="customPromptCountHint" class="muted" style="font-size:11px;">0 / 10 disimpan (tidak mengubah template asas .txt)</div>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button type="button" id="btnNewCustomPrompt" class="btn-secondary btn-xs">+ Baharu</button>
+          <button type="button" id="btnCloseCustomPromptModal" class="btn-secondary btn-xs">Tutup</button>
+        </div>
+      </div>
+      <div class="cp-modal-body">
+        <div class="cp-list-col">
+          <div id="customPromptList" class="cp-list">
+            <div class="muted" style="padding:10px;font-size:12px;">Belum ada template tersimpan.</div>
+          </div>
+        </div>
+        <div class="cp-editor-col">
+          <label for="cpTitleInput" style="font-size:12px;color:#cbd5e1;">Nama Template</label>
+          <input type="text" id="cpTitleInput" maxlength="80" placeholder="Contoh: Mentor Python DBP / Audit Kod" />
+          <label for="cpBodyInput" style="font-size:12px;color:#cbd5e1;margin-top:8px;">Teks System Prompt</label>
+          <textarea id="cpBodyInput" rows="8" maxlength="8000" placeholder="Tulis arahan peranan atau gaya jawapan AI yang ingin disimpan..."></textarea>
+          <div id="cpStatusMsg" class="muted" style="font-size:11px;min-height:16px;margin-top:4px;"></div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
+            <button type="button" id="btnDeleteCustomPrompt" class="btn-danger btn-xs" disabled>Padam</button>
+            <button type="button" id="btnSaveCustomPrompt" class="btn-primary btn-xs">Simpan</button>
           </div>
         </div>
       </div>

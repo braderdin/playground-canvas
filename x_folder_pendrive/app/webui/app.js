@@ -353,14 +353,16 @@ function applyRamTierPreset(tierKey, hasGpu) {
   syncMaxTokensForModeAndRam();
 }
 
-/** @param {any} modelObj */
-function populatePromptTemplates(modelObj) {
+/** @param {any} modelObj
+ *  @param {string} [preserveVal] */
+function populatePromptTemplates(modelObj, preserveVal) {
   const sel = $("promptTemplateSelect");
   sel.innerHTML = "";
   const list = (modelObj && modelObj.prompt_templates) || [];
   state.currentTemplates = list;
+  const customList = Array.isArray(state.customTemplates) ? state.customTemplates : [];
 
-  if (list.length === 0) {
+  if (list.length === 0 && customList.length === 0) {
     const opt = document.createElement("option");
     opt.value = "";
     opt.textContent = "Tiada fail .txt template (Guna System Prompt manual)";
@@ -368,13 +370,44 @@ function populatePromptTemplates(modelObj) {
     return;
   }
 
-  list.forEach((/** @type {any} */ t, /** @type {number} */ idx) => {
-    const opt = document.createElement("option");
-    opt.value = String(idx);
-    opt.textContent = `${t.label} [${t.key}]`;
-    sel.appendChild(opt);
-  });
-  $("systemPromptInput").value = list[0].prompt;
+  if (list.length > 0) {
+    const gBase = document.createElement("optgroup");
+    gBase.label = "Template Asas (.txt Model)";
+    list.forEach((/** @type {any} */ t, /** @type {number} */ idx) => {
+      const opt = document.createElement("option");
+      opt.value = String(idx);
+      opt.textContent = `${t.label} [${t.key}]`;
+      gBase.appendChild(opt);
+    });
+    sel.appendChild(gBase);
+  }
+
+  if (customList.length > 0) {
+    const gUser = document.createElement("optgroup");
+    gUser.label = `Template Pengguna (${customList.length}/10)`;
+    customList.forEach((/** @type {any} */ c) => {
+      const opt = document.createElement("option");
+      opt.value = `custom:${c.id}`;
+      opt.textContent = `★ ${c.title}`;
+      gUser.appendChild(opt);
+    });
+    sel.appendChild(gUser);
+  }
+
+  if (preserveVal) {
+    sel.value = preserveVal;
+  }
+  if (sel.value && sel.value.startsWith("custom:")) {
+    const cid = Number(sel.value.slice(7));
+    const found = customList.find((/** @type {any} */ x) => Number(x.id) === cid);
+    if (found) {
+      $("systemPromptInput").value = found.prompt;
+      return;
+    }
+  }
+  if (list.length > 0 && !preserveVal) {
+    $("systemPromptInput").value = list[0].prompt;
+  }
 }
 
 /** @param {string} modelId */
@@ -857,7 +890,15 @@ async function refreshStatus() {
       }
 
       $("promptTemplateSelect").addEventListener("change", () => {
-        const idx = Number($("promptTemplateSelect").value);
+        const val = String($("promptTemplateSelect").value || "");
+        if (val.startsWith("custom:")) {
+          const cid = Number(val.slice(7));
+          const customList = Array.isArray(state.customTemplates) ? state.customTemplates : [];
+          const found = customList.find((/** @type {any} */ x) => Number(x.id) === cid);
+          if (found) $("systemPromptInput").value = found.prompt;
+          return;
+        }
+        const idx = Number(val);
         if (state.currentTemplates[idx]) {
           $("systemPromptInput").value = state.currentTemplates[idx].prompt;
         }
@@ -1952,3 +1993,154 @@ $("btnStagingDiscardAll").addEventListener("click", () => {
 
 refreshStagingCount();
 setInterval(refreshStagingCount, 3000);
+
+
+/* === CUSTOM PROMPT TEMPLATES UI === */
+/** @type {number | null} */
+let _editingCustomPromptId = null;
+
+/** @returns {any | null} */
+function _getActiveModelObj() {
+  const selEl = $("modelSelect");
+  const mid = selEl ? selEl.value : "";
+  return (state.models || []).find((/** @type {any} */ x) => x.id === mid) || (state.models || [])[0] || null;
+}
+
+/** @param {string} [preserveVal] */
+async function loadCustomPrompts(preserveVal) {
+  try {
+    const res = await fetch("/api/custom_prompts");
+    if (!res.ok) return;
+    const data = await res.json();
+    state.customTemplates = Array.isArray(data.items) ? data.items : [];
+    const hint = $("customPromptCountHint");
+    if (hint) {
+      hint.textContent = `${state.customTemplates.length} / ${data.max || 10} disimpan (tidak mengubah template asas .txt)`;
+    }
+    populatePromptTemplates(_getActiveModelObj(), preserveVal);
+    renderCustomPromptList();
+  } catch (_err) {
+    // senyap jika pelayan belum bersedia
+  }
+}
+
+function renderCustomPromptList() {
+  const box = $("customPromptList");
+  if (!box) return;
+  const list = Array.isArray(state.customTemplates) ? state.customTemplates : [];
+  if (list.length === 0) {
+    box.innerHTML = '<div class="muted" style="padding:10px;font-size:12px;">Belum ada template tersimpan.</div>';
+    return;
+  }
+  box.innerHTML = "";
+  list.forEach((/** @type {any} */ item) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "cp-item" + (Number(item.id) === _editingCustomPromptId ? " active" : "");
+    btn.textContent = item.title;
+    btn.title = item.title;
+    btn.addEventListener("click", () => {
+      _editingCustomPromptId = Number(item.id);
+      $("cpTitleInput").value = item.title;
+      $("cpBodyInput").value = item.prompt;
+      $("btnDeleteCustomPrompt").disabled = false;
+      $("cpStatusMsg").textContent = "Mod sunting template sedia ada.";
+      renderCustomPromptList();
+    });
+    box.appendChild(btn);
+  });
+}
+
+function resetCustomPromptForm() {
+  _editingCustomPromptId = null;
+  $("cpTitleInput").value = "";
+  $("cpBodyInput").value = "";
+  $("btnDeleteCustomPrompt").disabled = true;
+  $("cpStatusMsg").textContent = "Mod tambah template baharu.";
+  renderCustomPromptList();
+}
+
+function initCustomPromptUI() {
+  const btnOpen = $("btnOpenCustomPromptModal");
+  const modal = $("customPromptModal");
+  if (!btnOpen || !modal) return;
+
+  btnOpen.addEventListener("click", async (/** @type {Event} */ ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    modal.classList.remove("hidden");
+    resetCustomPromptForm();
+    await loadCustomPrompts($("promptTemplateSelect").value);
+  });
+
+  $("btnCloseCustomPromptModal").addEventListener("click", () => {
+    modal.classList.add("hidden");
+  });
+
+  $("btnNewCustomPrompt").addEventListener("click", () => {
+    resetCustomPromptForm();
+    $("cpTitleInput").focus();
+  });
+
+  modal.addEventListener("click", (/** @type {Event} */ ev) => {
+    if (ev.target === modal) modal.classList.add("hidden");
+  });
+
+  $("btnSaveCustomPrompt").addEventListener("click", async () => {
+    const title = String($("cpTitleInput").value || "").trim();
+    const prompt = String($("cpBodyInput").value || "").trim();
+    const msg = $("cpStatusMsg");
+    if (!title || !prompt) {
+      msg.textContent = "Sila isi nama template dan teks system prompt.";
+      return;
+    }
+    try {
+      const res = await fetch("/api/custom_prompts/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: _editingCustomPromptId, title, prompt }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        msg.textContent = data.detail || "Gagal menyimpan template.";
+        return;
+      }
+      _editingCustomPromptId = Number(data.id);
+      $("btnDeleteCustomPrompt").disabled = false;
+      msg.textContent = `Berjaya disimpan: ${data.title}`;
+      await loadCustomPrompts(`custom:${data.id}`);
+    } catch (_err) {
+      msg.textContent = "Ralat rangkaian semasa menyimpan.";
+    }
+  });
+
+  $("btnDeleteCustomPrompt").addEventListener("click", async () => {
+    if (_editingCustomPromptId === null) return;
+    const msg = $("cpStatusMsg");
+    try {
+      const res = await fetch("/api/custom_prompts/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: _editingCustomPromptId }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        msg.textContent = data.detail || "Gagal memadam template.";
+        return;
+      }
+      resetCustomPromptForm();
+      msg.textContent = "Template dipadam.";
+      await loadCustomPrompts();
+    } catch (_err) {
+      msg.textContent = "Ralat rangkaian semasa memadam.";
+    }
+  });
+
+  loadCustomPrompts();
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initCustomPromptUI);
+} else {
+  initCustomPromptUI();
+}
