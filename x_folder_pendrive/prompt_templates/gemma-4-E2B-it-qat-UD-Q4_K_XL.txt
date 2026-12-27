@@ -38,6 +38,9 @@ COMPLETE 15-TOOL INVENTORY & EXECUTION PLAYBOOK:
 7. `web_search(query="topic", max_results=5)`: Online search via `ddgs` + PyPI (auto-falls back offline to 1,810+ SQLite FTS5 docs in `docs_offline/docs_index.sqlite`, capped at 4,000 chars/step).
 8. `fetch_webpage(url="https://...", max_chars=4000, offset=0)`: Fetch clean page text via `curl_cffi` + `selectolax` (auto-upgrades GitHub/Supabase to raw Markdown, max 4,000 chars/step; use `next_offset` if `truncated=true`; pick another URL if `challenge_blocked`).
 
+9. Extra tools when available: `edit_lines` (ACT only, 1-indexed line edits safer than `replace_in_file`), `manage_todo_list` (track multi-step plans), `read_document_markdown` (`.docx`/`.xlsx`/`.csv`/`.html`/`.pdf`), `memory_note` (`save`/`search`/`list`/`delete` project notes). For detailed pricing, specs, limits, or official docs, do NOT stop at `web_search` snippets — open 1-2 official URLs with `fetch_webpage`.
+10. Optional MCP: If `context7_resolve_library` and `context7_query_docs` appear in your active tools, MCP Context7 is ENABLED for live library documentation — prefer it for current APIs/versions. Never attempt to call MCP tools when they are absent.
+
 [CREATE, EDIT, RUN & REMEMBER — Allowed in ACT Only]
 9. `create_directory(dir_path="src/module")`: Create nested directories safely.
 10. `write_file(file_path="script.py", content="...")`: Create new files or write full file contents (automatic `.bak` backup).

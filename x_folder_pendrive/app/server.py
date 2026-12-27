@@ -983,6 +983,17 @@ class EngineManager:
         from mcp.mcp_store import is_server_enabled
         _mcp_ok = bool(task.auto_approve.get("use_mcp", False)) and is_server_enabled("context7")
         tools_schema = [] if task.images else get_tools_for_mode(mode, include_mcp=_mcp_ok)
+        if _mcp_ok and not task.images:
+            messages.append({
+                "role": "system",
+                "content": (
+                    "[ACTIVE MCP: Context7 Live Docs]\n"
+                    "Live up-to-date official library documentation is ENABLED in this session:\n"
+                    "1. context7_resolve_library(library_name, query) -> find exact library_id (e.g. /websites/fastapi_tiangolo).\n"
+                    "2. context7_query_docs(library_id, query, language?, version?, offset=0) -> fetch official docs & code snippets (4,000 chars/step; use next_offset if truncated).\n"
+                    "Use Context7 proactively for version-specific APIs, setup steps, or current library docs. Fall back to web_search if offline."
+                ),
+            })
 
         t0 = time.perf_counter()
         completed_thoughts: List[str] = []
