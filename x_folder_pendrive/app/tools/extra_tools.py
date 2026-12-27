@@ -82,6 +82,8 @@ def tool_edit_lines(
         removed, added = 0, len(new_lines)
         focus_start = max(1, total)
     else:
+        if end_line <= 0 and start_line >= 1:
+            end_line = start_line
         if end_line < start_line or start_line > total:
             return {"error": f"Julat baris tidak sah ({start_line}-{end_line}) untuk fail {total} baris."}
         e_idx = min(end_line, total)

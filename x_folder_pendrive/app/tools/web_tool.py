@@ -305,10 +305,22 @@ async def tool_web_search(query: str, max_results: int = 5, max_chars: int = MAX
                 "results": trimmed,
             }
 
-        offline_res = search_offline_docs(q, max_chars=char_budget)
-        if offline_res.get("results"):
-            return offline_res
-        return {"status": "online_no_results", "engine": engine_used, "query": q, "results": []}
+        is_live_query = bool(re.search(
+            r"\b(latest|version|pypi|release|releases|terbaharu|terkini|today|pricing|harga|news|berita)\b",
+            q,
+            re.IGNORECASE,
+        ))
+        if not is_live_query:
+            offline_res = search_offline_docs(q, max_chars=char_budget)
+            if offline_res.get("results"):
+                return offline_res
+        return {
+            "status": "online_no_results",
+            "engine": engine_used,
+            "query": q,
+            "message": "Tiada hasil online sepadan. Cuba kueri lebih ringkas atau buka URL rasmi dengan fetch_webpage.",
+            "results": [],
+        }
     except Exception as exc:
         offline_res = search_offline_docs(q, max_chars=char_budget)
         if offline_res.get("results"):
