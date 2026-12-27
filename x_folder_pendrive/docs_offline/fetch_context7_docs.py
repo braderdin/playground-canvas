@@ -537,6 +537,133 @@ CONTEXT7_CORE_LANG_TOPICS: dict[str, list[tuple[str, list[str]]]] = {
 for _cat, _specs in CONTEXT7_CORE_LANG_TOPICS.items():
     CONTEXT7_TOPICS.setdefault(_cat, []).extend(_specs)
 
+CONTEXT7_EXTRA_CATEGORIES_25: dict[str, list[tuple[str, list[str]]]] = {
+    "Turso_LibSQL_Edge_DB": [
+        ("libsql-client", ["embedded replica sync execute batch transaction python"]),
+        ("drizzle-orm", ["libsql turso schema select insert migrate typescript"]),
+    ],
+    "Supabase_BaaS_RLS": [
+        ("supabase-py", ["auth rls policy select insert rpc storage realtime"]),
+        ("@supabase/supabase-js", ["ssr cookies auth channel broadcast presence"]),
+    ],
+    "Redis_Upstash_Queues": [
+        ("@upstash/redis", ["ratelimit sliding window hset pipeline ttl"]),
+        ("@upstash/qstash", ["publishJSON delay cron signature verify retry"]),
+        ("rq", ["queue worker enqueue job retry failed registry python"]),
+    ],
+    "Postgres_MySQL_Mongo_ORM": [
+        ("psycopg", ["connection pool dict_row copy async transaction"]),
+        ("pymysql", ["connect dictcursor executemany transaction ssl"]),
+        ("motor", ["AsyncIOMotorClient find insert update aggregate index"]),
+    ],
+    "Cloud_Storage_B2_R2_S3": [
+        ("b2sdk", ["authorize_account bucket upload_local_file download_file_by_name"]),
+        ("aioboto3", ["async session s3 r2 multipart upload presigned url"]),
+        ("minio", ["fput_object fget_object list_objects presigned policy"]),
+    ],
+    "HTML_CSS_Layout_A11y": [
+        ("mdn-web-docs", ["css subgrid minmax auto-fit aspect-ratio container queries"]),
+        ("mdn-web-docs", ["html forms aria-live tabindex focus-visible accessibility"]),
+    ],
+    "Vanilla_JS_Browser_APIs": [
+        ("mdn-web-docs", ["web workers postmessage offscreencanvas performance api"]),
+        ("mdn-web-docs", ["fetch keepalive abort timeout streams textdecoder"]),
+    ],
+    "Frontend_NoBuild_HTMX_Alpine": [
+        ("htmx", ["hx-swap-oob hx-indicator hx-headers sse extension events"]),
+        ("alpinejs", ["x-transition x-teleport x-effect magic properties store"]),
+        ("pico-css", ["semantic layout grid modal forms dark theme variables"]),
+    ],
+    "Data_Viz_Canvas_Maps": [
+        ("chart.js", ["mixed chart scales plugins animation update destroy"]),
+        ("leaflet", ["markercluster polyline polygon fitbounds custom icon"]),
+        ("mermaid", ["gantt pie mindmap gitgraph subgraph styling syntax"]),
+    ],
+    "Auth_OAuth_Passkeys_RBAC": [
+        ("pyjwt", ["rs256 es256 jwks client verify audience issuer leeway"]),
+        ("joserfc", ["jws jwe jwk jwt claims validation python"]),
+        ("python-jose", ["jwt encode decode jwk error handling fastapi"]),
+    ],
+    "API_Specs_OpenAPI_GraphQL": [
+        ("openapi", ["components parameters requestbody webhook security 3.1"]),
+        ("strawberry-graphql", ["subscriptions dataloader context permissions fastapi"]),
+        ("graphql-core", ["schema execution ast validation error handling"]),
+    ],
+    "Python_CLI_TUI_Packaging": [
+        ("typer", ["subcommand callback prompt progress testing CliRunner"]),
+        ("textual", ["App Screen Widget compose CSS reactive bindings worker"]),
+        ("hatchling", ["pyproject.toml build-system packages include exclude"]),
+    ],
+    "Async_Concurrency_Scheduling": [
+        ("anyio", ["create_task_group move_on_after fail_after lock capacity limiter"]),
+        ("apscheduler", ["cron trigger interval misfire_grace_time jobstore"]),
+        ("python", ["asyncio create_task gather TaskGroup Semaphore Queue timeout"]),
+    ],
+    "Testing_Mocking_LoadTest": [
+        ("pytest-asyncio", ["auto mode async fixture scope event_loop_policy"]),
+        ("respx", ["assert_all_called mock side_effect pattern router httpx"]),
+        ("locust", ["FastHttpUser task tag shape events csv report"]),
+    ],
+    "Code_Quality_Lint_Typing": [
+        ("ruff", ["select ignore per-file-ignores format line-length isort"]),
+        ("mypy", ["overrides warn_return_any typeddict protocol generics"]),
+        ("pre-commit", ["yaml config repos hooks autoupdate ci python"]),
+    ],
+    "Observability_Logging_Tracing": [
+        ("structlog", ["contextvars ProcessorFormatter stdlib integration json"]),
+        ("opentelemetry-sdk", ["TracerProvider BatchSpanProcessor FastAPIInstrumentor"]),
+        ("sentry-sdk", ["before_send set_tag breadcrumbs traces_sample_rate"]),
+    ],
+    "Search_RAG_Vector_Pipelines": [
+        ("chromadb", ["embedding function collection upsert metadata filter query"]),
+        ("qdrant-client", ["CollectionConfig PointStruct filter scroll recommend"]),
+        ("tiktoken", ["encoding_for_model encode decode token count batching"]),
+    ],
+    "LLM_Prompting_Structured_JSON": [
+        ("instructor", ["from_openai retry validation_context list response_model"]),
+        ("pydantic-ai", ["deps_type system_prompt tool_plain output_validator"]),
+        ("json-repair", ["repair_json loads return_objects malformed llm json"]),
+    ],
+    "Automation_Cron_Webhooks": [
+        ("python", ["hmac new compare_digest sha256 webhook signature verify"]),
+        ("svix", ["webhook verify headers timestamp signature replay protection"]),
+        ("watchdog", ["PatternMatchingEventHandler recursive observer debounce"]),
+    ],
+    "Email_SMTP_Notifications": [
+        ("aiosmtplib", ["send SMTP start_tls EmailMessage attachment async"]),
+        ("resend", ["Emails.send html attachments batch webhook python"]),
+        ("python-telegram-bot", ["Application CommandHandler MessageHandler job_queue"]),
+    ],
+    "Excel_CSV_Data_Pipelines": [
+        ("polars", ["scan_parquet scan_csv join_asof pivot unpivot streaming"]),
+        ("duckdb", ["attach sqlite read_csv_auto export parquet sql"]),
+        ("xlsxwriter", ["worksheet format chart conditional_format autofilter"]),
+    ],
+    "Android_ADB_Mobile_Automation": [
+        ("adb", ["shell install push pull forward reverse logcat screencap"]),
+        ("uiautomator2", ["connect click xpath scroll app_start screenshot"]),
+        ("kotlin", ["coroutines flow data class sealed class null safety"]),
+    ],
+    "Game_Dev_2D_WebGL": [
+        ("pygame", ["display surface sprite group clock event loop collision"]),
+        ("phaser", ["scene preload create update physics arcade sprite input"]),
+        ("three.js", ["orbitcontrols gltfloader light raycaster resize loop"]),
+    ],
+    "Security_OWASP_Hardening": [
+        ("bandit", ["pyproject.toml skip tests severity confidence cli scan"]),
+        ("pip-audit", ["requirements vulnerability check fix ignore-vuln json"]),
+        ("dompurify", ["addHook ALLOWED_URI_REGEXP sanitize markdown html"]),
+    ],
+    "Shell_PowerShell_Dev_Tools": [
+        ("jq", ["reduce group_by sort_by unique_by walk arg json"]),
+        ("ripgrep", ["rg flags glob type multiline replace hidden ignore"]),
+        ("curl", ["upload-file form-string write-out fail-with-body connect-timeout"]),
+    ],
+}
+
+for _cat, _specs in CONTEXT7_EXTRA_CATEGORIES_25.items():
+    CONTEXT7_TOPICS.setdefault(_cat, []).extend(_specs)
+
 # ---------------------------------------------------------------------------
 # Utiliti Konfigurasi & Persekitaran
 # ---------------------------------------------------------------------------
