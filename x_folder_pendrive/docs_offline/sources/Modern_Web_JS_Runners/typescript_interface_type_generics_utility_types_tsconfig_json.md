@@ -1,0 +1,209 @@
+# typescript — interface type generics utility types tsconfig.json
+
+- Category: Modern_Web_JS_Runners
+- Library ID: /microsoft/typescript
+- Source: Context7 MCP
+
+### Generic utility types shipped with the type system
+
+Source: https://github.com/microsoft/typescript/blob/main/tsc/internal/bundled/libs/lib.es5.d.ts
+
+The canonical definitions of TypeScript's built-in generic utility types (Partial, Required, Readonly, Pick, Record, Exclude, Extract, Omit, NonNullable, Parameters, ConstructorParameters, ReturnType, InstanceType, and the string case-transform types) from the bundled standard library. These directly show how the type system implements utility types using generics, mapped types, conditional types, and infer.
+
+```typescript
+/**
+ * Make all properties in T optional
+ */
+type Partial<T> = {
+    [P in keyof T]?: T[P];
+};
+
+/**
+ * Make all properties in T required
+ */
+type Required<T> = {
+    [P in keyof T]-?: T[P];
+};
+
+/**
+ * Make all properties in T readonly
+ */
+type Readonly<T> = {
+    readonly [P in keyof T]: T[P];
+};
+
+/**
+ * From T, pick a set of properties whose keys are in the union K
+ */
+type Pick<T, K extends keyof T> = {
+    [P in K]: T[P];
+};
+
+/**
+ * Construct a type with a set of properties K of type T
+ */
+type Record<K extends keyof any, T> = {
+    [P in K]: T;
+};
+
+/**
+ * Exclude from T those types that are assignable to U
+ */
+type Exclude<T, U> = T extends U ? never : T;
+
+/**
+ * Extract from T those types that are assignable to U
+ */
+type Extract<T, U> = T extends U ? T : never;
+
+/**
+ * Construct a type with the properties of T except for those in type K.
+ */
+type Omit<T, K extends keyof any> = Pick<T, Exclude<keyof T, K>>;
+
+/**
+ * Exclude null and undefined from T
+ */
+type NonNullable<T> = T & {};
+
+/**
+ * Obtain the parameters of a function type in a tuple
+ */
+type Parameters<T extends (...args: any) => any> = T extends (...args: infer P) => any ? P : never;
+
+/**
+ * Obtain the parameters of a constructor function type in a tuple
+ */
+type ConstructorParameters<T extends abstract new (...args: any) => any> = T extends abstract new (...args: infer P) => any ? P : never;
+
+/**
+ * Obtain the return type of a function type
+ */
+type ReturnType<T extends (...args: any) => any> = T extends (...args: any) => infer R ? R : any;
+
+/**
+ * Obtain the return type of a constructor function type
+ */
+type InstanceType<T extends abstract new (...args: any) => any> = T extends abstract new (...args: any) => infer R ? R : any;
+
+/**
+ * Convert string literal type to uppercase
+ */
+type Uppercase<S extends string> = intrinsic;
+
+/**
+ * Convert string literal type to lowercase
+ */
+type Lowercase<S extends string> = intrinsic;
+
+/**
+ * Convert first character of string literal type to uppercase
+ */
+type Capitalize<S extends string> = intrinsic;
+
+/**
+ * Convert first character of string literal type to lowercase
+ */
+type Uncapitalize<S extends string> = intrinsic;
+```
+
+--------------------------------
+
+### FunctionProperties and NonFunctionProperties types
+
+Source: https://github.com/microsoft/typescript/blob/main/tsc/testdata/baselines/reference/conformance/conditionalTypes1.errors.txt
+
+Defines utility types to extract function and non-function properties from a type, and applies them to the Part interface.
+
+```typescript
+interface Part {
+    id: number;
+    name: string;
+    subparts: Part[];
+    updatePart(newName: string): void;
+}
+
+type FunctionPropertyNames<T> = { [K in keyof T]: T[K] extends Function ? K : never }[keyof T];
+type FunctionProperties<T> = Pick<T, FunctionPropertyNames<T>>;
+
+type NonFunctionPropertyNames<T> = { [K in keyof T]: T[K] extends Function ? never : K }[keyof T];
+type NonFunctionProperties<T> = Pick<T, NonFunctionPropertyNames<T>>;
+
+type T30 = FunctionProperties<Part>;
+type T31 = NonFunctionProperties<Part>;
+```
+
+--------------------------------
+
+### Disable automatic @types inclusion with empty types array
+
+Source: https://github.com/microsoft/typescript/wiki/Performance
+
+Specify an empty array for compilerOptions.types in tsconfig.json to prevent automatic loading of global packages and speed up program construction.
+
+```json5
+// src/tsconfig.json
+{
+   "compilerOptions": {
+       // ...
+
+       // Don't automatically include anything.
+       // Only include `@types` packages that we need to import.
+       "types" : []
+   },
+   "files": ["foo.ts"]
+}
+```
+
+--------------------------------
+
+### TypeScript 7 configuration: tsconfig schema
+
+Source: https://github.com/microsoft/typescript/blob/main/packages/typescript/schemas/tsconfig.schema.json
+
+The shipped JSON schema for TypeScript configuration (tsconfig/jsconfig) documents the compilerOptions, typeAcquisition, extends, and references surface that users configure in TypeScript 7, with descriptions linking to the TSConfig reference.
+
+```json
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "$comment": "Generated by tools/scripts/tsc/generate-options.ts. DO NOT EDIT.",
+    "title": "TypeScript configuration",
+    "type": "object",
+    "allowComments": true,
+    "allowTrailingCommas": true,
+    "properties": {
+        "$schema": {
+            "type": "string",
+            "description": "The JSON schema used to validate this configuration."
+        },
+        "compilerOptions": {
+            "allOf": [
+                {
+                    "$ref": "#/definitions/compilerOptions"
+                }
+            ],
+            "description": "Options for the TypeScript compiler.",
+            "markdownDescription": "Options for the TypeScript compiler.\n\nSee the [TSConfig reference](https://www.typescriptlang.org/tsconfig/)."
+        }
+```
+
+--------------------------------
+
+### Include specific global @types packages in tsconfig.json
+
+Source: https://github.com/microsoft/typescript/wiki/Performance
+
+Explicitly list required global packages like node and mocha in the types array to avoid loading unnecessary packages from node_modules.
+
+```json5
+// tests/tsconfig.json
+{
+   "compilerOptions": {
+       // ...
+
+       // Only include `@types/node` and `@types/mocha`.
+       "types" : ["node", "mocha"]
+   },
+   "files": ["foo.test.ts"]
+}
+```
