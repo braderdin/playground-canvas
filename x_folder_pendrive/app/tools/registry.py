@@ -45,6 +45,8 @@ TOOL_CATEGORY_MAP = {
     "manage_todo_list": "read_files",
     "read_document_markdown": "read_files",
     "memory_note": "read_files",
+    "context7_resolve_library": "use_mcp",
+    "context7_query_docs": "use_mcp",
 }
 
 ALL_OPENAI_TOOLS: List[Dict[str, Any]] = [
@@ -347,12 +349,46 @@ ALL_OPENAI_TOOLS: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "context7_resolve_library",
+            "description": "MCP Context7: Resolve a library or framework name (e.g. fastapi, next.js, tailwind) into a Context7-compatible library ID.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "library_name": {"type": "string", "description": "Library name such as fastapi, next.js, react, zod."},
+                    "query": {"type": "string", "description": "Topic or question to rank matching libraries."},
+                },
+                "required": ["library_name", "query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "context7_query_docs",
+            "description": "MCP Context7: Fetch up-to-date official documentation & code examples for a libraryId (4000 chars per step, paginate via offset).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "library_id": {"type": "string", "description": "Exact ID from context7_resolve_library (e.g. /websites/fastapi_tiangolo)."},
+                    "query": {"type": "string", "description": "Specific documentation question or API feature."},
+                    "language": {"type": "string", "description": "Optional programming language filter."},
+                    "version": {"type": "string", "description": "Optional library version filter."},
+                    "offset": {"type": "integer", "default": 0},
+                    "max_chars": {"type": "integer", "default": 4000},
+                },
+                "required": ["library_id", "query"],
+            },
+        },
+    },
 ]
 
 GEMMA_TOOL_CALL_RE = re.compile(r"<\|tool_call>call:([a-zA-Z0-9_]+)\{(.*?)\}<tool_call\|>", re.DOTALL)
 
 
-def get_tools_for_mode(agent_mode: str) -> List[Dict[str, Any]]:
+def get_tools_for_mode(agent_mode: str, include_mcp: bool = False) -> List[Dict[str, Any]]:
     mode = (agent_mode or "ask").lower()
     if mode == "ask":
         return []
@@ -372,8 +408,12 @@ def get_tools_for_mode(agent_mode: str) -> List[Dict[str, Any]]:
             "read_document_markdown",
             "memory_note",
         }
+        if include_mcp:
+            allowed.update({"context7_resolve_library", "context7_query_docs"})
         return [t for t in ALL_OPENAI_TOOLS if t["function"]["name"] in allowed]
-    return list(ALL_OPENAI_TOOLS)
+    if include_mcp:
+        return list(ALL_OPENAI_TOOLS)
+    return [t for t in ALL_OPENAI_TOOLS if TOOL_CATEGORY_MAP.get(t["function"]["name"]) != "use_mcp"]
 
 
 def parse_gemma_inline_tool_calls(raw_text: str) -> Tuple[List[Dict[str, Any]], str]:
@@ -443,6 +483,22 @@ async def execute_single_tool(
                 offset=int(args.get("offset", 0)),
             )
 
+    if tool_name == "context7_resolve_library":
+        from mcp.context7_client import tool_context7_resolve_library
+        return await tool_context7_resolve_library(
+            args.get("library_name", ""),
+            args.get("query", ""),
+        )
+    if tool_name == "context7_query_docs":
+        from mcp.context7_client import tool_context7_query_docs
+        return await tool_context7_query_docs(
+            args.get("library_id", ""),
+            args.get("query", ""),
+            args.get("language"),
+            args.get("version"),
+            int(args.get("offset", 0)),
+            int(args.get("max_chars", 4000)),
+        )
     if tool_name == "manage_todo_list":
         return tool_manage_todo_list(args.get("items", []))
     if tool_name == "memory_note":

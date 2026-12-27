@@ -980,7 +980,9 @@ class EngineManager:
                 pass
 
         messages.append({"role": "user", "content": user_content})
-        tools_schema = [] if task.images else get_tools_for_mode(mode)
+        from mcp.mcp_store import is_server_enabled
+        _mcp_ok = bool(task.auto_approve.get("use_mcp", False)) and is_server_enabled("context7")
+        tools_schema = [] if task.images else get_tools_for_mode(mode, include_mcp=_mcp_ok)
 
         t0 = time.perf_counter()
         completed_thoughts: List[str] = []
@@ -1942,6 +1944,41 @@ async def api_custom_prompts_delete(req: CustomPromptDeleteReq):
     if cur.rowcount == 0:
         raise HTTPException(status_code=404, detail="Template pengguna tidak ditemui.")
     return {"status": "deleted", "id": int(req.id)}
+
+
+
+class McpServerSaveReq(BaseModel):
+    server_id: str
+    enabled: bool
+    api_key: Optional[str] = None
+
+
+class McpPrefsSaveReq(BaseModel):
+    prefs: Dict[str, bool]
+
+
+@app.get("/api/mcp/config")
+async def api_mcp_config():
+    from mcp.mcp_store import get_mcp_servers, get_approve_prefs, get_mcp_db_bytes, MAX_DB_BYTES
+    return {
+        "servers": get_mcp_servers(mask_key=True),
+        "prefs": get_approve_prefs(),
+        "db_bytes": get_mcp_db_bytes(),
+        "max_db_bytes": MAX_DB_BYTES,
+    }
+
+
+@app.post("/api/mcp/server_save")
+async def api_mcp_server_save(req: McpServerSaveReq):
+    from mcp.mcp_store import save_mcp_server, get_mcp_servers
+    save_mcp_server(req.server_id, req.enabled, req.api_key)
+    return {"status": "saved", "servers": get_mcp_servers(mask_key=True)}
+
+
+@app.post("/api/mcp/prefs_save")
+async def api_mcp_prefs_save(req: McpPrefsSaveReq):
+    from mcp.mcp_store import save_approve_prefs
+    return {"status": "saved", "prefs": save_approve_prefs(req.prefs)}
 
 
 @app.post("/api/staging/discard")

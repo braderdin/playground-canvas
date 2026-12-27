@@ -2143,3 +2143,157 @@ if (document.readyState === "loading") {
 } else {
   initCustomPromptUI();
 }
+
+
+/* === MCP MANAGER & PERSISTENT CHECKBOXES === */
+async function loadMcpConfigAndPrefs() {
+  try {
+    const res = await fetch("/api/mcp/config");
+    if (!res.ok) return;
+    const data = await res.json();
+    const prefs = data.prefs || {};
+    if (typeof prefs.read_files === "boolean" && $("chkApproveRead")) $("chkApproveRead").checked = prefs.read_files;
+    if (typeof prefs.edit_files === "boolean" && $("chkApproveEdit")) $("chkApproveEdit").checked = prefs.edit_files;
+    if (typeof prefs.execute_commands === "boolean" && $("chkApproveExec")) $("chkApproveExec").checked = prefs.execute_commands;
+    if (typeof prefs.fetch_web === "boolean" && $("chkApproveWeb")) $("chkApproveWeb").checked = prefs.fetch_web;
+    if (typeof prefs.use_mcp === "boolean" && $("chkApproveMcp")) $("chkApproveMcp").checked = prefs.use_mcp;
+
+    const hint = $("mcpDbHint");
+    if (hint && typeof data.db_bytes === "number") {
+      const kb = (data.db_bytes / 1024).toFixed(1);
+      hint.textContent = `Tanda Aktif untuk benarkan model guna MCP (DB: ${kb} KB / 10 MB maks)`;
+    }
+    renderMcpServerList(Array.isArray(data.servers) ? data.servers : []);
+  } catch (_err) {
+    // senyap jika pelayan belum bersedia
+  }
+}
+
+async function saveApprovePrefsToDb() {
+  try {
+    await fetch("/api/mcp/prefs_save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prefs: getAutoApproveFlags() }),
+    });
+  } catch (_err) {
+    // abaikan ralat rangkaian sementara
+  }
+}
+
+/** @param {Array<any>} servers */
+function renderMcpServerList(servers) {
+  const box = $("mcpServerList");
+  if (!box) return;
+  box.innerHTML = "";
+  servers.forEach((/** @type {any} */ srv) => {
+    const card = document.createElement("div");
+    card.className = "mcp-srv-card";
+
+    const head = document.createElement("div");
+    head.className = "mcp-srv-head";
+    const lbl = document.createElement("label");
+    lbl.className = "chk";
+    lbl.style.fontWeight = "600";
+    const chk = document.createElement("input");
+    chk.type = "checkbox";
+    chk.checked = Boolean(srv.enabled);
+    const titleSpan = document.createElement("span");
+    titleSpan.textContent = srv.display_name || srv.server_id;
+    lbl.appendChild(chk);
+    lbl.appendChild(titleSpan);
+
+    const badge = document.createElement("span");
+    badge.className = "muted";
+    badge.style.fontSize = "11px";
+    badge.textContent = srv.enabled ? "AKTIF" : "TIDAK AKTIF";
+    badge.style.color = srv.enabled ? "#34d399" : "#94a3b8";
+
+    head.appendChild(lbl);
+    head.appendChild(badge);
+
+    const desc = document.createElement("div");
+    desc.className = "mcp-srv-desc";
+    desc.textContent = srv.description || "";
+
+    const keyRow = document.createElement("div");
+    keyRow.className = "mcp-key-row";
+    const inp = document.createElement("input");
+    inp.type = "password";
+    inp.placeholder = srv.has_api_key
+      ? `API key tersimpan (${srv.api_key_masked}) — biar kosong jika tak ubah`
+      : "API key pilihan (kosong pun boleh jalan)";
+
+    const btnSave = document.createElement("button");
+    btnSave.type = "button";
+    btnSave.className = "btn-primary btn-xs";
+    btnSave.textContent = "Simpan";
+
+    const doSave = async (/** @type {boolean} */ includeKey) => {
+      const msg = $("mcpStatusMsg");
+      /** @type {any} */
+      const payload = { server_id: srv.server_id, enabled: chk.checked };
+      const val = String(inp.value || "").trim();
+      if (includeKey && val) payload.api_key = val;
+      try {
+        const res = await fetch("/api/mcp/server_save", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          if (msg) msg.textContent = "Gagal menyimpan tetapan MCP.";
+          return;
+        }
+        const data = await res.json();
+        badge.textContent = chk.checked ? "AKTIF" : "TIDAK AKTIF";
+        badge.style.color = chk.checked ? "#34d399" : "#94a3b8";
+        if (includeKey && val) inp.value = "";
+        if (msg) msg.textContent = `${srv.display_name}: ${chk.checked ? "Aktif" : "Tidak Aktif"} disimpan.`;
+        renderMcpServerList(Array.isArray(data.servers) ? data.servers : []);
+      } catch (_err) {
+        if (msg) msg.textContent = "Ralat rangkaian semasa menyimpan MCP.";
+      }
+    };
+
+    chk.addEventListener("change", () => doSave(false));
+    btnSave.addEventListener("click", () => doSave(true));
+
+    keyRow.appendChild(inp);
+    keyRow.appendChild(btnSave);
+    card.appendChild(head);
+    card.appendChild(desc);
+    card.appendChild(keyRow);
+    box.appendChild(card);
+  });
+}
+
+function initMcpUI() {
+  ["chkApproveRead", "chkApproveEdit", "chkApproveExec", "chkApproveWeb", "chkApproveMcp"].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener("change", saveApprovePrefsToDb);
+  });
+
+  const btnOpen = $("btnOpenMcpModal");
+  const modal = $("mcpModal");
+  if (btnOpen && modal) {
+    btnOpen.addEventListener("click", async () => {
+      modal.classList.remove("hidden");
+      const msg = $("mcpStatusMsg");
+      if (msg) msg.textContent = "";
+      await loadMcpConfigAndPrefs();
+    });
+    $("btnCloseMcpModal").addEventListener("click", () => modal.classList.add("hidden"));
+    modal.addEventListener("click", (/** @type {Event} */ ev) => {
+      if (ev.target === modal) modal.classList.add("hidden");
+    });
+  }
+
+  loadMcpConfigAndPrefs();
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initMcpUI);
+} else {
+  initMcpUI();
+}

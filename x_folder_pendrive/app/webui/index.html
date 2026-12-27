@@ -212,7 +212,7 @@
             <label class="chk"><input type="checkbox" id="chkApproveExec" /> Run terminal</label>
             <label class="chk"><input type="checkbox" id="chkApproveWeb" checked /> Fetch web</label>
           </div>
-          <label class="chk"><input type="checkbox" id="chkApproveMcp" /> Use MCP server (Akan datang)</label>
+          <div class="mcp-row"><label class="chk"><input type="checkbox" id="chkApproveMcp" /> Use MCP server</label><button type="button" id="btnOpenMcpModal" class="btn-mcp-tiny" title="Urus senarai &amp; API key MCP">MCP</button></div>
         </div>
       </section>
     </aside>
@@ -471,6 +471,22 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+
+  <!-- Modal 8: Pengurus MCP Server (mcp/mcp_config.sqlite, had 10 MB) -->
+  <div id="mcpModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="mcpModalTitle">
+    <div class="modal-card mcp-modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="mcpModalTitle" style="margin:0;">Pengurus MCP Server</h3>
+          <div id="mcpDbHint" class="muted" style="font-size:11px;">Tanda Aktif untuk benarkan model guna MCP (tersimpan kekal di mcp_config.sqlite, had 10 MB)</div>
+        </div>
+        <button type="button" id="btnCloseMcpModal" class="btn-secondary btn-xs">Tutup</button>
+      </div>
+      <div id="mcpServerList" class="mcp-server-list"></div>
+      <div id="mcpStatusMsg" class="muted" style="font-size:11px;min-height:16px;margin-top:8px;"></div>
     </div>
   </div>
 
