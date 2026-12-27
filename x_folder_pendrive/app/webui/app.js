@@ -226,8 +226,7 @@ function computeThreadsForMode(mode, gpuOn) {
   if (mode === "90") return Math.max(1, Math.min(logi, Math.round(logi * 0.90)));
   if (mode === "100") return logi;
   if (mode === "auto") {
-    if (gpuOn) return phys;
-    return logi >= 4 ? Math.max(2, logi - 1) : logi;
+    return phys;
   }
   return Math.max(1, Math.min(logi, Number($("threadsInput").value) || phys));
 }

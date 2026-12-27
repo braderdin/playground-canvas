@@ -635,13 +635,28 @@ class EngineManager:
         else:
             eff_ngl = max(0, int(self.runtime_cfg.get("ngl", 0)))
 
+        phys_c = max(1, int(self.hw.get("physical_cores", 4) or 4))
+        lt = max(phys_c, int(self.hw.get("logical_threads", phys_c) or phys_c))
         threads_mode = str(self.runtime_cfg.get("threads_mode", "auto")).lower()
-        if eff_ngl == 0 and threads_mode == "auto":
-            lt = int(self.hw.get("logical_threads", 4) or 4)
-            eff_threads = max(2, lt - 1) if lt >= 4 else lt
+        if threads_mode == "auto":
+            eff_threads = phys_c
         else:
-            eff_threads = max(1, int(self.runtime_cfg.get("threads", 4)))
-        eff_batch_threads = max(eff_threads, int(self.hw.get("logical_threads", eff_threads)))
+            eff_threads = max(1, min(lt, int(self.runtime_cfg.get("threads", phys_c))))
+        # Tinggalkan ruang nafas CPU supaya Windows UI, tetikus & pelayar tidak jem
+        if lt >= 8:
+            safe_bt = max(eff_threads, lt - 2)
+        elif lt >= 4:
+            safe_bt = max(eff_threads, lt - 1)
+        else:
+            safe_bt = lt
+        eff_batch_threads = safe_bt
+
+        eff_batch = int(self.runtime_cfg.get("batch_size", 512))
+        eff_ubatch = int(self.runtime_cfg.get("ubatch_size", 256))
+        total_ram_gb = float(self.hw.get("total_ram_gb", 16) or 16)
+        if eff_ngl == 0 and total_ram_gb <= 10.0:
+            eff_batch = min(eff_batch, 256)
+            eff_ubatch = min(eff_ubatch, 128)
 
         cmd: List[str] = [
             str(bin_path),
@@ -653,8 +668,8 @@ class EngineManager:
             "-tb", str(eff_batch_threads),
             "-c", str(eff_ctx),
             "-ngl", str(eff_ngl),
-            "-b", str(int(self.runtime_cfg.get("batch_size", 512))),
-            "-ub", str(int(self.runtime_cfg.get("ubatch_size", 256))),
+            "-b", str(eff_batch),
+            "-ub", str(eff_ubatch),
             "--cache-reuse", str(int(self.runtime_cfg.get("cache_reuse", 256))),
             "--slots",
             "-fa", str(self.runtime_cfg.get("flash_attn", "auto")),
@@ -675,35 +690,77 @@ class EngineManager:
                 "--spec-draft-n-max", "4",
             ])
 
-        log_out = open(LOGS_DIR / "llama_server.log", "w", encoding="utf-8")
-        self.proc = subprocess.Popen(
-            cmd,
-            stdout=log_out,
-            stderr=subprocess.STDOUT,
-            env=env,
-        )
-        self.active_model = target
+        def _set_flag_val(argv: List[str], flag: str, val: str) -> None:
+            if flag in argv:
+                idx = argv.index(flag)
+                if idx + 1 < len(argv):
+                    argv[idx + 1] = val
 
-        async with httpx.AsyncClient(timeout=3.0) as client:
-            for _ in range(90):
-                if self.proc.poll() is not None:
+        attempts = [eff_ngl, 0] if eff_ngl > 0 else [0]
+        used_fallback_cpu = False
+        last_err_tail = ""
+
+        for try_idx, try_ngl in enumerate(attempts):
+            try_cmd = list(cmd)
+            _set_flag_val(try_cmd, "-ngl", str(try_ngl))
+            if try_ngl == 0 and try_idx > 0:
+                used_fallback_cpu = True
+                if total_ram_gb <= 10.0:
+                    _set_flag_val(try_cmd, "-b", str(min(eff_batch, 256)))
+                    _set_flag_val(try_cmd, "-ub", str(min(eff_ubatch, 128)))
+
+            log_path = LOGS_DIR / "llama_server.log"
+            log_out = open(log_path, "w", encoding="utf-8")
+            if used_fallback_cpu:
+                log_out.write(f"[AUTO-FALLBACK] GPU (-ngl {eff_ngl}) gagal mula -> beralih ke mod CPU (-ngl 0).\n")
+                log_out.flush()
+
+            popen_kwargs: Dict[str, Any] = {
+                "stdout": log_out,
+                "stderr": subprocess.STDOUT,
+                "env": env,
+            }
+            # Mod anti-freeze Windows: BELOW_NORMAL_PRIORITY_CLASS apabila berjalan dalam mod CPU
+            if os.name == "nt" and try_ngl == 0:
+                popen_kwargs["creationflags"] = 0x00004000
+
+            self.proc = subprocess.Popen(try_cmd, **popen_kwargs)
+            self.active_model = target
+
+            async with httpx.AsyncClient(timeout=3.0) as client:
+                for _ in range(90):
+                    if self.proc.poll() is not None:
+                        last_err_tail = log_path.read_text(errors="ignore")[-1200:]
+                        break
+                    try:
+                        r = await client.get(f"{LLAMA_BASE_URL}/health")
+                        if r.status_code == 200:
+                            self.engine_status = "ready"
+                            await self.reset_kv_cache()
+                            return {
+                                "status": "ready",
+                                "model": target,
+                                "cmd": " ".join(try_cmd),
+                                "fallback_cpu": used_fallback_cpu,
+                                "effective_ngl": try_ngl,
+                                "effective_threads": eff_threads,
+                                "effective_batch_threads": eff_batch_threads,
+                            }
+                    except Exception:
+                        pass
+                    await asyncio.sleep(0.5)
+                else:
                     self.engine_status = "error"
-                    err_tail = (LOGS_DIR / "llama_server.log").read_text(errors="ignore")[-1200:]
-                    self.engine_error = err_tail
-                    raise HTTPException(status_code=500, detail=f"llama-server gagal bermula:\n{err_tail}")
-                try:
-                    r = await client.get(f"{LLAMA_BASE_URL}/health")
-                    if r.status_code == 200:
-                        self.engine_status = "ready"
-                        await self.reset_kv_cache()
-                        return {"status": "ready", "model": target, "cmd": " ".join(cmd)}
-                except Exception:
-                    pass
-                await asyncio.sleep(0.5)
+                    self.engine_error = "Timeout menunggu llama-server sedia."
+                    raise HTTPException(status_code=504, detail=self.engine_error)
+
+            # Jika GPU gagal dan masih ada cubaan CPU (-ngl 0), terus cuba semula
+            if try_idx < len(attempts) - 1:
+                continue
 
         self.engine_status = "error"
-        self.engine_error = "Timeout menunggu llama-server sedia."
-        raise HTTPException(status_code=504, detail=self.engine_error)
+        self.engine_error = last_err_tail
+        raise HTTPException(status_code=500, detail=f"llama-server gagal bermula:\n{last_err_tail}")
 
     async def reset_kv_cache(self) -> Dict[str, Any]:
         self.history.clear()
