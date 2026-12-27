@@ -1,0 +1,841 @@
+#!/usr/bin/env python3
+"""Penjana indeks dokumentasi offline berasaskan Context7 MCP (Fasa Awal <= 50 MB).
+
+Ciri utama:
+- Memetakan kesemua 25 kategori daripada fetch_offline_docs.py ke kamus kekal CONTEXT7_TOPICS.
+- Menggunakan kunci MCP_CONTEXT7_UPSTASH daripada .env.local (pilihan; tidak pernah mencetak kunci).
+- Menyimpan teks penuh respons query-docs (tidak dihadkan kepada 4,000 aksara).
+- Mengekalkan skema SQLite FTS5 `docs_fts` yang serasi 100% dengan web_tool.py.
+- Menambah jadual `docs_meta` untuk pemangkasan LRU dengan had keras 300 MB (sasaran awal <= 50 MB).
+- Membina ke `docs_index.sqlite.tmp` dahulu; tidak memadam fail lama tanpa arahan `--promote`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sqlite3
+import sys
+import time
+from pathlib import Path
+from typing import Any, Optional
+
+import httpx
+
+BASE_DIR = Path(__file__).resolve().parent
+REPO_ROOT = BASE_DIR.parent.parent
+ENV_LOCAL_PATH = REPO_ROOT / ".env.local"
+
+CONTEXT7_URL = "https://mcp.context7.com/mcp"
+CHUNK_SIZE = 1800
+DEFAULT_TARGET_MB = 50.0
+DEFAULT_MAX_MB = 300.0
+DEFAULT_TIMEOUT = 45.0
+
+CACHE_DIR = BASE_DIR / "sources"
+TEMP_DB_PATH = BASE_DIR / "docs_index.sqlite.tmp"
+PROD_DB_PATH = BASE_DIR / "docs_index.sqlite"
+
+# ---------------------------------------------------------------------------
+# Kamus Kekal: 25 Kategori Utama (selaras dengan fetch_offline_docs.py V6)
+# Format: "Kategori": [("nama_library_context7", ["subtopik 1", "subtopik 2", ...]), ...]
+# Tambah kata kunci baharu di sini dan jalankan semula skrip; item sedia ada akan dilangkau.
+# ---------------------------------------------------------------------------
+CONTEXT7_TOPICS: dict[str, list[tuple[str, list[str]]]] = {
+    "LLMS_Full_Bundles": [
+        ("fastapi", ["overview tutorial quickstart"]),
+        ("pydantic", ["overview v2 migration guide"]),
+        ("httpx", ["overview quickstart async client"]),
+    ],
+    "Network_WebSockets_Security": [
+        ("websockets", ["asyncio server client reconnect", "headers subprotocols ping pong"]),
+        ("cryptography", ["fernet symmetric encryption hmac sha256", "rsa ed25519 signing"]),
+        ("openssl", ["tls certificate verification command line"]),
+    ],
+    "Documents_PDF_Office_Pandoc": [
+        ("pypdf", ["extract text merge split pdf pages", "metadata bookmarks annotations"]),
+        ("python-docx", ["create read edit paragraphs tables docx"]),
+        ("openpyxl", ["read write worksheets cells styles xlsx"]),
+        ("pandoc", ["convert markdown docx pdf html options"]),
+    ],
+    "WSL2_Hardware_Systemd_NVENC": [
+        ("wsl", ["wsl2 configuration wslconfig mount drvfs usb", "systemd networking interop"]),
+        ("systemd", ["service unit file timer journalctl"]),
+    ],
+    "AI_Inference_Hybrid_Search": [
+        ("sentence-transformers", ["embedding encode similarity cosine"]),
+        ("faiss", ["indexflatip ivf search save load"]),
+        ("rank-bm25", ["bm25okapi tokenize get scores"]),
+    ],
+    "Windows_PowerShell_Batch": [
+        ("powershell", ["cmdlet file operations get-childitem select-string", "json csv error handling try catch"]),
+    ],
+    "ImageGen_SDCPP_Rembg": [
+        ("pillow", ["open resize crop convert save webp png", "draw text filter alpha composite"]),
+        ("rembg", ["remove background session cli python"]),
+    ],
+    "LLM_LlamaCpp_GGUF_HF": [
+        ("llama.cpp", ["llama-server flags context ngl threads kv cache", "openai compatible api tool calling"]),
+        ("huggingface_hub", ["hf_hub_download snapshot_download gguf"]),
+    ],
+    "Cloud_HF_Spaces_Gradio": [
+        ("gradio", ["blocks interface event handlers file upload", "streaming api client deployment"]),
+    ],
+    "Social_Auth_ATProto_JWT": [
+        ("pyjwt", ["encode decode jwt verify expiration hs256 rs256"]),
+        ("authlib", ["oauth2 client token refresh fastapi"]),
+        ("atproto", ["client login post feed python"]),
+    ],
+    "Computer_Vision_ONNX_OCR": [
+        ("onnxruntime", ["inference session providers cpu cuda execution", "input output shapes"]),
+        ("opencv-python", ["read resize threshold contours ocr preprocessing"]),
+        ("rapidocr", ["python inference text detection recognition"]),
+    ],
+    "Audio_STT_TTS_FFmpeg": [
+        ("ffmpeg", ["convert audio video codec bitrate trim", "extract audio loudnorm subtitle"]),
+        ("faster-whisper", ["transcribe vad_filter timestamps model size"]),
+    ],
+    "Web_Scraping_Stealth": [
+        ("curl_cffi", ["async session impersonate chrome headers proxy"]),
+        ("selectolax", ["lexbor htmlparser css_first css text attributes"]),
+        ("beautifulsoup4", ["find find_all css select get_text decompose"]),
+        ("playwright", ["python async page goto locator wait_for_selector", "screenshot network intercept"]),
+    ],
+    "FastAPI_Backend": [
+        ("fastapi", ["APIRouter prefix tags dependencies responses", "lifespan events startup shutdown"]),
+        ("fastapi", ["StreamingResponse SSE BackgroundTasks UploadFile", "HTTPException middleware CORS"]),
+        ("uvicorn", ["run host port workers reload logging"]),
+    ],
+    "Pydantic_HTTPX_UV": [
+        ("pydantic", ["BaseModel Field field_validator model_validator", "model_dump model_validate JSON"]),
+        ("pydantic-settings", ["BaseSettings env_file configuration"]),
+        ("httpx", ["AsyncClient timeout retry limits streaming", "Client GET POST headers json"]),
+        ("uv", ["venv pip install sync lock python version"]),
+    ],
+    "Cloudflare_Edge_R2": [
+        ("cloudflare-workers", ["fetch handler routing kv r2 bindings", "wrangler config env secrets"]),
+        ("boto3", ["s3 r2 upload_file download_file presigned url"]),
+    ],
+    "Agent_Frameworks_AI": [
+        ("openai", ["chat completions tool calling streaming base_url", "structured outputs json schema"]),
+        ("model-context-protocol", ["streamable http json-rpc initialize tools list call"]),
+    ],
+    "Modern_Web_JS_Runners": [
+        ("nodejs", ["fs path http fetch async await"]),
+        ("bun", ["run test build serve sqlite"]),
+        ("vite", ["config proxy build env variables"]),
+    ],
+    "Cloud_DB_DuckDB_LanceDB": [
+        ("duckdb", ["connect sql query parquet csv arrow", "python relations dataframes"]),
+        ("lancedb", ["connect create_table vector search filter"]),
+    ],
+    "SQLite_Database": [
+        ("sqlite", ["FTS5 virtual table bm25 match tokenize porter", "WAL mode pragma vacuum index"]),
+        ("sqlite", ["python sqlite3 row_factory transaction upsert"]),
+    ],
+    "Python_Stdlib_Diagnostics_Data": [
+        ("python", ["pathlib subprocess argparse json asyncio", "logging traceback importlib tempfile"]),
+        ("pandas", ["read_csv groupby merge to_json filtering"]),
+    ],
+    "Compile_Security_Android_Cpp_CSharp": [
+        ("nuitka", ["module standalone compile options exclude"]),
+        ("cython", ["setup.py pyx pyd compile type annotations"]),
+        ("pyinstaller", ["spec onefile onedir add-data hidden-import"]),
+    ],
+    "Web_Frontend_TS_MDN": [
+        ("mdn-web-docs", ["fetch api abortcontroller readable stream sse", "dialog modal details summary"]),
+        ("tailwindcss", ["flex grid responsive dark mode spacing"]),
+    ],
+    "DevOps_Docker_Caddy_Testing": [
+        ("docker", ["dockerfile multistage compose volumes healthcheck"]),
+        ("caddy", ["Caddyfile reverse_proxy tls static file_server"]),
+        ("pytest", ["fixtures parametrize monkeypatch tmp_path asyncio"]),
+    ],
+    "Linux_Git_Vercel_CICD": [
+        ("git", ["branch merge rebase stash log diff cherry-pick"]),
+        ("github-actions", ["workflow yaml jobs matrix cache artifacts"]),
+        ("vercel", ["vercel.json serverless functions rewrite headers"]),
+    ],
+}
+
+# ---------------------------------------------------------------------------
+# Kata Kunci Tambahan (Digabungkan tanpa memadam CONTEXT7_TOPICS sedia ada)
+# ---------------------------------------------------------------------------
+CONTEXT7_EXTRA_TOPICS: dict[str, list[tuple[str, list[str]]]] = {
+    "LLMS_Full_Bundles": [
+        ("starlette", ["overview routing middleware websockets"]),
+        ("sqlite", ["overview fts5 json functions"]),
+    ],
+    "Network_WebSockets_Security": [
+        ("websockets", ["ssl tls client server broadcast exception handling"]),
+        ("cryptography", ["pbkdf2 scrypt key derivation x509 certificate"]),
+        ("paramiko", ["ssh client sftp upload download exec_command"]),
+        ("nginx", ["reverse proxy websocket headers ssl rate limit"]),
+    ],
+    "Documents_PDF_Office_Pandoc": [
+        ("pypdf", ["pdfwriter add page encrypt decrypt rotate watermark"]),
+        ("pypdfium2", ["render pdf page to image pillow extract text"]),
+        ("reportlab", ["canvas platypus paragraph table styles pdf"]),
+        ("markdownify", ["convert html to markdown strip heading style"]),
+        ("python-docx", ["styles font color alignment headers footers images"]),
+        ("openpyxl", ["formulas charts freeze panes column width number format"]),
+    ],
+    "WSL2_Hardware_Systemd_NVENC": [
+        ("wsl", ["port forwarding mirrored networking memory limits"]),
+        ("systemd", ["restart policy environment file socket activation"]),
+        ("linux", ["chmod chown lsblk mount umount df du systemd logs"]),
+    ],
+    "AI_Inference_Hybrid_Search": [
+        ("sentence-transformers", ["cross encoder reranker semantic search util"]),
+        ("faiss", ["gpu cpu indexivfflat add_with_ids remove_ids"]),
+        ("numpy", ["array indexing broadcasting dot linalg norm cosine"]),
+        ("scikit-learn", ["tfidfvectorizer cosine_similarity pipeline"]),
+        ("tokenizers", ["huggingface bpe encode decode fast tokenizer"]),
+    ],
+    "Windows_PowerShell_Batch": [
+        ("powershell", ["invoke-restmethod invoke-webrequest compress-archive expand-archive"]),
+        ("powershell", ["start-process get-process stop-process environment variables path"]),
+        ("powershell", ["regex replace split join hashtable pscustomobject"]),
+    ],
+    "ImageGen_SDCPP_Rembg": [
+        ("pillow", ["imageenhance color contrast sharpness brightness exif"]),
+        ("pillow", ["bytesio base64 convert rgb rgba transparency"]),
+        ("rembg", ["alpha matting bg color onnx session u2net"]),
+    ],
+    "LLM_LlamaCpp_GGUF_HF": [
+        ("llama.cpp", ["sampling temperature top_p top_k repeat_penalty json grammar"]),
+        ("llama.cpp", ["speculative decoding draft model embeddings jinja chat template"]),
+        ("llama.cpp", ["quantize vulkan cuda flash attention offload layers"]),
+        ("huggingface_hub", ["list_repo_files hf_api login upload_file"]),
+    ],
+    "Cloud_HF_Spaces_Gradio": [
+        ("gradio", ["chatbot multimodal messages examples themes css"]),
+        ("gradio", ["state timer progress download button queue concurrency"]),
+    ],
+    "Social_Auth_ATProto_JWT": [
+        ("pyjwt", ["jwk rs256 es256 audience issuer decode options"]),
+        ("bcrypt", ["hashpw gensalt checkpw password verification"]),
+        ("argon2-cffi", ["passwordhasher hash verify needs_rehash"]),
+        ("authlib", ["fastapi starlette oauth google login session"]),
+    ],
+    "Computer_Vision_ONNX_OCR": [
+        ("opencv", ["imread resize cvtcolor threshold findcontours boundingrect"]),
+        ("opencv", ["gaussianblur canny morphology deskew ocr python"]),
+        ("onnxruntime", ["graph optimization session options intra_op inter_op threads"]),
+        ("pytesseract", ["image_to_string image_to_data config psm oem"]),
+    ],
+    "Audio_STT_TTS_FFmpeg": [
+        ("ffmpeg", ["concat merge overlay scale crop fps gif webp"]),
+        ("ffmpeg", ["nvenc h264 h265 opus wav pcm sample rate channels"]),
+        ("faster-whisper", ["batched inference pipeline word timestamps language detection"]),
+        ("soundfile", ["read write audio numpy float32 sample rate"]),
+    ],
+    "Web_Scraping_Stealth": [
+        ("curl_cffi", ["session cookies redirect timeout tls fingerprint ja3"]),
+        ("selectolax", ["node html traverse parent child decompose replace_with"]),
+        ("beautifulsoup4", ["soupstrainer lxml html.parser attrs string regex"]),
+        ("playwright", ["storage_state cookies route abort expect browser context"]),
+        ("lxml", ["etree xpath cssselect html clean parse"]),
+        ("trafilatura", ["extract fetch_url markdown json metadata"]),
+    ],
+    "FastAPI_Backend": [
+        ("fastapi", ["websocket accept send_text receive_json disconnect"]),
+        ("fastapi", ["staticfiles jinja2templates redirectresponse htmlresponse"]),
+        ("fastapi", ["query path body cookie header form file annotations"]),
+        ("fastapi", ["security oauth2 password bearer depends override testclient"]),
+        ("fastapi", ["custom exception handler status codes response_model"]),
+        ("uvicorn", ["config server ssl proxy_headers timeout_keep_alive"]),
+    ],
+    "Pydantic_HTTPX_UV": [
+        ("pydantic", ["ConfigDict extra forbid strict frozen alias"]),
+        ("pydantic", ["TypeAdapter RootModel computed_field model_serializer"]),
+        ("pydantic", ["discriminated union Literal Annotated validationerror"]),
+        ("httpx", ["event hooks cookies auth multipart files upload"]),
+        ("httpx", ["MockTransport AsyncBaseTransport proxy verify ssl"]),
+        ("uv", ["uv run uv add uv tool uv python script metadata"]),
+    ],
+    "Cloudflare_Edge_R2": [
+        ("cloudflare-workers", ["d1 database prepare bind batch exec"]),
+        ("cloudflare-workers", ["cron triggers scheduled handler cors headers streaming"]),
+        ("boto3", ["s3 list_objects_v2 delete_object head_object endpoint_url r2"]),
+    ],
+    "Agent_Frameworks_AI": [
+        ("openai", ["embeddings images vision base64 audio error handling"]),
+        ("openai", ["asyncopenai streaming chunks tool_calls function arguments"]),
+        ("model-context-protocol", ["resources prompts notifications session id error codes"]),
+        ("jsonschema", ["validate draft202012validator error messages schema"]),
+    ],
+    "Modern_Web_JS_Runners": [
+        ("nodejs", ["child_process spawn exec streams buffer crypto"]),
+        ("nodejs", ["url path join resolve fs promises mkdir readdir"]),
+        ("bun", ["bun shell file api fetch server websocket"]),
+        ("vite", ["plugins build lib rollupoptions define import.meta.env"]),
+    ],
+    "Cloud_DB_DuckDB_LanceDB": [
+        ("duckdb", ["json read_json_auto window functions cte copy export"]),
+        ("duckdb", ["create table insert upsert indexes transactions"]),
+        ("lancedb", ["fts full text search hybrid rerank update delete merge_insert"]),
+    ],
+    "SQLite_Database": [
+        ("sqlite", ["json_extract json_object json_group_array cte window functions"]),
+        ("sqlite", ["fts5 snippet highlight rank prefix trigram optimize"]),
+        ("sqlite", ["foreign keys pragma busy_timeout backup api trigger"]),
+    ],
+    "Python_Stdlib_Diagnostics_Data": [
+        ("python", ["typing protocol generic optional union literal typeddict"]),
+        ("python", ["dataclasses field asdict enum namedtuple"]),
+        ("python", ["re regex compile sub findall named groups"]),
+        ("python", ["zipfile tarfile shutil tempfile glob fnmatch"]),
+        ("python", ["threading lock queue event concurrent.futures threadpoolexecutor"]),
+        ("python", ["hashlib hmac secrets base64 urllib.parse"]),
+        ("python", ["datetime timezone timedelta functools lru_cache itertools collections"]),
+        ("pandas", ["loc iloc apply pivot_table fillna drop_duplicates to_csv"]),
+    ],
+    "Compile_Security_Android_Cpp_CSharp": [
+        ("nuitka", ["pyd extension module plugin include package data dir"]),
+        ("cython", ["cdef cpdef memoryview nogil pyproject.toml build"]),
+        ("pyinstaller", ["collect-all excludes hooks splash runtime hook"]),
+        ("cmake", ["add_executable target_link_libraries find_package build type"]),
+    ],
+    "Web_Frontend_TS_MDN": [
+        ("mdn-web-docs", ["dom queryselector createelement classlist event delegation"]),
+        ("mdn-web-docs", ["localstorage sessionstorage clipboard formdata history api"]),
+        ("mdn-web-docs", ["css grid flexbox custom properties animations media query"]),
+        ("mdn-web-docs", ["eventsource websocket web workers blob download"]),
+        ("tailwindcss", ["grid flex responsive dark mode transition shadow border"]),
+    ],
+    "DevOps_Docker_Caddy_Testing": [
+        ("docker", ["docker compose networks depends_on env_file restart logging"]),
+        ("docker", ["buildx cache mount non-root user entrypoint cmd"]),
+        ("caddy", ["handle route header encode gzip basic_auth file_server"]),
+        ("pytest", ["mock patch raises capsys caplog markers skip xfail"]),
+    ],
+    "Linux_Git_Vercel_CICD": [
+        ("git", ["worktree bisect tag reset revert submodule gitignore"]),
+        ("git", ["remote fetch pull push conflict resolve reflog"]),
+        ("github-actions", ["secrets permissions concurrency artifact upload download release"]),
+        ("vercel", ["edge functions cron jobs environment variables cli deploy"]),
+    ],
+}
+
+for _cat, _specs in CONTEXT7_EXTRA_TOPICS.items():
+    CONTEXT7_TOPICS.setdefault(_cat, []).extend(_specs)
+
+CONTEXT7_EXTRA_TOPICS_2: dict[str, list[tuple[str, list[str]]]] = {
+    "Python_Stdlib_Diagnostics_Data": [
+        ("psutil", ["virtual_memory cpu_count cpu_percent disk_usage process"]),
+        ("loguru", ["logger add rotation retention enqueue backtrace"]),
+        ("tenacity", ["retry stop_after_attempt wait_exponential retry_if_exception_type"]),
+        ("python-dotenv", ["load_dotenv dotenv_values find_dotenv override"]),
+        ("pyyaml", ["safe_load safe_dump yaml config python"]),
+        ("polars", ["read_csv read_parquet lazyframe group_by filter select"]),
+        ("matplotlib", ["subplots plot bar savefig agg headless dpi"]),
+        ("ruff", ["pyproject.toml lint format rules python"]),
+        ("mypy", ["strict type checking annotations pyproject.toml"]),
+    ],
+    "FastAPI_Backend": [
+        ("typer", ["command option argument annotated rich cli"]),
+        ("rich", ["console table progress panel syntax traceback"]),
+        ("click", ["group command option argument prompt confirm"]),
+        ("jinja2", ["environment filesystemloader template render filters autoescape"]),
+        ("flask", ["blueprint request jsonify stream_with_context"]),
+    ],
+    "Pydantic_HTTPX_UV": [
+        ("requests", ["session httpadapter retry timeout stream headers"]),
+        ("aiohttp", ["clientsession async get post websocket timeout"]),
+    ],
+    "SQLite_Database": [
+        ("sqlalchemy", ["2.0 orm sqlite engine session select insert update"]),
+    ],
+    "Windows_PowerShell_Batch": [
+        ("pywin32", ["win32process below_normal_priority_class win32api handles"]),
+    ],
+    "Web_Frontend_TS_MDN": [
+        ("chart.js", ["line bar chart responsive tooltip dataset canvas"]),
+        ("echarts", ["option series tooltip grid responsive resize"]),
+    ],
+    "DevOps_Docker_Caddy_Testing": [
+        ("pytest-asyncio", ["pytest.mark.asyncio fixture event_loop"]),
+    ],
+}
+
+for _cat, _specs in CONTEXT7_EXTRA_TOPICS_2.items():
+    CONTEXT7_TOPICS.setdefault(_cat, []).extend(_specs)
+
+# ---------------------------------------------------------------------------
+# Utiliti Konfigurasi & Persekitaran
+# ---------------------------------------------------------------------------
+def load_env_key(key_name: str = "MCP_CONTEXT7_UPSTASH") -> str:
+    """Membaca kunci API daripada persekitaran atau fail .env.local tanpa mencetaknya."""
+    env_val = os.environ.get(key_name, "").strip()
+    if env_val:
+        return env_val
+    if ENV_LOCAL_PATH.exists():
+        for raw_line in ENV_LOCAL_PATH.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            if k.strip() == key_name:
+                return v.strip().strip('"').strip("'")
+    return ""
+
+
+def slugify(text: str) -> str:
+    """Menukar teks kepada nama fail yang selamat dan ringkas."""
+    clean = re.sub(r"[^a-zA-Z0-9]+", "_", text.strip().lower()).strip("_")
+    return clean[:80] or "item"
+
+
+def parse_mcp_payload(resp: httpx.Response) -> dict[str, Any]:
+    """Menghurai respons Streamable HTTP MCP (JSON terus atau SSE `data:`)."""
+    ctype = (resp.headers.get("content-type") or "").lower()
+    raw = resp.text or ""
+    if "text/event-stream" in ctype or raw.lstrip().startswith("event:") or raw.lstrip().startswith("data:"):
+        last_obj: Optional[dict[str, Any]] = None
+        for line in raw.splitlines():
+            if line.startswith("data:"):
+                data_str = line[5:].strip()
+                if not data_str or data_str == "[DONE]":
+                    continue
+                try:
+                    obj = json.loads(data_str)
+                    if isinstance(obj, dict):
+                        last_obj = obj
+                except json.JSONDecodeError:
+                    continue
+        if last_obj is not None:
+            return last_obj
+        raise ValueError("Respons SSE tidak mengandungi JSON MCP yang sah.")
+    data = resp.json()
+    if not isinstance(data, dict):
+        raise ValueError("Respons JSON MCP bukan objek dict.")
+    return data
+
+
+def extract_tool_text(payload: dict[str, Any]) -> str:
+    """Mengeluarkan teks penuh daripada medan result.content MCP."""
+    if "error" in payload and payload["error"]:
+        raise RuntimeError(f"Ralat MCP: {payload['error']}")
+    result = payload.get("result") or {}
+    content = result.get("content")
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, dict) and item.get("type") == "text":
+                parts.append(str(item.get("text") or ""))
+            elif isinstance(item, str):
+                parts.append(item)
+        return "\n".join(parts).strip()
+    if isinstance(content, str):
+        return content.strip()
+    return json.dumps(result, ensure_ascii=False)
+
+
+def parse_library_id(resolve_text: str) -> Optional[str]:
+    """Mengambil Context7-compatible library ID terbaik daripada hasil resolve-library-id."""
+    patterns = [
+        r"Context7-compatible library ID:\s*(/[^\s\)\],]+)",
+        r"library ID:\s*(/[^\s\)\],]+)",
+        r"^\s*-\s*ID:\s*(/[^\s\)\],]+)",
+    ]
+    for pat in patterns:
+        m = re.search(pat, resolve_text, flags=re.IGNORECASE | re.MULTILINE)
+        if m:
+            return m.group(1).strip()
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Klien Ringan Context7 MCP (HTTPX)
+# ---------------------------------------------------------------------------
+class Context7Fetcher:
+    """Klien HTTPX ringkas untuk Streamable HTTP MCP Context7."""
+
+    def __init__(self, api_key: str, timeout: float = DEFAULT_TIMEOUT) -> None:
+        self.api_key = api_key
+        self.timeout = timeout
+        self.session_id: Optional[str] = None
+        self._req_id = 0
+        self._client = httpx.Client(timeout=timeout, follow_redirects=True)
+        self._lib_id_cache: dict[str, Optional[str]] = {}
+
+    def close(self) -> None:
+        self._client.close()
+
+    def _headers(self) -> dict[str, str]:
+        hdrs = {
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json",
+        }
+        if self.api_key:
+            hdrs["Authorization"] = f"Bearer {self.api_key}"
+        if self.session_id:
+            hdrs["Mcp-Session-Id"] = self.session_id
+        return hdrs
+
+    def _rpc(self, method: str, params: dict[str, Any], retries: int = 3) -> dict[str, Any]:
+        self._req_id += 1
+        body = {
+            "jsonrpc": "2.0",
+            "id": self._req_id,
+            "method": method,
+            "params": params,
+        }
+        last_err: Optional[Exception] = None
+        for attempt in range(1, retries + 1):
+            try:
+                resp = self._client.post(CONTEXT7_URL, headers=self._headers(), json=body)
+                sid = resp.headers.get("mcp-session-id")
+                if sid:
+                    self.session_id = sid
+                if resp.status_code in (429, 502, 503, 504):
+                    wait_s = min(2.0 * attempt, 8.0)
+                    print(f"    [RETRY {attempt}/{retries}] HTTP {resp.status_code}, tunggu {wait_s:.1f}s...")
+                    time.sleep(wait_s)
+                    last_err = RuntimeError(f"HTTP {resp.status_code}")
+                    continue
+                resp.raise_for_status()
+                return parse_mcp_payload(resp)
+            except Exception as exc:
+                last_err = exc
+                if attempt < retries:
+                    wait_s = min(1.5 * attempt, 6.0)
+                    time.sleep(wait_s)
+        raise RuntimeError(f"Gagal memanggil {method}: {last_err}")
+
+    def initialize(self) -> None:
+        self._rpc(
+            "initialize",
+            {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "ai-pocket-lab-indexer", "version": "1.0.0"},
+            },
+        )
+
+    def resolve_library_id(self, library_name: str, query: str) -> Optional[str]:
+        if library_name in self._lib_id_cache:
+            return self._lib_id_cache[library_name]
+        payload = self._rpc(
+            "tools/call",
+            {
+                "name": "resolve-library-id",
+                "arguments": {"libraryName": library_name, "query": query},
+            },
+        )
+        text = extract_tool_text(payload)
+        lib_id = parse_library_id(text)
+        self._lib_id_cache[library_name] = lib_id
+        return lib_id
+
+    def query_docs(self, library_id: str, query: str) -> str:
+        payload = self._rpc(
+            "tools/call",
+            {
+                "name": "query-docs",
+                "arguments": {"libraryId": library_id, "query": query},
+            },
+        )
+        return extract_tool_text(payload)
+
+
+# ---------------------------------------------------------------------------
+# Pembinaan & Pemangkasan SQLite FTS5
+# ---------------------------------------------------------------------------
+def chunk_text(text: str, size: int = CHUNK_SIZE) -> list[str]:
+    """Memecahkan teks panjang kepada potongan ~1,800 aksara (selaras build_docs_index.py)."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return []
+    if len(cleaned) <= size:
+        return [cleaned]
+    chunks: list[str] = []
+    start = 0
+    total = len(cleaned)
+    while start < total:
+        end = min(start + size, total)
+        if end < total:
+            cut = cleaned.rfind("\n\n", start, end)
+            if cut == -1 or cut < start + size // 2:
+                cut = cleaned.rfind("\n", start, end)
+            if cut != -1 and cut > start + size // 3:
+                end = cut
+        piece = cleaned[start:end].strip()
+        if piece:
+            chunks.append(piece)
+        start = max(end, start + 1)
+    return chunks
+
+
+def init_db(db_path: Path) -> sqlite3.Connection:
+    """Mencipta pangkalan data FTS5 yang serasi penuh dengan web_tool.py + jadual docs_meta."""
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("PRAGMA journal_mode=DELETE;")
+    conn.execute("PRAGMA synchronous=NORMAL;")
+    conn.execute(
+        """
+        CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(
+            category,
+            title,
+            source_path,
+            content,
+            tokenize='porter unicode61',
+            detail=column
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS docs_meta (
+            source_path TEXT PRIMARY KEY,
+            category TEXT NOT NULL,
+            query_key TEXT NOT NULL,
+            title TEXT NOT NULL,
+            last_used_at REAL NOT NULL,
+            size_bytes INTEGER NOT NULL
+        );
+        """
+    )
+    conn.commit()
+    return conn
+
+
+def insert_document(
+    conn: sqlite3.Connection,
+    category: str,
+    query_key: str,
+    title: str,
+    source_path: str,
+    content: str,
+) -> int:
+    """Memasukkan satu dokumen penuh (dipecahkan kepada chunk) dan mengembalikan jumlah chunk."""
+    conn.execute("DELETE FROM docs_fts WHERE source_path = ?", (source_path,))
+    chunks = chunk_text(content, CHUNK_SIZE)
+    rows = [(category, title, source_path, ch) for ch in chunks]
+    conn.executemany(
+        "INSERT INTO docs_fts (category, title, source_path, content) VALUES (?, ?, ?, ?)",
+        rows,
+    )
+    conn.execute(
+        """
+        INSERT INTO docs_meta (source_path, category, query_key, title, last_used_at, size_bytes)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(source_path) DO UPDATE SET
+            category=excluded.category,
+            query_key=excluded.query_key,
+            title=excluded.title,
+            last_used_at=excluded.last_used_at,
+            size_bytes=excluded.size_bytes
+        """,
+        (source_path, category, query_key, title, time.time(), len(content.encode("utf-8"))),
+    )
+    conn.commit()
+    return len(chunks)
+
+
+def enforce_db_limit(conn: sqlite3.Connection, db_path: Path, max_bytes: int) -> int:
+    """Memadam dokumen paling lama (LRU) jika saiz fail melebihi had keras."""
+    removed = 0
+    if not db_path.exists():
+        return removed
+    while db_path.stat().st_size > max_bytes:
+        oldest = conn.execute(
+            "SELECT source_path FROM docs_meta ORDER BY last_used_at ASC LIMIT 5"
+        ).fetchall()
+        if not oldest:
+            break
+        paths = [row[0] for row in oldest]
+        for sp in paths:
+            conn.execute("DELETE FROM docs_fts WHERE source_path = ?", (sp,))
+            conn.execute("DELETE FROM docs_meta WHERE source_path = ?", (sp,))
+            removed += 1
+        conn.commit()
+        conn.execute("VACUUM;")
+    return removed
+
+
+def build_index_from_cache(db_path: Path, max_bytes: int) -> dict[str, Any]:
+    """Membina semula docs_index.sqlite.tmp daripada semua fail markdown di sources_context7/."""
+    if db_path.exists():
+        db_path.unlink()
+    conn = init_db(db_path)
+    total_docs = 0
+    total_chunks = 0
+    total_raw_bytes = 0
+
+    for md_path in sorted(CACHE_DIR.rglob("*.md")):
+        raw = md_path.read_text(encoding="utf-8", errors="ignore").strip()
+        if len(raw) < 40:
+            continue
+        rel = md_path.relative_to(CACHE_DIR)
+        category = rel.parts[0] if len(rel.parts) > 1 else "General"
+        # Baris pertama berbentuk "# Tajuk" jika wujud
+        lines = raw.splitlines()
+        title = lines[0].lstrip("#").strip() if lines and lines[0].startswith("#") else md_path.stem
+        source_path = f"context7/{rel.as_posix()}"
+        total_chunks += insert_document(
+            conn=conn,
+            category=category,
+            query_key=md_path.stem,
+            title=title,
+            source_path=source_path,
+            content=raw,
+        )
+        total_docs += 1
+        total_raw_bytes += len(raw.encode("utf-8"))
+
+    conn.execute("INSERT INTO docs_fts(docs_fts) VALUES('optimize');")
+    conn.commit()
+    conn.execute("VACUUM;")
+    pruned = enforce_db_limit(conn, db_path, max_bytes)
+    conn.close()
+    db_bytes = db_path.stat().st_size if db_path.exists() else 0
+    return {
+        "docs": total_docs,
+        "chunks": total_chunks,
+        "raw_mb": round(total_raw_bytes / (1024 * 1024), 2),
+        "db_mb": round(db_bytes / (1024 * 1024), 2),
+        "pruned_docs": pruned,
+    }
+
+
+def verify_bm25(db_path: Path) -> None:
+    """Menguji carian BM25 FTS5 pada pangkalan data sasaran."""
+    if not db_path.exists():
+        print(f"[RALAT] Fail tidak ditemui: {db_path}")
+        return
+    conn = sqlite3.connect(str(db_path))
+    test_queries = [
+        "FastAPI APIRouter",
+        "Pydantic BaseModel",
+        "SQLite FTS5",
+        "httpx AsyncClient",
+        "Playwright locator",
+    ]
+    print(f"\n=== UJIAN BM25: {db_path.name} ({db_path.stat().st_size / (1024 * 1024):.2f} MB) ===")
+    for q in test_queries:
+        rows = conn.execute(
+            """
+            SELECT category, title, source_path, bm25(docs_fts) AS score
+            FROM docs_fts
+            WHERE docs_fts MATCH ?
+            ORDER BY score
+            LIMIT 3
+            """,
+            (q,),
+        ).fetchall()
+        print(f"[BM25] '{q}' -> {len(rows)} hasil teratas")
+        for cat, title, sp, score in rows:
+            print(f"   - [{cat}] {title} ({sp}) skor={score:.2f}")
+    conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Aliran Utama CLI
+# ---------------------------------------------------------------------------
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Bina indeks dokumentasi offline daripada Context7 MCP.")
+    parser.add_argument("--target-mb", type=float, default=DEFAULT_TARGET_MB, help="Sasaran lembut saiz fasa awal (MB).")
+    parser.add_argument("--max-mb", type=float, default=DEFAULT_MAX_MB, help="Had keras LRU (MB).")
+    parser.add_argument("--delay", type=float, default=0.35, help="Jeda antara panggilan API (saat).")
+    parser.add_argument("--force", action="store_true", help="Muat turun semula walaupun sudah dicache.")
+    parser.add_argument("--rebuild-only", action="store_true", help="Bina semula .tmp daripada cache sahaja.")
+    parser.add_argument("--verify-only", action="store_true", help="Uji carian BM25 pada fail .tmp sahaja.")
+    parser.add_argument("--promote", action="store_true", help="Gantikan docs_index.sqlite lama dengan .tmp selepas disahkan.")
+    parser.add_argument("--db-out", type=str, default=str(PROD_DB_PATH), help="Laluan output SQLite (lalai: docs_index.sqlite).")
+    args = parser.parse_args()
+
+    out_path = Path(args.db_out).resolve()
+    max_bytes = int(args.max_mb * 1024 * 1024)
+    target_raw_bytes = int(args.target_mb * 1024 * 1024 * 0.80)
+
+    if args.promote:
+        if not TEMP_DB_PATH.exists():
+            print(f"[RALAT] Tiada fail {TEMP_DB_PATH} untuk dipromosikan.")
+            return 1
+        TEMP_DB_PATH.replace(PROD_DB_PATH)
+        print(f"[OK] {PROD_DB_PATH.name} dikemas kini ({PROD_DB_PATH.stat().st_size / (1024 * 1024):.2f} MB).")
+        return 0
+
+    if args.verify_only:
+        verify_bm25(out_path)
+        return 0
+
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+    if not args.rebuild_only:
+        api_key = load_env_key("MCP_CONTEXT7_UPSTASH")
+        print(f"[ENV] MCP_CONTEXT7_UPSTASH ditemui: {bool(api_key)} (panjang: {len(api_key)})")
+
+        existing_raw_bytes = sum(p.stat().st_size for p in CACHE_DIR.rglob("*.md"))
+        fetched = 0
+        skipped = 0
+        failed = 0
+
+        fetcher = Context7Fetcher(api_key=api_key)
+        try:
+            fetcher.initialize()
+            print("[MCP] Context7 initialize berjaya.")
+            for category, lib_specs in CONTEXT7_TOPICS.items():
+                cat_dir = CACHE_DIR / category
+                cat_dir.mkdir(parents=True, exist_ok=True)
+                for lib_name, queries in lib_specs:
+                    for q in queries:
+                        slug = slugify(f"{lib_name}_{q}")
+                        md_file = cat_dir / f"{slug}.md"
+                        if md_file.exists() and not args.force:
+                            skipped += 1
+                            continue
+                        if existing_raw_bytes >= target_raw_bytes:
+                            print(f"[HAD] Sasaran fasa awal dicapai ({existing_raw_bytes / (1024 * 1024):.2f} MB teks mentah).")
+                            break
+                        try:
+                            lib_id = fetcher.resolve_library_id(lib_name, q)
+                            if not lib_id:
+                                print(f"  [SKIP] {category}/{lib_name}: library ID tidak ditemui untuk '{q}'")
+                                failed += 1
+                                continue
+                            doc_text = fetcher.query_docs(lib_id, q)
+                            if not doc_text or len(doc_text) < 40:
+                                print(f"  [EMPTY] {category}/{lib_name}: respons kosong untuk '{q}'")
+                                failed += 1
+                                continue
+                            header = (
+                                f"# {lib_name} — {q}\n\n"
+                                f"- Category: {category}\n"
+                                f"- Library ID: {lib_id}\n"
+                                f"- Source: Context7 MCP\n\n"
+                            )
+                            full_md = header + doc_text.strip() + "\n"
+                            md_file.write_text(full_md, encoding="utf-8")
+                            b_len = len(full_md.encode("utf-8"))
+                            existing_raw_bytes += b_len
+                            fetched += 1
+                            print(f"  [OK] {category}/{md_file.name} ({b_len:,} B) id={lib_id}")
+                            if args.delay > 0:
+                                time.sleep(args.delay)
+                        except Exception as exc:
+                            failed += 1
+                            print(f"  [ERR] {category}/{lib_name} ({q}): {exc}")
+        finally:
+            fetcher.close()
+
+        print(f"\n[RINGKASAN MUAT TURUN] baharu={fetched} | cached={skipped} | gagal={failed} | mentah={existing_raw_bytes / (1024 * 1024):.2f} MB")
+
+    stats = build_index_from_cache(out_path, max_bytes=max_bytes)
+    print(
+        f"[RINGKASAN INDEKS] docs={stats['docs']} | chunks={stats['chunks']} | "
+        f"mentah={stats['raw_mb']} MB | saiz_db={stats['db_mb']} MB | pruned={stats['pruned_docs']}"
+    )
+    verify_bm25(out_path)
+    print("\n[INFO] Fail lama docs_index.sqlite belum disentuh.")
+    print("Jika hasil BM25 di atas memuaskan, jalankan: python3 x_folder_pendrive/docs_offline/fetch_context7_docs.py --promote")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
