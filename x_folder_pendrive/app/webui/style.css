@@ -768,6 +768,20 @@ button {
   align-items: center;
   gap: 8px;
   cursor: pointer;
+  list-style: none;
+}
+.sys-summary::-webkit-details-marker {
+  display: none;
+}
+.sys-summary::before {
+  content: "▸";
+  display: inline-block;
+  font-size: 11px;
+  color: #94a3b8;
+  transition: transform 0.15s ease;
+}
+.sys-box[open] > .sys-summary::before {
+  transform: rotate(90deg);
 }
 .btn-tiny-plus {
   display: inline-flex;
