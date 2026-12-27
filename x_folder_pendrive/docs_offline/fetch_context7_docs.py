@@ -385,7 +385,7 @@ CONTEXT7_EXTRA_TOPICS: dict[str, list[tuple[str, list[str]]]] = {
         ("go", ["goroutines channels context net/http encoding/json error handling"]),
         ("rust", ["ownership borrowing Result Option serde tokio async"]),
         ("c", ["pointers malloc free stdio stdlib gcc Makefile"]),
-        ("cpp", ["stl vector unordered_map unique_ptr shared_ptr raii cpp20"]),
+        ("cppreference", ["stl vector unordered_map unique_ptr shared_ptr raii cpp20"]),
         ("php", ["php8 match typed properties PDO prepared curl json"]),
     ],
     "Web_Frontend_TS_MDN": [
@@ -525,7 +525,7 @@ CONTEXT7_CORE_LANG_TOPICS: dict[str, list[tuple[str, list[str]]]] = {
     "Core_Other_Languages": [
         ("go", ["goroutines channels select error handling slices maps structs"]),
         ("rust", ["ownership borrowing lifetimes result option match traits"]),
-        ("cpp", ["smart pointers unique_ptr shared_ptr vector map lambdas raii"]),
+        ("cppreference", ["smart pointers unique_ptr shared_ptr vector map lambdas raii"]),
         ("bash", ["arrays loops conditionals functions parameter expansion quoting"]),
         ("sql", ["select join group by having order by subquery cte case when"]),
         ("php", ["arrays functions oop pdo prepared statements json error handling"]),
@@ -808,6 +808,110 @@ CONTEXT7_IDE_EXPANSION_120: dict[str, list[tuple[str, list[str]]]] = {
 }
 
 for _cat, _specs in CONTEXT7_IDE_EXPANSION_120.items():
+    CONTEXT7_TOPICS.setdefault(_cat, []).extend(_specs)
+
+CONTEXT7_EXTRA_TOOLS_80: dict[str, list[tuple[str, list[str]]]] = {
+    "GUI_Desktop_Python": [
+        ("customtkinter", ["CTk CTkButton CTkFrame CTkEntry theme appearance mode"]),
+        ("pyside6", ["QMainWindow QVBoxLayout signals slots QThread stylesheet"]),
+        ("flet", ["Page TextField ElevatedButton ListView async desktop web"]),
+        ("python", ["tkinter ttk Treeview Canvas filedialog messagebox after"]),
+        ("pystray", ["Icon Menu MenuItem run detach system tray python"]),
+        ("plyer", ["notification notify battery filechooser cross platform"]),
+    ],
+    "Media_PDF_QR_Archives": [
+        ("weasyprint", ["HTML CSS write_pdf page size header footer print"]),
+        ("cairosvg", ["svg2png svg2pdf bytestring write_to python"]),
+        ("qrcode", ["QRCode add_data make make_image fill_color png svg"]),
+        ("segno", ["make save svg png scale border micro qrcode"]),
+        ("python-barcode", ["get ImageWriter SVGWriter save code128 ean13"]),
+        ("yt-dlp", ["YoutubeDL ydl_opts extract_info download format postprocessors"]),
+        ("mutagen", ["File EasyID3 MP3 FLAC MP4 tags duration bitrate"]),
+        ("moviepy", ["VideoFileClip AudioFileClip concatenate subclip write_videofile"]),
+        ("imageio", ["v3 imread imwrite imiter video gif numpy"]),
+        ("zstandard", ["ZstdCompressor ZstdDecompressor stream_writer compress decompress"]),
+    ],
+    "Validation_Text_Crypto_Utils": [
+        ("rapidfuzz", ["fuzz ratio WRatio process extract extractOne"]),
+        ("email-validator", ["validate_email check_deliverability EmailNotValidError"]),
+        ("phonenumbers", ["parse is_valid_number format_number E164 region"]),
+        ("python-dateutil", ["parser parse relativedelta rrule tz datetime"]),
+        ("babel", ["format_datetime format_currency format_number locale"]),
+        ("regex", ["fuzzy matching lookbehind unicode properties sub finditer"]),
+        ("python-magic", ["from_file from_buffer mime type detection"]),
+        ("itsdangerous", ["URLSafeTimedSerializer dumps loads SignatureExpired"]),
+        ("pynacl", ["SigningKey VerifyKey SecretBox Box Ed25519"]),
+        ("blake3", ["blake3 hexdigest update derive_key keyed hash python"]),
+    ],
+    "Profiling_Debug_Testing_Adv": [
+        ("freezegun", ["freeze_time tick move_to pytest datetime mocking"]),
+        ("factory-boy", ["Factory Faker SubFactory LazyAttribute build create"]),
+        ("vcrpy", ["use_cassette record_mode filter_headers http test"]),
+        ("schemathesis", ["from_uri from_asgi openapi fuzz testing pytest"]),
+        ("syrupy", ["snapshot assertion pytest update-snapshots"]),
+        ("py-spy", ["record top dump flamegraph speedscope python profiler"]),
+        ("python", ["cProfile pstats SortKey Stats profile function"]),
+        ("python", ["pdb set_trace breakpoint commands inspect stack"]),
+        ("memory-profiler", ["profile mprof peak memory usage line by line"]),
+        ("mutmut", ["run results show pyproject.toml mutation testing"]),
+    ],
+    "Workflow_SelfHost_Backup": [
+        ("prefect", ["flow task serve deploy schedule retries python"]),
+        ("dagster", ["asset job op schedule sensor Definitions python"]),
+        ("ray", ["remote get init Actor parallel tasks python"]),
+        ("rclone", ["copy sync mount bisync filter exclude config s3 b2 r2"]),
+        ("restic", ["init backup snapshots restore forget prune repo"]),
+        ("rsync", ["archive compress delete exclude dry-run itemize-changes"]),
+        ("supervisor", ["supervisord.conf program autostart autorestart supervisorctl"]),
+        ("cloudflared", ["tunnel create route dns ingress config.yml run"]),
+        ("crontab", ["cron expression schedule environment variables logging"]),
+        ("logrotate", ["config daily rotate compress copytruncate postrotate"]),
+    ],
+    "Messaging_Bots_MQTT_IoT": [
+        ("discord.py", ["Bot commands app_commands slash command on_message"]),
+        ("slack-sdk", ["WebClient chat_postMessage SocketModeClient events"]),
+        ("twilio", ["Client messages.create sms whatsapp webhook python"]),
+        ("livekit", ["AccessToken RoomService rtc audio video python"]),
+        ("paho-mqtt", ["Client on_connect on_message subscribe publish tls"]),
+        ("pyserial", ["Serial readline write timeout list_ports baudrate"]),
+        ("bleak", ["BleakScanner BleakClient read_gatt_char start_notify"]),
+        ("zeroconf", ["ServiceBrowser ServiceInfo register_service mdns python"]),
+    ],
+    "AI_Agent_SDK_Model_Tooling": [
+        ("safetensors", ["save_file load_file safe_open torch numpy python"]),
+        ("einops", ["rearrange reduce repeat parse_shape tensor"]),
+        ("bitsandbytes", ["BitsAndBytesConfig 4bit 8bit nf4 quantize"]),
+        ("gguf", ["GGUFReader GGUFWriter metadata tensors python"]),
+        ("dspy", ["Signature Module ChainOfThought Predict LM"]),
+        ("smolagents", ["CodeAgent ToolCallingAgent tool HfApiModel"]),
+        ("crewai", ["Agent Task Crew Process kickoff tool"]),
+        ("@modelcontextprotocol/sdk", ["McpServer StdioServerTransport StreamableHTTP tool"]),
+        ("langchain-core", ["Runnable ChatPromptTemplate StrOutputParser tool"]),
+        ("anthropic", ["Messages create stream tool_use AsyncAnthropic"]),
+    ],
+    "Web_Browser_SQL_State_JS": [
+        ("sql.js", ["initSqlJs Database exec prepare export wasm sqlite"]),
+        ("pdf.js", ["getDocument getPage render canvas getTextContent"]),
+        ("fuse.js", ["Fuse search keys threshold fuzzy javascript"]),
+        ("dayjs", ["format add subtract diff plugin relativeTime utc"]),
+        ("date-fns", ["format parseISO addDays differenceInDays interval"]),
+        ("zustand", ["create store selector persist middleware react"]),
+        ("tanstack-query", ["useQuery useMutation QueryClient invalidateQueries"]),
+        ("tanstack-table", ["useReactTable getCoreRowModel getSortedRowModel filter"]),
+        ("react-hook-form", ["useForm register handleSubmit watch errors zod"]),
+        ("tiptap", ["useEditor StarterKit Extension getHTML getJSON"]),
+    ],
+    "Graphs_Math_FFI_SQL_Transpile": [
+        ("networkx", ["Graph DiGraph add_edge shortest_path pagerank bfs"]),
+        ("sympy", ["symbols Eq solve diff integrate simplify lambdify"]),
+        ("numba", ["njit prange vectorize cuda nogil python"]),
+        ("python", ["ctypes CDLL Structure pointer c_int c_char_p dll"]),
+        ("sqlglot", ["parse_one transpile sqlite duckdb postgres ast"]),
+        ("sqlparse", ["parse format split tokens identifiers sql python"]),
+    ],
+}
+
+for _cat, _specs in CONTEXT7_EXTRA_TOOLS_80.items():
     CONTEXT7_TOPICS.setdefault(_cat, []).extend(_specs)
 
 # ---------------------------------------------------------------------------
