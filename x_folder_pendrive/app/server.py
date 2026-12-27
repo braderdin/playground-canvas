@@ -355,27 +355,28 @@ def detect_compute_hardware() -> Dict[str, Any]:
             parts = [x.strip() for x in nv.stdout.strip().splitlines()[0].split(",")]
             raw_gpu_name = f"NVIDIA {parts[0]}"
             vram_mb = int(float(parts[1])) if len(parts) > 1 and parts[1].replace(".", "", 1).isdigit() else 0
-            if vram_mb >= 2500:
+            if vram_mb >= 3000:
                 gpu_name = f"{raw_gpu_name} ({round(vram_mb / 1024, 1)} GB VRAM)"
                 has_discrete_gpu = True
             else:
-                gpu_name = f"{raw_gpu_name} ({vram_mb} MB < 2.5GB -> CPU Mode)"
+                gpu_name = f"{raw_gpu_name} ({vram_mb} MB < 3.0GB -> CPU Mode)"
                 is_igpu_only = True
     except Exception:
         pass
 
     if not raw_gpu_name and os.name == "nt":
         try:
+            ps_cmd = (
+                "$reg = Get-ItemProperty 'HKLM:\\SYSTEM\\ControlSet001\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0*' "
+                "-ErrorAction SilentlyContinue | Where-Object { $_.DriverDesc -and $_.'HardwareInformation.qwMemorySize' }; "
+                "if ($reg) { $reg | ForEach-Object { \"$($_.DriverDesc)|$($_.'HardwareInformation.qwMemorySize')\" } } "
+                "else { Get-CimInstance Win32_VideoController | ForEach-Object { \"$($_.Name)|$($_.AdapterRAM)\" } }"
+            )
             ps_gpu = subprocess.run(
-                [
-                    "powershell",
-                    "-NoProfile",
-                    "-Command",
-                    'Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name)|$($_.AdapterRAM)" }',
-                ],
+                ["powershell", "-NoProfile", "-Command", ps_cmd],
                 capture_output=True,
                 text=True,
-                timeout=5,
+                timeout=6,
             )
             gpus = [ln.strip() for ln in (ps_gpu.stdout or "").splitlines() if ln.strip() and "microsoft basic" not in ln.lower()]
             for item in gpus:
@@ -384,17 +385,53 @@ def detect_compute_hardware() -> Dict[str, Any]:
                 g_bytes = int(g_parts[1]) if len(g_parts) > 1 and g_parts[1].strip().isdigit() else 0
                 g_mb = int(g_bytes / (1024 * 1024)) if g_bytes > 0 else 0
                 gl = g.lower()
-                is_discrete_label = any(k in gl for k in ("rtx", "gtx", "radeon rx", "radeon r9", "quadro", "arc a", "arc b"))
-                if is_discrete_label and (g_mb >= 2500 or g_mb == 0):
+                is_discrete_label = any(k in gl for k in ("rtx", "gtx", "radeon rx", "radeon r9", "radeon pro", "quadro", "arc a", "arc b"))
+                if is_discrete_label and (g_mb >= 3000 or g_mb == 0):
                     raw_gpu_name = g
                     vram_mb = g_mb if g_mb > 0 else 4096
-                    gpu_name = f"{g} (Discrete Vulkan)"
+                    gpu_name = f"{g} ({round(vram_mb / 1024, 1)} GB VRAM, Vulkan)" if g_mb > 0 else f"{g} (Discrete Vulkan)"
                     has_discrete_gpu = True
                     break
             if not has_discrete_gpu and gpus:
                 first_g = gpus[0].split("|")[0].strip()
                 gpu_name = f"{first_g} (iGPU / <2.5GB -> CPU Mode)"
                 is_igpu_only = True
+        except Exception:
+            pass
+
+    if not raw_gpu_name and os.name != "nt":
+        try:
+            best_mb = 0
+            best_name = ""
+            for vram_file in sorted(Path("/sys/class/drm").glob("card*/device/mem_info_vram_total")):
+                try:
+                    raw_b = int(vram_file.read_text(encoding="utf-8", errors="ignore").strip())
+                    card_mb = int(raw_b / (1024 * 1024))
+                    if card_mb > best_mb:
+                        best_mb = card_mb
+                        vendor_f = vram_file.parent / "vendor"
+                        vid = vendor_f.read_text(encoding="utf-8", errors="ignore").strip().lower() if vendor_f.exists() else ""
+                        best_name = "AMD Radeon GPU" if "1002" in vid else "Linux Vulkan GPU"
+                except Exception:
+                    continue
+            if best_mb > 0:
+                try:
+                    lp = subprocess.run(["lspci"], capture_output=True, text=True, timeout=3)
+                    for ln in (lp.stdout or "").splitlines():
+                        ll = ln.lower()
+                        if ("vga" in ll or "display" in ll or "3d" in ll) and any(k in ll for k in ("amd", "radeon", "ati", "intel arc")):
+                            best_name = ln.split(":", 2)[-1].strip()
+                            break
+                except Exception:
+                    pass
+                raw_gpu_name = best_name
+                vram_mb = best_mb
+                if vram_mb >= 3000:
+                    gpu_name = f"{raw_gpu_name} ({round(vram_mb / 1024, 1)} GB VRAM, Vulkan)"
+                    has_discrete_gpu = True
+                else:
+                    gpu_name = f"{raw_gpu_name} ({vram_mb} MB < 3.0GB -> CPU Mode)"
+                    is_igpu_only = True
         except Exception:
             pass
 
@@ -773,6 +810,8 @@ class EngineManager:
             # Mod anti-freeze Windows: BELOW_NORMAL hanya untuk mod CPU atau GPU lama (< 3,000 MB)
             if os.name == "nt" and (try_ngl == 0 or vram_mb < 3000):
                 popen_kwargs["creationflags"] = 0x00004000
+            elif os.name != "nt" and (try_ngl == 0 or vram_mb < 3000):
+                popen_kwargs["preexec_fn"] = lambda: os.nice(10)
 
             self.proc = subprocess.Popen(try_cmd, **popen_kwargs)
             self.active_model = target
