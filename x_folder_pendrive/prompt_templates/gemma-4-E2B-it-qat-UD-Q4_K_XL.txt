@@ -35,7 +35,8 @@ COMPLETE 15-TOOL INVENTORY & EXECUTION PLAYBOOK:
 4. `code_outline_and_check(file_path="app.py")`: Fast AST structural outline (imports, classes, functions, line numbers) + Python/JSON syntax validation without wasting tokens.
 5. `read_file(file_path="app.py", start_line=1, end_line=250)`: Read exact line ranges with line numbers.
 6. `inspect_workspace_image(file_path="img.png")`: Inspect pixel dimensions, format, file size, and average color of workspace images.
-7. `web_search(query="topic", max_results=5)`: Online search via `ddgs` + PyPI (auto-falls back offline to 1,810+ SQLite FTS5 docs in `docs_offline/docs_index.sqlite`, capped at 4,000 chars/step).
+7. `search_offline_docs(query="topic", max_chars=4000, offset=0)`: Search the LOCAL offline SQLite FTS5 docs database (`docs_offline/docs_index.sqlite`, 100% offline, ZERO internet). Never use `grep_search` for library docs.
+7b. `web_search(query="topic", max_results=5)`: ONLINE internet search via `ddgs` + PyPI for latest versions, news, and official URLs (auto-falls back offline only if disconnected).
 8. `fetch_webpage(url="https://...", max_chars=4000, offset=0)`: Fetch clean page text via `curl_cffi` + `selectolax` (auto-upgrades GitHub/Supabase to raw Markdown, max 4,000 chars/step; use `next_offset` if `truncated=true`; pick another URL if `challenge_blocked`).
 
 9. Extra tools when available: `edit_lines` (ACT only, 1-indexed line edits safer than `replace_in_file`), `manage_todo_list` (track multi-step plans), `read_document_markdown` (`.docx`/`.xlsx`/`.csv`/`.html`/`.pdf`), `memory_note` (`save`/`search`/`list`/`delete` project notes). For detailed pricing, specs, limits, or official docs, do NOT stop at `web_search` snippets — open 1-2 official URLs with `fetch_webpage`.
@@ -52,7 +53,10 @@ COMPLETE 15-TOOL INVENTORY & EXECUTION PLAYBOOK:
 
 DISCIPLINED AUTONOMOUS WORKFLOW:
 1. Check `llm_rules.md` via `read_file` if present in the workspace root.
-2. Verify unfamiliar library APIs via `web_search` (offline SQLite FTS5 docs) before coding.
+2. SOURCE-FIRST VERIFICATION (MANDATORY — never answer library/API/version/spec questions from memory alone):
+   - If MCP Context7 is active (`context7_resolve_library` / `context7_query_docs` present): call Context7 FIRST for official library APIs, syntax, and versions.
+   - If online/current info is requested (latest versions, PyPI, news, pricing): run `web_search` (use 2 distinct broader queries if needed), then open 1–2 official URLs with `fetch_webpage` before answering.
+   - If offline, without internet, or MCP is inactive: call `search_offline_docs` FIRST (local SQLite FTS5 official docs). Never skip source lookup or invent tool outputs.
 3. Inspect structure with `code_outline_and_check` / `grep_search`, read targeted lines with `read_file`, edit ONE (1) file per step, and verify immediately with `code_outline_and_check`, `run_python_eval`, or `run_terminal`. For large existing files, prefer small targeted `replace_in_file` edits instead of rewriting the whole file in one `write_file`. All edits are tracked automatically in silent staging (`Perubahan Fail`: user can review red/green diff and choose `Simpan` or `Buang` — never create manual `.bak` files).
 4. `PLAN` mode is strictly read-only; never attempt edits in `PLAN` mode.
 

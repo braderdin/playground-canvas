@@ -22,7 +22,7 @@ from app.tools.extra_tools import (
     tool_read_document_markdown,
     tool_memory_note,
 )
-from app.tools.web_tool import tool_fetch_webpage, tool_web_search
+from app.tools.web_tool import search_offline_docs, tool_fetch_webpage, tool_web_search
 from tool_parsers import dispatch_model_tool_parser
 
 TOOL_CATEGORY_MAP = {
@@ -39,6 +39,7 @@ TOOL_CATEGORY_MAP = {
     "update_project_memory": "edit_files",
     "run_terminal": "execute_commands",
     "run_python_eval": "execute_commands",
+    "search_offline_docs": "read_files",
     "web_search": "fetch_web",
     "fetch_webpage": "fetch_web",
     "edit_lines": "edit_files",
@@ -156,8 +157,24 @@ ALL_OPENAI_TOOLS: List[Dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "search_offline_docs",
+            "description": "Search the built-in LOCAL offline SQLite FTS5 official documentation database (docs_offline/docs_index.sqlite). Works 100% offline with ZERO internet. Use this when offline, without internet, or when MCP is disabled.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Topic or library keywords (e.g. 'sqlite fts5 bm25', 'httpx MockTransport', 'fastapi lifespan')"},
+                    "max_chars": {"type": "integer", "description": "Max characters to return (500-4000)"},
+                    "offset": {"type": "integer", "description": "Offset for reading continuation when has_more=true"},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "web_search",
-            "description": "Search official documentation from the built-in local SQLite FTS5 database (1,815+ docs, works 100% offline) and online web/PyPI.",
+            "description": "ONLINE internet search via ddgs + PyPI for current versions, news, and official web links (auto-falls back offline if disconnected).",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -401,6 +418,7 @@ def get_tools_for_mode(agent_mode: str, include_mcp: bool = False) -> List[Dict[
             "grep_search",
             "code_outline_and_check",
             "inspect_workspace_image",
+            "search_offline_docs",
             "web_search",
             "fetch_webpage",
             "run_terminal",
@@ -465,6 +483,16 @@ async def execute_single_tool(
     cat = TOOL_CATEGORY_MAP.get(tool_name)
     if not cat:
         return {"error": f"Tool tidak dikenali: {tool_name}"}
+
+    if tool_name == "search_offline_docs":
+        default_step_chars = int((ram_profile or {}).get("tool_per_step_chars", 4000))
+        req_chars = int(args.get("max_chars", default_step_chars))
+        eff_chars = min(max(500, req_chars), default_step_chars)
+        return search_offline_docs(
+            args.get("query", ""),
+            max_chars=eff_chars,
+            offset=int(args.get("offset", 0)),
+        )
 
     if cat == "fetch_web":
         default_step_chars = int((ram_profile or {}).get("tool_per_step_chars", 4000))
