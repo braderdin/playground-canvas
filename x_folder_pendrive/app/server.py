@@ -610,51 +610,97 @@ class EngineManager:
             eff_ctx = max_ctx_limit
             self.runtime_cfg["ctx_size"] = eff_ctx
 
+        safety_caps: List[str] = []
+        vram_mb = int(self.hw.get("vram_mb", 0) or 0)
+        size_gb = float(target.get("size_gb", 2.5))
+        weight_mb = size_gb * 1024.0
+        est_layers = 28 if size_gb >= 3.8 else 36
+        kv_per_1k = 18.0 if size_gb < 2.5 else (32.0 if size_gb < 4.0 else 48.0)
+        kv_est_mb = (eff_ctx / 1024.0) * kv_per_1k
+
         gpu_on = bool(self.runtime_cfg.get("gpu_enabled", True))
         ngl_mode = str(self.runtime_cfg.get("ngl_mode", "auto")).lower()
         if not gpu_on:
             eff_ngl = 0
         elif ngl_mode == "auto":
-            vram_mb = int(self.hw.get("vram_mb", 0) or 0)
             if vram_mb < 2500:
                 eff_ngl = 0
             else:
-                size_gb = float(target.get("size_gb", 2.5))
-                weight_mb = size_gb * 1024.0
-                kv_per_1k = 18.0 if size_gb < 2.5 else (32.0 if size_gb < 4.0 else 48.0)
-                kv_est_mb = (eff_ctx / 1024.0) * kv_per_1k
-                free_for_weights_mb = vram_mb - 750.0 - kv_est_mb
+                # Auto kekalkan buffer paparan & had 90% VRAM
+                max_vram_budget = vram_mb * 0.90
+                free_for_weights_mb = min(max_vram_budget, vram_mb - 512.0) - kv_est_mb
                 if free_for_weights_mb < 400.0:
                     eff_ngl = 0
                 elif free_for_weights_mb >= weight_mb:
                     eff_ngl = 99
                 else:
-                    est_layers = 28 if size_gb >= 3.8 else 36
-                    ratio = max(0.20, min(0.70, free_for_weights_mb / max(1024.0, weight_mb)))
+                    ratio = max(0.20, min(0.90, free_for_weights_mb / max(1024.0, weight_mb)))
                     eff_ngl = max(6, int(round(est_layers * ratio)))
         else:
-            eff_ngl = max(0, int(self.runtime_cfg.get("ngl", 0)))
+            req_ngl = max(0, int(self.runtime_cfg.get("ngl", 0)))
+            eff_ngl = req_ngl
+            # Had ketat 70% hanya untuk GPU lama (< 2,500 MB) atau tanpa VRAM khusus
+            if req_ngl > 0 and vram_mb <= 0:
+                eff_ngl = 0
+                safety_caps.append(f"[SAFETY-CAP] Tiada VRAM khusus dikesan; ngl={req_ngl} diturunkan ke 0 (CPU).")
+            elif req_ngl > 0 and vram_mb < 2500:
+                safe_budget_mb = min(vram_mb * 0.70, vram_mb - 512.0) - kv_est_mb
+                if safe_budget_mb < 250.0:
+                    eff_ngl = 0
+                    safety_caps.append(
+                        f"[SAFETY-CAP] VRAM GPU lama tidak mencukupi ({vram_mb} MB, had 70%); ngl={req_ngl} -> 0 (CPU)."
+                    )
+                elif safe_budget_mb < weight_mb:
+                    max_safe_ngl = max(4, int(round(est_layers * (safe_budget_mb / max(1024.0, weight_mb)))))
+                    if req_ngl > max_safe_ngl:
+                        eff_ngl = max_safe_ngl
+                        safety_caps.append(
+                            f"[SAFETY-CAP] Had GPU lama 70% ({vram_mb} MB VRAM): ngl={req_ngl} dihadkan ke {eff_ngl}."
+                        )
 
         phys_c = max(1, int(self.hw.get("physical_cores", 4) or 4))
         lt = max(phys_c, int(self.hw.get("logical_threads", phys_c) or phys_c))
+        if vram_mb < 2500 or lt <= 4:
+            max_safe_t = max(1, min(phys_c, max(1, lt - 1)))
+        else:
+            # GPU moden >= 2.5 GB: simpan sekurang-kurangnya 2 logical thread untuk OS
+            max_safe_t = max(phys_c, lt - 2)
+
         threads_mode = str(self.runtime_cfg.get("threads_mode", "auto")).lower()
         if threads_mode == "auto":
-            eff_threads = phys_c
+            eff_threads = min(phys_c, max_safe_t)
         else:
-            eff_threads = max(1, min(lt, int(self.runtime_cfg.get("threads", phys_c))))
+            req_t = max(1, int(self.runtime_cfg.get("threads", phys_c)))
+            eff_threads = min(req_t, max_safe_t)
+            if req_t > max_safe_t:
+                safety_caps.append(
+                    f"[SAFETY-CAP] CPU headroom: threads={req_t} dihadkan ke {eff_threads} ({phys_c}C/{lt}T)."
+                )
         # Tinggalkan ruang nafas CPU supaya Windows UI, tetikus & pelayar tidak jem
         if lt >= 8:
             safe_bt = max(eff_threads, lt - 2)
         elif lt >= 4:
             safe_bt = max(eff_threads, lt - 1)
+        elif lt >= 2:
+            safe_bt = max(eff_threads, lt - 1)
         else:
-            safe_bt = lt
+            safe_bt = 1
         eff_batch_threads = safe_bt
 
         eff_batch = int(self.runtime_cfg.get("batch_size", 512))
         eff_ubatch = int(self.runtime_cfg.get("ubatch_size", 256))
         total_ram_gb = float(self.hw.get("total_ram_gb", 16) or 16)
-        if eff_ngl == 0 and total_ram_gb <= 10.0:
+        avail_ram_gb = total_ram_gb
+        try:
+            import psutil
+            avail_ram_gb = psutil.virtual_memory().available / (1024 ** 3)
+        except Exception:
+            pass
+        if avail_ram_gb < 2.5 or (eff_ngl == 0 and total_ram_gb <= 10.0):
+            if eff_batch > 256 or eff_ubatch > 128:
+                safety_caps.append(
+                    f"[SAFETY-CAP] Lantai RAM 2.5 GB (bebas ~{avail_ram_gb:.1f} GB): batch {eff_batch}/{eff_ubatch} -> 256/128."
+                )
             eff_batch = min(eff_batch, 256)
             eff_ubatch = min(eff_ubatch, 128)
 
@@ -711,6 +757,10 @@ class EngineManager:
 
             log_path = LOGS_DIR / "llama_server.log"
             log_out = open(log_path, "w", encoding="utf-8")
+            if safety_caps:
+                for _sc in safety_caps:
+                    log_out.write(_sc + "\n")
+                log_out.flush()
             if used_fallback_cpu:
                 log_out.write(f"[AUTO-FALLBACK] GPU (-ngl {eff_ngl}) gagal mula -> beralih ke mod CPU (-ngl 0).\n")
                 log_out.flush()
@@ -720,8 +770,8 @@ class EngineManager:
                 "stderr": subprocess.STDOUT,
                 "env": env,
             }
-            # Mod anti-freeze Windows: BELOW_NORMAL_PRIORITY_CLASS apabila berjalan dalam mod CPU
-            if os.name == "nt" and try_ngl == 0:
+            # Mod anti-freeze Windows: BELOW_NORMAL hanya untuk mod CPU atau GPU lama (< 2,500 MB)
+            if os.name == "nt" and (try_ngl == 0 or vram_mb < 2500):
                 popen_kwargs["creationflags"] = 0x00004000
 
             self.proc = subprocess.Popen(try_cmd, **popen_kwargs)
@@ -744,6 +794,7 @@ class EngineManager:
                                 "fallback_cpu": used_fallback_cpu,
                                 "effective_ngl": try_ngl,
                                 "effective_threads": eff_threads,
+                                "safety_caps": safety_caps,
                                 "effective_batch_threads": eff_batch_threads,
                             }
                     except Exception:
