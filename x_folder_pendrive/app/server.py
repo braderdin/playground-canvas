@@ -623,7 +623,7 @@ class EngineManager:
         if not gpu_on:
             eff_ngl = 0
         elif ngl_mode == "auto":
-            if vram_mb < 2500:
+            if vram_mb < 3000:
                 eff_ngl = 0
             else:
                 # Auto kekalkan buffer paparan & had 90% VRAM
@@ -639,11 +639,11 @@ class EngineManager:
         else:
             req_ngl = max(0, int(self.runtime_cfg.get("ngl", 0)))
             eff_ngl = req_ngl
-            # Had ketat 70% hanya untuk GPU lama (< 2,500 MB) atau tanpa VRAM khusus
+            # Had ketat 70% hanya untuk GPU lama (< 3,000 MB) atau tanpa VRAM khusus
             if req_ngl > 0 and vram_mb <= 0:
                 eff_ngl = 0
                 safety_caps.append(f"[SAFETY-CAP] Tiada VRAM khusus dikesan; ngl={req_ngl} diturunkan ke 0 (CPU).")
-            elif req_ngl > 0 and vram_mb < 2500:
+            elif req_ngl > 0 and vram_mb < 3000:
                 safe_budget_mb = min(vram_mb * 0.70, vram_mb - 512.0) - kv_est_mb
                 if safe_budget_mb < 250.0:
                     eff_ngl = 0
@@ -660,7 +660,7 @@ class EngineManager:
 
         phys_c = max(1, int(self.hw.get("physical_cores", 4) or 4))
         lt = max(phys_c, int(self.hw.get("logical_threads", phys_c) or phys_c))
-        if vram_mb < 2500 or lt <= 4:
+        if vram_mb < 3000 or lt <= 4:
             max_safe_t = max(1, min(phys_c, max(1, lt - 1)))
         else:
             # GPU moden >= 2.5 GB: simpan sekurang-kurangnya 2 logical thread untuk OS
@@ -770,8 +770,8 @@ class EngineManager:
                 "stderr": subprocess.STDOUT,
                 "env": env,
             }
-            # Mod anti-freeze Windows: BELOW_NORMAL hanya untuk mod CPU atau GPU lama (< 2,500 MB)
-            if os.name == "nt" and (try_ngl == 0 or vram_mb < 2500):
+            # Mod anti-freeze Windows: BELOW_NORMAL hanya untuk mod CPU atau GPU lama (< 3,000 MB)
+            if os.name == "nt" and (try_ngl == 0 or vram_mb < 3000):
                 popen_kwargs["creationflags"] = 0x00004000
 
             self.proc = subprocess.Popen(try_cmd, **popen_kwargs)
