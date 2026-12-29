@@ -1018,6 +1018,8 @@ class EngineManager:
                 "  - [ ] Step 1: <exact action & file path>\n"
                 "  - [ ] Step 2: <exact action & file path>\n"
                 "- Keep each step actionable and specific (max 40 steps). Never skip this checklist when giving an implementation plan.\n"
+                "- FORMAT RULE: Write the `- [ ] Step 1: ...` lines as plain Markdown lines (NOT inside triple-backtick code blocks, and NOT replaced by `### Step 1:` headings) so the UI checklist captures them automatically.\n"
+                "- Do NOT call `memory_note` repeatedly in PLAN mode — inspect what you need, then output the text plan and `- [ ] Step 1..N` checklist.\n"
                 "- If `manage_todo_list` is available, save this checklist directly via `manage_todo_list`."
             )
         elif mode == "act":
@@ -1029,6 +1031,12 @@ class EngineManager:
                 "- STRICT ANTI-HALLUCINATION RULE: NEVER write promises like 'Saya akan mengedit sekarang...' or 'Sila tunggu...' without emitting the actual tool call in the same turn, and NEVER claim a file was edited unless a tool call returned success.\n"
                 "- TO-DO STEP-BY-STEP EXECUTION: Follow the latest PLAN To-Do checklist (or user instructions) ONE pending `[ ]` item at a time — read the target file (`read_file`), apply the real edit (`write_file` / `edit_lines` / `replace_in_file`), verify completion, and move IMMEDIATELY to the next `[ ]` item without stopping or asking. Use `manage_todo_list` to track/check off completed steps when available.\n"
                 "- Only give your final summary AFTER every requested step has been completed with real tool outputs."
+            )
+        elif mode == "ask":
+            sys_text += (
+                "\n[CURRENT MODE: ASK (CHAT & Q&A ONLY — NO WORKSPACE TOOLS)]\n"
+                "- Answer directly, accurately, and concisely in the user's language without calling workspace file tools.\n"
+                "- If the user wants to inspect files, plan a build, or edit code, tell them to switch to PLAN or ACT mode."
             )
 
         if is_gemma4 and thinking_on and not sys_text.startswith("<|think|>"):
