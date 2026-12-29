@@ -1185,6 +1185,7 @@ async function loadSelectedModel() {
       use_mtp: $("mtpCheck").checked,
       use_vision: $("visionCheck").checked,
       use_mmap: $("mmapCheck").checked,
+      kv_cache_type: $("kvCacheSelect") ? $("kvCacheSelect").value : "auto",
     };
     const res = await fetch("/api/model/load", {
       method: "POST",
@@ -2379,3 +2380,20 @@ if (document.readyState === "loading") {
 } else {
   initMcpUI();
 }
+
+// Sembunyi pilihan KV Cache manual hanya jika VRAM sah dikesan < 3000 MB
+document.addEventListener("DOMContentLoaded", async () => {
+  try {
+    const res = await fetch("/api/status");
+    const st = await res.json();
+    const rawVram = st?.hardware?.vram_mb ?? st?.hw?.vram_mb ?? st?.vram_mb;
+    const hasGpu = st?.hardware?.has_gpu ?? st?.hw?.has_gpu;
+    const wrap = document.getElementById("kvCacheWrap");
+    if (!wrap) return;
+    if (hasGpu === false || (rawVram !== undefined && Number(rawVram) < 3000)) {
+      wrap.style.display = "none";
+    } else {
+      wrap.style.display = "";
+    }
+  } catch (_) {}
+});

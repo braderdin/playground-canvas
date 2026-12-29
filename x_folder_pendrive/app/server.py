@@ -664,8 +664,26 @@ class EngineManager:
         else:
             est_layers = 36
 
-        kv_per_1k = 18.0 if size_gb < 2.5 else (32.0 if size_gb < 4.0 else 48.0)
-        kv_est_mb = (eff_ctx / 1024.0) * kv_per_1k
+        # Pemilihan KV Cache pintar universal (merentas PC lama & baharu)
+        kv_req = str(self.runtime_cfg.get("kv_cache_type", "auto") or "auto").lower().strip()
+        if kv_req not in ("auto", "q8_0", "q4_0"):
+            kv_req = "auto"
+        if vram_mb < 3000:
+            eff_kv_type = "q8_0"
+        elif kv_req in ("q8_0", "q4_0"):
+            eff_kv_type = kv_req
+        elif vram_mb >= 6000:
+            eff_kv_type = "q8_0"
+        else:
+            eff_kv_type = "q4_0" if eff_ctx >= 8192 else "q8_0"
+
+        kv_f16_per_1k = 28.0 if size_gb < 2.5 else (48.0 if size_gb < 4.0 else 72.0)
+        kv_mult = 0.25 if eff_kv_type == "q4_0" else (0.50 if eff_kv_type == "q8_0" else 1.0)
+        kv_est_mb = (eff_ctx / 1024.0) * kv_f16_per_1k * kv_mult
+
+        vulkan_overhead_mb = 350.0 if size_gb >= 2.5 else 200.0
+        if "qwen3.5-4b" in t_name_low:
+            vulkan_overhead_mb += 150.0
 
         _is_builtin_mtp = bool(target.get("has_builtin_mtp"))
         _mtp_req = bool(self.runtime_cfg.get("use_mtp"))
@@ -680,7 +698,7 @@ class EngineManager:
 
         vram_cap_ratio = 0.70 if vram_mb < 3000 else 0.90
         max_vram_budget = min(vram_mb * vram_cap_ratio, max(0.0, vram_mb - 512.0)) if vram_mb > 0 else 0.0
-        free_for_weights_mb = max_vram_budget - kv_est_mb - mtp_est_mb - mmproj_est_mb
+        free_for_weights_mb = max_vram_budget - kv_est_mb - mtp_est_mb - mmproj_est_mb - vulkan_overhead_mb
         if vram_mb <= 0 or free_for_weights_mb < 250.0:
             recommended_ngl = 0
         elif free_for_weights_mb >= weight_mb:
@@ -775,7 +793,9 @@ class EngineManager:
             "-ub", str(eff_ubatch),
             "--cache-reuse", str(int(self.runtime_cfg.get("cache_reuse", 256))),
             "--slots",
-            "-fa", str(self.runtime_cfg.get("flash_attn", "auto")),
+            "-fa", "on" if eff_kv_type in ("q8_0", "q4_0") else str(self.runtime_cfg.get("flash_attn", "auto")),
+            "-ctk", eff_kv_type,
+            "-ctv", eff_kv_type,
         ]
 
         if self.runtime_cfg.get("use_mmap", True):
@@ -1592,6 +1612,7 @@ class LoadModelReq(BaseModel):
     ngl: Optional[int] = None
     use_mtp: Optional[bool] = None
     use_vision: Optional[bool] = None
+    kv_cache_type: Optional[str] = None
 
 
 class SaveModelConfigReq(BaseModel):
@@ -1755,7 +1776,7 @@ async def api_load_model(req: LoadModelReq):
             "batch_size": prof.get("batch_size", 512),
             "ubatch_size": prof.get("ubatch_size", 256),
         })
-    for field_name in ("threads", "threads_mode", "gpu_enabled", "ngl_mode", "ctx_size", "use_mmap", "ngl", "use_mtp", "use_vision"):
+    for field_name in ("threads", "threads_mode", "gpu_enabled", "ngl_mode", "ctx_size", "use_mmap", "ngl", "use_mtp", "use_vision", "kv_cache_type"):
         val = getattr(req, field_name)
         if val is not None:
             overrides[field_name] = val
