@@ -44,6 +44,7 @@ TOOL_CATEGORY_MAP = {
     "fetch_webpage": "fetch_web",
     "edit_lines": "edit_files",
     "manage_todo_list": "read_files",
+    "save_verified_skill": "read_files",
     "read_document_markdown": "read_files",
     "memory_note": "read_files",
     "context7_resolve_library": "use_mcp",
@@ -339,6 +340,23 @@ ALL_OPENAI_TOOLS: List[Dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "save_verified_skill",
+            "description": "Save a concise, reusable technical fix or verified pattern to skills.sqlite after solving a tricky bug or tool error (1 short sentence recipe).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "tool_name": {"type": "string", "description": "Primary tool involved, e.g. replace_in_file, write_file, run_terminal."},
+                    "category": {"type": "string", "description": "Short snake_case bug category, e.g. css_media_query_fix."},
+                    "recipe": {"type": "string", "description": "1 concise verified sentence describing how to fix or avoid the issue."},
+                    "keywords": {"type": "string", "description": "Optional space-separated keywords for future lookup."},
+                },
+                "required": ["tool_name", "category", "recipe"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "read_document_markdown",
             "description": "Read .docx, .xlsx, .csv, .html, .md, .txt, or .pdf workspace documents as clean paginated text/Markdown (4000 chars per step).",
             "parameters": {
@@ -427,6 +445,7 @@ def get_tools_for_mode(agent_mode: str, include_mcp: bool = False) -> List[Dict[
             "fetch_webpage",
             "run_terminal",
             "manage_todo_list",
+            "save_verified_skill",
             "read_document_markdown",
             "memory_note",
         }
@@ -540,6 +559,16 @@ async def execute_single_tool(
             note=args.get("note", ""),
             workspace_path=workspace_path or "",
         )
+    if tool_name == "save_verified_skill":
+        from app.tools.skill_memory import record_skill
+        _tn = str(args.get("tool_name", "") or "general").strip()[:48]
+        _cat = str(args.get("category", "") or "general").strip()[:48]
+        _rec = str(args.get("recipe", "") or "").strip()[:300]
+        _kw = str(args.get("keywords", "") or "").strip()[:200]
+        if not _rec:
+            return {"status": "error", "error": "recipe is required."}
+        record_skill(tool_name=_tn, category=_cat, recipe=_rec, context_text=_kw, source="agent")
+        return {"status": "saved", "tool_name": _tn, "category": _cat, "recipe": _rec}
     if tool_name == "memory_note":
         return tool_memory_note(
             args.get("action", ""),

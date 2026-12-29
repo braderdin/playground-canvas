@@ -1021,7 +1021,7 @@ class EngineManager:
         elif mode == "act":
             sys_text += (
                 "\n[CURRENT MODE: ACT (AUTONOMOUS FULL EXECUTION — SILENT STAGING ENABLED)]\n"
-                "- You have direct workspace tools: `list_dir`, `file_search`, `read_file`, `grep_search`, `write_file`, `replace_in_file`, `edit_lines`, `run_terminal`, `search_offline_docs`, `web_search`, `fetch_webpage`, and `manage_todo_list`.\n"
+                "- You have direct workspace tools: `list_dir`, `file_search`, `read_file`, `grep_search`, `write_file`, `replace_in_file`, `edit_lines`, `run_terminal`, `search_offline_docs`, `web_search`, `fetch_webpage`, `manage_todo_list`, and `save_verified_skill`.\n"
                 f"- Host environment for `run_terminal`: {shell_env_note}. Verify edits directly via `run_terminal` when helpful.\n"
                 "- CRITICAL AUTONOMY RULE: Silent Staging ALREADY protects all user files (the user reviews Keep/Discard after you finish). Therefore, NEVER stop to ask permission ('Adakah sesuai?', 'Adakah anda mahu saya teruskan?', 'Boleh saya edit?'). Execute ALL steps autonomously until complete!\n"
                 "- STRICT ANTI-HALLUCINATION RULE: NEVER write promises like 'Saya akan mengedit sekarang...' or 'Sila tunggu...' without emitting the actual tool call in the same turn, and NEVER claim a file was edited unless a tool call returned success.\n"
