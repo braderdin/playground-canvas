@@ -1062,6 +1062,21 @@ function renderTodoHtml(todoItems, isLive = false) {
 }
 
 /** @param {any[]} toolLogs */
+function renderLiveToolsHtml(toolLogs) {
+  if (!toolLogs || toolLogs.length === 0) return "";
+  const rows = toolLogs.map((l) => {
+    const r = l.result || {};
+    const isErr = Boolean(r.error) || (typeof r.returncode === "number" && r.returncode !== 0);
+    const cls = isErr ? "live-tool-err" : "live-tool-ok";
+    const tag = isErr ? "[ERR]" : "[OK]";
+    const arg = l.args ? (l.args.file_path || l.args.dir_path || l.args.path || l.args.command || l.args.query || "") : "";
+    const shortArg = arg ? `(${String(arg).slice(0, 48)})` : "";
+    return `<div class="live-tool-row"><span class="${cls}">${tag}</span> ${escapeHtml(String(l.tool || "tool"))}${escapeHtml(shortArg)}</div>`;
+  }).join("");
+  return `<div class="live-tools-box"><div class="live-tools-title">Tools Calling (${toolLogs.length} panggilan)</div>${rows}</div>`;
+}
+
+/** @param {any[]} toolLogs */
 function renderTerminalConsoleHtml(toolLogs) {
   if (!toolLogs || toolLogs.length === 0) return "";
   const termLogs = toolLogs.filter((l) => l.tool === "run_terminal");
@@ -1655,6 +1670,9 @@ async function sendPrompt() {
         : `Langkah ${st.current_step || 1} / ${st.max_steps || 15} (${currentMode.toUpperCase()})...`;
 
       let liveHtml = "";
+      if (st.tool_logs && st.tool_logs.length > 0) {
+        liveHtml += renderTerminalConsoleHtml(st.tool_logs);
+      }
       if (st.thought) {
         liveHtml += renderThoughtWithDebug(st.thought, true);
       }
@@ -1662,7 +1680,7 @@ async function sendPrompt() {
         liveHtml += renderTodoHtml(st.todo_items, true);
       }
       if (st.tool_logs && st.tool_logs.length > 0) {
-        liveHtml += renderTerminalConsoleHtml(st.tool_logs);
+        liveHtml += renderLiveToolsHtml(st.tool_logs);
       }
       if (st.answer) {
         liveHtml += `<div class="muted" style="font-size:11px;margin-bottom:4px;">${escapeHtml(stepLabel)}</div><div>${escapeHtml(st.answer)}</div>`;
@@ -1676,15 +1694,18 @@ async function sendPrompt() {
       const prevDbg = bodyEl.querySelector(".dbg-prompt-box");
       const prevTodo = bodyEl.querySelector(".todo-box");
       const prevTerm = bodyEl.querySelector(".term-console");
+      const prevTools = bodyEl.querySelector(".live-tools-box");
 
       const thOpen = prevTh ? prevTh.hasAttribute("open") : true;
       const dbgOpen = prevDbg ? prevDbg.hasAttribute("open") : false;
       const thPin = prevThBody ? (prevThBody.scrollHeight - prevThBody.scrollTop - prevThBody.clientHeight) < 40 : true;
       const todoPin = prevTodo ? (prevTodo.scrollHeight - prevTodo.scrollTop - prevTodo.clientHeight) < 40 : true;
       const termPin = prevTerm ? (prevTerm.scrollHeight - prevTerm.scrollTop - prevTerm.clientHeight) < 40 : true;
+      const toolsPin = prevTools ? (prevTools.scrollHeight - prevTools.scrollTop - prevTools.clientHeight) < 40 : true;
       const thScroll = prevThBody ? prevThBody.scrollTop : 0;
       const todoScroll = prevTodo ? prevTodo.scrollTop : 0;
       const termScroll = prevTerm ? prevTerm.scrollTop : 0;
+      const toolsScroll = prevTools ? prevTools.scrollTop : 0;
 
       bodyEl.innerHTML = liveHtml;
 
@@ -1693,12 +1714,14 @@ async function sendPrompt() {
       const curDbg = bodyEl.querySelector(".dbg-prompt-box");
       const curTodo = bodyEl.querySelector(".todo-box");
       const curTerm = bodyEl.querySelector(".term-console");
+      const curTools = bodyEl.querySelector(".live-tools-box");
 
       if (curTh && !thOpen) curTh.removeAttribute("open");
       if (curDbg && dbgOpen) curDbg.setAttribute("open", "");
       if (curThBody) curThBody.scrollTop = thPin ? curThBody.scrollHeight : thScroll;
       if (curTodo) curTodo.scrollTop = todoPin ? curTodo.scrollHeight : todoScroll;
       if (curTerm) curTerm.scrollTop = termPin ? curTerm.scrollHeight : termScroll;
+      if (curTools) curTools.scrollTop = toolsPin ? curTools.scrollHeight : toolsScroll;
       if (nearChatBottom) chatEl.scrollTop = chatEl.scrollHeight;
     } else if (st.status === "awaiting_approval" && st.pending_tool) {
       const key = `${st.pending_tool.name}:${JSON.stringify(st.pending_tool.arguments)}`;
@@ -2847,6 +2870,34 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bind);
+  } else {
+    bind();
+  }
+})();
+
+
+// === TOGGLE PANEL SISI KIRI / KANAN (Fokus Chat Luas) ===
+(function initPaneToggles() {
+  function bind() {
+    const ws = document.querySelector(".workspace");
+    const btnL = document.getElementById("btnToggleLeftPane");
+    const btnR = document.getElementById("btnToggleRightPane");
+    if (!ws) return;
+    if (btnL) {
+      btnL.addEventListener("click", () => {
+        const hidden = ws.classList.toggle("hide-left");
+        btnL.innerHTML = hidden ? "&#9654;" : "&#9664;";
+      });
+    }
+    if (btnR) {
+      btnR.addEventListener("click", () => {
+        const hidden = ws.classList.toggle("hide-right");
+        btnR.innerHTML = hidden ? "&#9664;" : "&#9654;";
+      });
+    }
+  }
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", bind);
   } else {

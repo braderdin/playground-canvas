@@ -75,11 +75,16 @@ body {
 .workspace {
   flex: 1;
   display: grid;
-  grid-template-columns: 282px 1fr 275px;
+  grid-template-columns: 258px 1fr 245px;
   gap: 8px;
-  padding: 8px;
+  padding: 7px;
   overflow: hidden;
 }
+.workspace.hide-left { grid-template-columns: 1fr 245px; }
+.workspace.hide-left .sidebar-left { display: none; }
+.workspace.hide-right { grid-template-columns: 258px 1fr; }
+.workspace.hide-right .sidebar-right { display: none; }
+.workspace.hide-left.hide-right { grid-template-columns: 1fr; }
 .sidebar-left, .sidebar-right {
   display: flex;
   flex-direction: column;
@@ -275,8 +280,8 @@ button {
 }
 .empty-state { margin: auto; color: var(--muted); font-size: 12.5px; text-align: center; }
 .msg {
-  max-width: 90%;
-  padding: 9px 12px;
+  max-width: 98%;
+  padding: 8px 11px;
   border-radius: 9px;
   font-size: 12.5px;
   line-height: 1.5;
@@ -329,7 +334,7 @@ button {
 }
 .thought-box summary { color: var(--warn); cursor: pointer; font-weight: 600; }
 .thought-box > div { max-height: 480px; overflow-y: auto; scrollbar-width: thin; }
-.thought-box.is-live > div { max-height: 170px; overflow-y: auto; scrollbar-width: thin; }
+.thought-box.is-live > div { max-height: 155px; overflow-y: auto; scrollbar-width: thin; }
 .approval-card {
   background: #241c11;
   border: 1px solid var(--warn);
@@ -363,7 +368,7 @@ button {
   padding: 6px 8px;
   margin-bottom: 7px;
   font-size: 10.5px;
-  max-height: 140px;
+  max-height: 112px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -381,7 +386,7 @@ button {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 10.5px;
   color: #d1fae5;
-  max-height: 160px;
+  max-height: 92px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -1171,4 +1176,52 @@ button {
 }
 .todo-wait-item.done .todo-wait-chk {
   color: #22c55e;
+}
+
+/* Kotak Tools Calling Langsung (padat 1 baris per panggilan) */
+.live-tools-box {
+  background: #0b111d;
+  border: 1px solid #243249;
+  border-left: 3px solid #38bdf8;
+  border-radius: 6px;
+  padding: 5px 8px;
+  margin-bottom: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  max-height: 82px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.live-tools-title { font-weight: 700; color: #7dd3fc; margin-bottom: 2px; font-size: 10px; }
+.live-tool-row { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 1px 0; color: #cbd5e1; }
+.live-tool-ok { color: #22c55e; font-weight: 700; }
+.live-tool-err { color: #ef4444; font-weight: 700; }
+
+/* Scrollbar gelap nipis gaya VS Code */
+.chat-stream, .sidebar-left, .sidebar-right,
+.thought-box > div, .todo-box, .term-console, .term-out, .live-tools-box {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+}
+.chat-stream::-webkit-scrollbar, .sidebar-left::-webkit-scrollbar, .sidebar-right::-webkit-scrollbar,
+.thought-box > div::-webkit-scrollbar, .todo-box::-webkit-scrollbar,
+.term-console::-webkit-scrollbar, .term-out::-webkit-scrollbar, .live-tools-box::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.chat-stream::-webkit-scrollbar-track, .sidebar-left::-webkit-scrollbar-track, .sidebar-right::-webkit-scrollbar-track,
+.thought-box > div::-webkit-scrollbar-track, .todo-box::-webkit-scrollbar-track,
+.term-console::-webkit-scrollbar-track, .term-out::-webkit-scrollbar-track, .live-tools-box::-webkit-scrollbar-track {
+  background: transparent;
+}
+.chat-stream::-webkit-scrollbar-thumb, .sidebar-left::-webkit-scrollbar-thumb, .sidebar-right::-webkit-scrollbar-thumb,
+.thought-box > div::-webkit-scrollbar-thumb, .todo-box::-webkit-scrollbar-thumb,
+.term-console::-webkit-scrollbar-thumb, .term-out::-webkit-scrollbar-thumb, .live-tools-box::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 99px;
+}
+.chat-stream::-webkit-scrollbar-thumb:hover, .thought-box > div::-webkit-scrollbar-thumb:hover,
+.todo-box::-webkit-scrollbar-thumb:hover, .term-console::-webkit-scrollbar-thumb:hover,
+.live-tools-box::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.5);
 }

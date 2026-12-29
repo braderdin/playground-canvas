@@ -1395,6 +1395,26 @@ class EngineManager:
 
                 if not parsed_calls or mode == "ask":
                     if (
+                        mode == "act"
+                        and not unresolved_failure
+                        and auto_recovery_count < max_auto_recovery
+                        and step_idx < max_steps
+                        and re.search(r"(?m)^\s*(?:[-*+]|\d+[.)])?\s*\[\s*\]\s+", parsed_text or "")
+                    ):
+                        auto_recovery_count += 1
+                        if parsed_text:
+                            messages.append({"role": "assistant", "content": parsed_text})
+                        messages.append({
+                            "role": "user",
+                            "content": (
+                                f"[AUTO-CONTINUE {auto_recovery_count}/{max_auto_recovery}] "
+                                "You wrote a pending `[ ]` To-Do step as plain text WITHOUT calling any tool. "
+                                "Do NOT repeat the checklist text or ask permission — emit the actual tool call "
+                                "(e.g., `write_file`, `replace_in_file`, `run_terminal`) for that step RIGHT NOW."
+                            ),
+                        })
+                        continue
+                    if (
                         mode != "ask"
                         and unresolved_failure
                         and auto_recovery_count < max_auto_recovery
