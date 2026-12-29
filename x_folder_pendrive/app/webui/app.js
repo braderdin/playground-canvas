@@ -1657,11 +1657,11 @@ async function sendPrompt() {
       if (st.todo_items && st.todo_items.length > 0) {
         liveHtml += renderTodoHtml(st.todo_items, true);
       }
-      if (st.thought) {
-        liveHtml += renderThoughtWithDebug(st.thought, true);
-      }
       if (st.tool_logs && st.tool_logs.length > 0) {
         liveHtml += renderTerminalConsoleHtml(st.tool_logs);
+      }
+      if (st.thought) {
+        liveHtml += renderThoughtWithDebug(st.thought, true);
       }
       if (st.answer) {
         liveHtml += `<div class="muted" style="font-size:11px;margin-bottom:4px;">${escapeHtml(stepLabel)}</div><div>${escapeHtml(st.answer)}</div>`;

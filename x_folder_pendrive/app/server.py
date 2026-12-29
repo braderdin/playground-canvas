@@ -1249,7 +1249,7 @@ class EngineManager:
                         else ""
                     )
                     _dbg_hdr = f"mode={mode.upper()} | ctx={eff_ctx} | thinking={'ON' if thinking_on else 'OFF'} | msgs={len(_norm_messages)} | temp={p.get('temperature', 1.0)}"
-                    _dbg_body = _dbg_sys[:3500] + ("\n...[dipotong paparan debug]..." if len(_dbg_sys) > 3500 else "")
+                    _dbg_body = _dbg_sys
                     completed_thoughts.insert(0, f"[[DEBUG_BG_PROMPT_START]]\n{_dbg_hdr}\n---\n{_dbg_body}\n[[DEBUG_BG_PROMPT_END]]")
 
                 payload: Dict[str, Any] = {
