@@ -1012,9 +1012,10 @@ class EngineManager:
                 "- You also have `search_offline_docs` (local SQLite FTS5 docs), `web_search`, `fetch_webpage`, and MCP tools (when active, e.g., Context7). Use them proactively for fresh ideas and accurate APIs.\n"
                 f"- Host environment: {shell_env_note}. Plan any terminal commands to match this shell.\n"
                 "- STRICT: Do NOT modify files and NEVER claim any file has already been edited or created.\n"
-                "- MANDATORY OUTPUT: End your response with a concise numbered To-Do Checklist for ACT mode so it can execute strictly step-by-step, e.g.:\n"
+                "- MANDATORY AUTO TO-DO OUTPUT (EVEN IF USER DID NOT ASK FOR TO-DO): Whenever you propose building, creating, fixing, editing, or improving anything, ALWAYS end your response with a clean step-by-step To-Do Checklist for ACT mode using exact Markdown checkboxes (one step per line, no nested sub-bullets inside checkboxes), e.g.:\n"
                 "  - [ ] Step 1: <exact action & file path>\n"
                 "  - [ ] Step 2: <exact action & file path>\n"
+                "- Keep each step actionable and specific (max 40 steps). Never skip this checklist when giving an implementation plan.\n"
                 "- If `manage_todo_list` is available, save this checklist directly via `manage_todo_list`."
             )
         elif mode == "act":

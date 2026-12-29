@@ -2442,3 +2442,198 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   } catch (_) {}
 });
+
+
+// === TO-DO WAITING LIST (PLAN -> ACT, MAKS 40, localStorage) ===
+(function initTodoWaitlist() {
+  const STORAGE_KEY = "ai_pocket_lab_todo_waitlist_v1";
+  const MAX_TODOS = 40;
+
+  /** @returns {Array<{text: string, done: boolean}>} */
+  function loadItems() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(arr)) return [];
+      return arr
+        .filter((it) => it && typeof it.text === "string" && it.text.trim())
+        .slice(0, MAX_TODOS)
+        .map((it) => ({ text: it.text.trim(), done: Boolean(it.done) }));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /** @param {Array<{text: string, done: boolean}>} items */
+  function saveItems(items) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items.slice(0, MAX_TODOS)));
+    } catch (_) {}
+  }
+
+  /** @param {string} s */
+  function cleanLabel(s) {
+    return s
+      .replace(/\*\*/g, "")
+      .replace(/__/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  /** @param {string} rawText */
+  function extractPlanTodos(rawText) {
+    if (!rawText || typeof rawText !== "string") return [];
+    const lines = rawText.split(/\r?\n/);
+    /** @type {Array<{text: string, done: boolean}>} */
+    const out = [];
+
+    // 1. Utamakan baris checkbox Markdown: - [ ] ..., * [x] ..., 1. [ ] ...
+    const cbRe = /^\s*(?:[-*+]|\d+[.)])\s*\[\s*([xX✓ ]?)\s*\]\s+(.+)$/;
+    for (const line of lines) {
+      const m = line.match(cbRe);
+      if (!m) continue;
+      const done = m[1].trim() !== "";
+      const txt = cleanLabel(m[2]);
+      if (txt && txt.length >= 4) {
+        out.push({ text: txt, done });
+      }
+      if (out.length >= MAX_TODOS) break;
+    }
+
+    // 2. Fallback jika model lupa tulis [ ]: kesan "Step N:" atau "Langkah N:" (>= 2 baris)
+    if (out.length === 0) {
+      const stepRe = /^\s*(?:[-*+]\s*|\d+[.)]\s*)?(?:\*\*)?(?:Step|Langkah)\s+\d+\s*[:.-]\s*(.+)$/i;
+      /** @type {Array<{text: string, done: boolean}>} */
+      const fb = [];
+      for (const line of lines) {
+        const m = line.match(stepRe);
+        if (!m) continue;
+        const txt = cleanLabel(line.replace(/^\s*(?:[-*+]\s*|\d+[.)]\s*)?/, ""));
+        if (txt && txt.length >= 6) {
+          fb.push({ text: txt, done: false });
+        }
+        if (fb.length >= MAX_TODOS) break;
+      }
+      if (fb.length >= 2) return fb;
+    }
+
+    return out;
+  }
+
+  function render() {
+    const items = loadItems();
+    const doneCnt = items.filter((it) => it.done).length;
+    const pendingCnt = items.length - doneCnt;
+
+    const cntEl = document.getElementById("todoWaitCount");
+    const btnEl = document.getElementById("btnTodoWaitlist");
+    const titleEl = document.getElementById("todoWaitTitle");
+    const listEl = document.getElementById("todoWaitList");
+
+    if (cntEl) cntEl.textContent = String(pendingCnt > 0 ? pendingCnt : items.length);
+    if (btnEl) {
+      btnEl.title = items.length > 0
+        ? `To-Do: ${doneCnt}/${items.length} siap (klik untuk semak)`
+        : "Senarai menunggu To-Do daripada mod PLAN (maks 40)";
+      if (items.length > 0 && pendingCnt > 0) {
+        btnEl.style.borderColor = "#22c55e";
+        btnEl.style.color = "#86efac";
+      } else if (items.length > 0 && pendingCnt === 0) {
+        btnEl.style.borderColor = "#3b82f6";
+        btnEl.style.color = "#93c5fd";
+      } else {
+        btnEl.style.borderColor = "";
+        btnEl.style.color = "";
+      }
+    }
+    if (titleEl) {
+      titleEl.textContent = `To-Do Waiting List (${doneCnt}/${items.length} siap · maks ${MAX_TODOS})`;
+    }
+    if (!listEl) return;
+
+    if (items.length === 0) {
+      listEl.innerHTML = `<p class="muted" style="margin:4px 0;">Tiada senarai menunggu. Jalankan mod PLAN untuk menjana To-Do secara automatik.</p>`;
+      return;
+    }
+
+    listEl.innerHTML = items.map((it, idx) => {
+      const mark = it.done ? "[✓]" : "[ ]";
+      const markColor = it.done ? "#22c55e" : "#94a3b8";
+      const txtStyle = it.done
+        ? "text-decoration:line-through;opacity:0.65;"
+        : "";
+      return `
+        <div class="todo-wait-row" data-idx="${idx}" style="display:flex;gap:8px;align-items:flex-start;padding:5px 6px;border-radius:6px;cursor:pointer;">
+          <span style="font-family:monospace;font-weight:700;color:${markColor};flex-shrink:0;">${mark}</span>
+          <span style="font-size:12px;line-height:1.4;${txtStyle}">${escapeHtml(it.text)}</span>
+        </div>
+      `;
+    }).join("");
+
+    listEl.querySelectorAll(".todo-wait-row").forEach((row) => {
+      row.addEventListener("click", () => {
+        const idx = Number(row.getAttribute("data-idx"));
+        const cur = loadItems();
+        if (idx >= 0 && idx < cur.length) {
+          cur[idx].done = !cur[idx].done;
+          saveItems(cur);
+          render();
+        }
+      });
+    });
+  }
+
+  /** @type {any} */ (window).__capturePlanTodos = function capturePlanTodos(/** @type {string} */ rawText) {
+    const parsed = extractPlanTodos(rawText);
+    if (parsed.length === 0) return;
+    saveItems(parsed);
+    render();
+  };
+
+  function bindEvents() {
+    const btnOpen = document.getElementById("btnTodoWaitlist");
+    const panel = document.getElementById("todoWaitPanel");
+    const btnClose = document.getElementById("btnTodoClose");
+    const btnClear = document.getElementById("btnTodoClear");
+    const btnRun = document.getElementById("btnTodoRunAct");
+
+    if (btnOpen && panel) {
+      btnOpen.addEventListener("click", () => {
+        panel.classList.toggle("hidden");
+        render();
+      });
+    }
+    if (btnClose && panel) {
+      btnClose.addEventListener("click", () => panel.classList.add("hidden"));
+    }
+    if (btnClear) {
+      btnClear.addEventListener("click", () => {
+        saveItems([]);
+        render();
+      });
+    }
+    if (btnRun) {
+      btnRun.addEventListener("click", () => {
+        const items = loadItems();
+        if (items.length === 0) return;
+        const target = items.filter((it) => !it.done);
+        const listToRun = target.length > 0 ? target : items;
+        const promptLines = listToRun.map((it) => `- [ ] ${it.text}`).join("\n");
+        if (typeof setAgentMode === "function") setAgentMode("act");
+        const input = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("promptInput"));
+        if (input) {
+          input.value = `Laksanakan semua langkah To-Do berikut mengikut turutan sehingga selesai:\n\n${promptLines}`;
+          input.focus();
+        }
+        if (panel) panel.classList.add("hidden");
+      });
+    }
+    render();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bindEvents);
+  } else {
+    bindEvents();
+  }
+})();
