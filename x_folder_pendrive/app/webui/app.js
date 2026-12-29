@@ -1028,12 +1028,13 @@ function renderThoughtWithDebug(thought, isLive = false) {
     const dbgLines = dbgMatch[1].split("\n");
     const dbgMeta = (dbgLines[0] || "").trim();
     const dbgBody = dbgLines.slice(1).join("\n").replace(/^---\s*/, "").trim();
-    dbgPromptHtml = `<details class="thought-box" style="margin:0 0 8px 0;border-color:#d4a017;background:rgba(74,56,0,0.22);"><summary style="font-size:11px;color:#ffd166;font-weight:600;">Debug: Prompt Latar Belakang (${escapeHtml(dbgMeta)})</summary><div style="font-family:monospace;font-size:11px;white-space:pre-wrap;opacity:0.9;">${escapeHtml(dbgBody)}</div></details>`;
+    dbgPromptHtml = `<details class="thought-box dbg-prompt-box" style="margin:0 0 8px 0;border-color:#d4a017;background:rgba(74,56,0,0.22);"><summary style="font-size:11px;color:#ffd166;font-weight:600;">Debug: Prompt Latar Belakang (${escapeHtml(dbgMeta)})</summary><div style="font-family:monospace;font-size:11px;white-space:pre-wrap;opacity:0.9;">${escapeHtml(dbgBody)}</div></details>`;
     mainThought = mainThought.replace(dbgMatch[0], "").trim();
   }
   const title = isLive ? "Proses Berfikir (Langsung)" : "Proses Berfikir";
   const openAttr = isLive ? " open" : "";
-  return `<details class="thought-box"${openAttr}><summary>${title}</summary><div>${dbgPromptHtml}${escapeHtml(mainThought)}</div></details>`;
+  const liveCls = isLive ? " is-live" : "";
+  return `<details class="thought-box${liveCls}"${openAttr}><summary>${title}</summary><div class="thought-body">${dbgPromptHtml}${escapeHtml(mainThought)}</div></details>`;
 }
 
 /**
@@ -1654,22 +1655,51 @@ async function sendPrompt() {
         : `Langkah ${st.current_step || 1} / ${st.max_steps || 15} (${currentMode.toUpperCase()})...`;
 
       let liveHtml = "";
+      if (st.thought) {
+        liveHtml += renderThoughtWithDebug(st.thought, true);
+      }
       if (st.todo_items && st.todo_items.length > 0) {
         liveHtml += renderTodoHtml(st.todo_items, true);
       }
       if (st.tool_logs && st.tool_logs.length > 0) {
         liveHtml += renderTerminalConsoleHtml(st.tool_logs);
       }
-      if (st.thought) {
-        liveHtml += renderThoughtWithDebug(st.thought, true);
-      }
       if (st.answer) {
         liveHtml += `<div class="muted" style="font-size:11px;margin-bottom:4px;">${escapeHtml(stepLabel)}</div><div>${escapeHtml(st.answer)}</div>`;
       } else {
         liveHtml += `<div>${escapeHtml(stepLabel)}</div>`;
       }
+      const chatEl = $("chatStream");
+      const nearChatBottom = (chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight) < 120;
+      const prevTh = bodyEl.querySelector(".thought-box.is-live");
+      const prevThBody = bodyEl.querySelector(".thought-box.is-live > .thought-body");
+      const prevDbg = bodyEl.querySelector(".dbg-prompt-box");
+      const prevTodo = bodyEl.querySelector(".todo-box");
+      const prevTerm = bodyEl.querySelector(".term-console");
+
+      const thOpen = prevTh ? prevTh.hasAttribute("open") : true;
+      const dbgOpen = prevDbg ? prevDbg.hasAttribute("open") : false;
+      const thPin = prevThBody ? (prevThBody.scrollHeight - prevThBody.scrollTop - prevThBody.clientHeight) < 40 : true;
+      const todoPin = prevTodo ? (prevTodo.scrollHeight - prevTodo.scrollTop - prevTodo.clientHeight) < 40 : true;
+      const termPin = prevTerm ? (prevTerm.scrollHeight - prevTerm.scrollTop - prevTerm.clientHeight) < 40 : true;
+      const thScroll = prevThBody ? prevThBody.scrollTop : 0;
+      const todoScroll = prevTodo ? prevTodo.scrollTop : 0;
+      const termScroll = prevTerm ? prevTerm.scrollTop : 0;
+
       bodyEl.innerHTML = liveHtml;
-      $("chatStream").scrollTop = $("chatStream").scrollHeight;
+
+      const curTh = bodyEl.querySelector(".thought-box.is-live");
+      const curThBody = bodyEl.querySelector(".thought-box.is-live > .thought-body");
+      const curDbg = bodyEl.querySelector(".dbg-prompt-box");
+      const curTodo = bodyEl.querySelector(".todo-box");
+      const curTerm = bodyEl.querySelector(".term-console");
+
+      if (curTh && !thOpen) curTh.removeAttribute("open");
+      if (curDbg && dbgOpen) curDbg.setAttribute("open", "");
+      if (curThBody) curThBody.scrollTop = thPin ? curThBody.scrollHeight : thScroll;
+      if (curTodo) curTodo.scrollTop = todoPin ? curTodo.scrollHeight : todoScroll;
+      if (curTerm) curTerm.scrollTop = termPin ? curTerm.scrollHeight : termScroll;
+      if (nearChatBottom) chatEl.scrollTop = chatEl.scrollHeight;
     } else if (st.status === "awaiting_approval" && st.pending_tool) {
       const key = `${st.pending_tool.name}:${JSON.stringify(st.pending_tool.arguments)}`;
       if (renderedApprovalKey !== key) {

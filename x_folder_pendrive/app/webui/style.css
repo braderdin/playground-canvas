@@ -328,6 +328,8 @@ button {
   color: #cbd5e1;
 }
 .thought-box summary { color: var(--warn); cursor: pointer; font-weight: 600; }
+.thought-box > div { max-height: 480px; overflow-y: auto; scrollbar-width: thin; }
+.thought-box.is-live > div { max-height: 170px; overflow-y: auto; scrollbar-width: thin; }
 .approval-card {
   background: #241c11;
   border: 1px solid var(--warn);
@@ -361,6 +363,9 @@ button {
   padding: 6px 8px;
   margin-bottom: 7px;
   font-size: 10.5px;
+  max-height: 140px;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 .todo-title { font-weight: 700; color: #93c5fd; margin-bottom: 3px; display: flex; justify-content: space-between; }
 .todo-row { display: flex; align-items: center; gap: 6px; padding: 1.5px 0; font-family: monospace; }
@@ -376,6 +381,9 @@ button {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 10.5px;
   color: #d1fae5;
+  max-height: 160px;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 .term-head { color: #6ee7b7; font-weight: 700; margin-bottom: 3px; }
 .term-out { white-space: pre-wrap; color: #cbd5e1; max-height: 140px; overflow-y: auto; }
