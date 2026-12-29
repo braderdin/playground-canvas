@@ -1170,8 +1170,12 @@ class EngineManager:
         consecutive_sig = ""
         consecutive_count = 0
         unresolved_failure: Optional[Dict[str, str]] = None
-        auto_recovery_count = 0
-        max_auto_recovery = 2
+        json_recovery_count = 0
+        max_json_recovery = 2
+        auto_continue_count = 0
+        max_auto_continue = 3
+        failure_recovery_count = 0
+        max_failure_recovery = 2
         if mode != "ask":
             try:
                 from app.tools.skill_memory import format_skill_hints
@@ -1252,13 +1256,23 @@ class EngineManager:
                         _norm_messages.insert(_ins, {"role": "user", "content": str(task.prompt or "Continue the active task.")[:2000]})
                     print(f"[AUTO-TRIM] step={step_idx} msgs={len(_norm_messages)} chars={_msg_chars(_norm_messages)}/{_safe_ctx_chars}", flush=True)
 
+                _eff_max_tokens = int(p.get("max_tokens", 2048))
+                _mp_tok_cap = active_mp.get("max_output_tokens_cap")
+                if _mp_tok_cap is not None:
+                    try:
+                        _cap_val = int(_mp_tok_cap)
+                        if _cap_val >= 256:
+                            _eff_max_tokens = min(_eff_max_tokens, _cap_val)
+                    except Exception:
+                        pass
+
                 if step_idx == 1 and not any("[[DEBUG_BG_PROMPT_START]]" in c for c in completed_thoughts):
                     _dbg_sys = (
                         str(_norm_messages[0].get("content", ""))
                         if _norm_messages and _norm_messages[0].get("role") == "system"
                         else ""
                     )
-                    _dbg_hdr = f"mode={mode.upper()} | ctx={eff_ctx} | thinking={'ON' if thinking_on else 'OFF'} | msgs={len(_norm_messages)} | temp={p.get('temperature', 1.0)}"
+                    _dbg_hdr = f"mode={mode.upper()} | ctx={eff_ctx} | max_tok={_eff_max_tokens} | thinking={'ON' if thinking_on else 'OFF'} | msgs={len(_norm_messages)} | temp={p.get('temperature', 1.0)}"
                     _dbg_body = _dbg_sys
                     completed_thoughts.insert(0, f"[[DEBUG_BG_PROMPT_START]]\n{_dbg_hdr}\n---\n{_dbg_body}\n[[DEBUG_BG_PROMPT_END]]")
 
@@ -1269,7 +1283,7 @@ class EngineManager:
                     "top_k": int(p.get("top_k", 64)),
                     "repeat_penalty": float(p.get("repeat_penalty", 1.05)),
                     "presence_penalty": float(p.get("presence_penalty", 0.0)),
-                    "max_tokens": int(p.get("max_tokens", 2048)),
+                    "max_tokens": _eff_max_tokens,
                     "cache_prompt": not self.force_fresh_cache,
                     "stream": True,
                     "stream_options": {"include_usage": True},
@@ -1285,16 +1299,20 @@ class EngineManager:
                 reasoning_buf = ""
                 streamed_tokens = 0
                 native_calls_map: Dict[int, Dict[str, Any]] = {}
+                stream_aborted_reason = ""
+                stream_aborted_detail = ""
+                live_tc_note = ""
+                last_tc_progress_len = 0
 
                 async with client.stream("POST", f"{LLAMA_BASE_URL}/v1/chat/completions", json=payload) as resp:
                     if resp.status_code != 200:
                         err_body = (await resp.aread()).decode("utf-8", errors="ignore")
-                        if "Failed to parse tool call arguments as JSON" in err_body and auto_recovery_count < max_auto_recovery:
-                            auto_recovery_count += 1
-                            completed_thoughts.append(f"[AUTO-RECOVERY {auto_recovery_count}/{max_auto_recovery}] JSON tool call terpotong/rosak — meminta model menulis semula fail lebih ringkas.")
+                        if "Failed to parse tool call arguments as JSON" in err_body and json_recovery_count < max_json_recovery and step_idx < max_steps:
+                            json_recovery_count += 1
+                            completed_thoughts.append(f"[AUTO-RECOVERY {json_recovery_count}/{max_json_recovery}] JSON tool call terpotong/rosak — meminta model menulis semula fail lebih ringkas.")
                             messages.append({
                                 "role": "user",
-                                "content": "Your previous tool call JSON was truncated or malformed (too long or unescaped quotes). Write a cleaner, shorter file (under 8,000 chars, compact inline SVG) and continue completing the remaining To-Do steps.",
+                                "content": "Your previous tool call JSON was truncated or malformed (too long or unescaped quotes). Write a cleaner, shorter file (under 6,000 chars, compact inline SVG) and continue completing the remaining To-Do steps.",
                             })
                             continue
                         raise RuntimeError(f"Ralat llama-server ({resp.status_code}): {err_body[:500]}")
@@ -1311,6 +1329,15 @@ class EngineManager:
                             chunk = json.loads(chunk_str)
                         except Exception:
                             continue
+
+                        if isinstance(chunk, dict) and chunk.get("error"):
+                            _sse_err = chunk.get("error")
+                            _sse_msg = str(_sse_err.get("message") if isinstance(_sse_err, dict) else _sse_err)
+                            if "parse tool call" in _sse_msg.lower() or "json" in _sse_msg.lower():
+                                stream_aborted_reason = "sse_tool_json_error"
+                                stream_aborted_detail = _sse_msg[:180]
+                                break
+                            raise RuntimeError(f"Ralat strim llama-server: {_sse_msg[:500]}")
 
                         usage = chunk.get("usage") or {}
                         if usage.get("total_tokens"):
@@ -1337,6 +1364,17 @@ class EngineManager:
                         if delta.get("content"):
                             raw_reply += delta["content"]
                             streamed_tokens += 1
+                            _tc_open = raw_reply.rfind("<tool_call>")
+                            _tc_close = raw_reply.rfind("</tool_call>")
+                            if _tc_open != -1 and _tc_open > _tc_close:
+                                _raw_tc_len = len(raw_reply) - _tc_open
+                                if _raw_tc_len > 18000:
+                                    stream_aborted_reason = "runaway_tool_json"
+                                    stream_aborted_detail = f"<tool_call> mentah ({_raw_tc_len} aksara)"
+                                    break
+                                if _raw_tc_len - last_tc_progress_len >= 512:
+                                    last_tc_progress_len = _raw_tc_len
+                                    live_tc_note = f"[Menjana hujah alat (<tool_call>) — {_raw_tc_len:,} aksara...]"
 
                         for tc in delta.get("tool_calls") or []:
                             c_idx = int(tc.get("index", 0))
@@ -1353,6 +1391,17 @@ class EngineManager:
                                 native_calls_map[c_idx]["function"]["name"] += fn_delta["name"]
                             if fn_delta.get("arguments"):
                                 native_calls_map[c_idx]["function"]["arguments"] += fn_delta["arguments"]
+                                _fn_name = native_calls_map[c_idx]["function"]["name"] or "tool"
+                                _arg_len = len(native_calls_map[c_idx]["function"]["arguments"])
+                                if _arg_len > 16000:
+                                    stream_aborted_reason = "runaway_tool_json"
+                                    stream_aborted_detail = f"{_fn_name} ({_arg_len:,} aksara)"
+                                    break
+                                if _arg_len - last_tc_progress_len >= 512:
+                                    last_tc_progress_len = _arg_len
+                                    live_tc_note = f"[Menjana hujah alat: {_fn_name} — {_arg_len:,} aksara...]"
+                        if stream_aborted_reason:
+                            break
 
                         # Kemas kini paparan thinking secara langsung semasa penstriman berjalan (terasing ikut model)
                         is_qwen35 = "qwen3.5" in (self.active_model.get("name", "").lower()) or "qwen3_5" in (self.active_model.get("name", "").lower())
@@ -1360,11 +1409,36 @@ class EngineManager:
                             live_step_thought, live_step_ans = self._extract_qwen35_live_stream_parts(raw_reply, reasoning_buf, thinking_on=thinking_on)
                         else:
                             live_step_thought, live_step_ans = self._extract_live_stream_parts(raw_reply, reasoning_buf)
+                        if live_tc_note:
+                            live_step_thought = f"{live_step_thought}\n{live_tc_note}".strip() if live_step_thought else live_tc_note
                         prefix_thought = "\n---\n".join(completed_thoughts)
                         task.thought = f"{prefix_thought}\n---\n{live_step_thought}".strip(" -\n") if prefix_thought and live_step_thought else (live_step_thought or prefix_thought)
                         live_clean_ans = re.sub(r"<tool_call>.*?(?:</tool_call>|$)", "", live_step_ans or "", flags=re.DOTALL).strip()
                         if live_clean_ans:
                             task.answer = live_clean_ans
+
+                if stream_aborted_reason:
+                    if json_recovery_count < max_json_recovery and step_idx < max_steps:
+                        json_recovery_count += 1
+                        completed_thoughts.append(
+                            f"[WATCHDOG {json_recovery_count}/{max_json_recovery}] Strim alat dihentikan awal: {stream_aborted_detail} — meminta model menulis semula fail lebih ringkas."
+                        )
+                        messages.append({
+                            "role": "user",
+                            "content": (
+                                f"Your previous tool call ({stream_aborted_detail}) was aborted early because its JSON arguments exceeded the safe limit or were malformed (likely a runaway SVG/code loop). "
+                                "Do NOT output huge inline SVGs or repeat patterns. Write a compact, clean file (under 6,000 chars) or split large assets into smaller steps, then continue the remaining To-Do steps."
+                            ),
+                        })
+                        continue
+                    completed_thoughts.append(
+                        f"[WATCHDOG BERHENTI] Strim alat dihentikan: {stream_aborted_detail} (had pemulihan {max_json_recovery}/{max_json_recovery} dicapai)."
+                    )
+                    clean_answer = (
+                        f"Tugasan dihentikan dengan selamat kerana model menjana hujah alat terlalu panjang/berulang "
+                        f"({stream_aborted_detail}). Fail separuh siap tidak ditulis untuk mengelakkan kerosakan."
+                    )
+                    break
 
                 step_elapsed = max(0.001, time.perf_counter() - step_t0)
                 if last_tps <= 0 and streamed_tokens > 0:
@@ -1399,17 +1473,17 @@ class EngineManager:
                     if (
                         mode == "act"
                         and not unresolved_failure
-                        and auto_recovery_count < max_auto_recovery
+                        and auto_continue_count < max_auto_continue
                         and step_idx < max_steps
                         and re.search(r"(?m)^\s*(?:[-*+]|\d+[.)])?\s*\[\s*\]\s+", parsed_text or "")
                     ):
-                        auto_recovery_count += 1
+                        auto_continue_count += 1
                         if parsed_text:
                             messages.append({"role": "assistant", "content": parsed_text})
                         messages.append({
                             "role": "user",
                             "content": (
-                                f"[AUTO-CONTINUE {auto_recovery_count}/{max_auto_recovery}] "
+                                f"[AUTO-CONTINUE {auto_continue_count}/{max_auto_continue}] "
                                 "You wrote a pending `[ ]` To-Do step as plain text WITHOUT calling any tool. "
                                 "Do NOT repeat the checklist text or ask permission — emit the actual tool call "
                                 "(e.g., `write_file`, `replace_in_file`, `run_terminal`) for that step RIGHT NOW."
@@ -1419,16 +1493,16 @@ class EngineManager:
                     if (
                         mode != "ask"
                         and unresolved_failure
-                        and auto_recovery_count < max_auto_recovery
+                        and failure_recovery_count < max_failure_recovery
                         and step_idx < max_steps
                     ):
-                        auto_recovery_count += 1
+                        failure_recovery_count += 1
                         if parsed_text:
                             messages.append({"role": "assistant", "content": parsed_text})
                         messages.append({
                             "role": "user",
                             "content": (
-                                f"[RECOVERY REQUIRED {auto_recovery_count}/{max_auto_recovery}] "
+                                f"[RECOVERY REQUIRED {failure_recovery_count}/{max_failure_recovery}] "
                                 f"Tool `{unresolved_failure['tool']}` previously failed with: "
                                 f"{unresolved_failure['summary']}. "
                                 "Do NOT claim completion yet. Inspect the target file or error first "

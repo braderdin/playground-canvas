@@ -64,5 +64,6 @@
       "max_tokens": 4096,
       "thinking_mode": true
     }
-  }
+  },
+  "max_output_tokens_cap": 8192
 }
