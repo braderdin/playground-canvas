@@ -579,12 +579,29 @@ async function openWorkspaceFilePreview(relPath) {
     btnRaw.classList.add("active");
     btnHtml.classList.remove("active");
 
+    const btnPrevRefresh = $("btnPreviewRefresh");
+    const btnPrevNewTab = $("btnPreviewNewTab");
+    const sizeGroup = $("previewSizeGroup");
+    const vpWrap = $("previewViewportWrap");
+    if (typeof /** @type {any} */ (window).__resetPreviewErrors === "function") /** @type {any} */ (window).__resetPreviewErrors();
+    if (vpWrap) vpWrap.classList.add("hidden");
     if (data.is_html) {
+      const safeRel = String(data.rel_path || "").replace(/\\/g, "/").replace(/^\/+/, "");
+      const previewUrl = "/preview/" + safeRel.split("/").map(encodeURIComponent).join("/");
+      state.previewUrl = previewUrl;
       btnHtml.classList.remove("hidden");
-      iframe.srcdoc = data.content;
+      if (btnPrevRefresh) btnPrevRefresh.classList.remove("hidden");
+      if (btnPrevNewTab) btnPrevNewTab.classList.remove("hidden");
+      if (sizeGroup) sizeGroup.classList.remove("hidden");
+      iframe.removeAttribute("srcdoc");
+      iframe.src = previewUrl;
     } else {
+      state.previewUrl = "";
       btnHtml.classList.add("hidden");
-      iframe.srcdoc = "";
+      if (btnPrevRefresh) btnPrevRefresh.classList.add("hidden");
+      if (btnPrevNewTab) btnPrevNewTab.classList.add("hidden");
+      if (sizeGroup) sizeGroup.classList.add("hidden");
+      iframe.src = "about:blank";
     }
     $("filePreviewModal").classList.remove("hidden");
   } catch (/** @type {any} */ err) {
@@ -1736,15 +1753,34 @@ $("btnSelectModalFolder").addEventListener("click", () => {
 });
 
 // Acara Modal 2: Pratonton Fail & Live HTML
-$("btnCloseFileModal").addEventListener("click", () => $("filePreviewModal").classList.add("hidden"));
+$("btnCloseFileModal").addEventListener("click", () => {
+  $("filePreviewModal").classList.add("hidden");
+  $("previewHtmlFrame").src = "about:blank";
+});
+if ($("btnPreviewRefresh")) {
+  $("btnPreviewRefresh").addEventListener("click", () => {
+    if (!state.previewUrl) return;
+    $("previewHtmlFrame").src = `${state.previewUrl}?t=${Date.now()}`;
+  });
+}
+if ($("btnPreviewNewTab")) {
+  $("btnPreviewNewTab").addEventListener("click", () => {
+    if (!state.previewUrl) return;
+    window.open(state.previewUrl, "_blank", "noopener");
+  });
+}
 $("btnTabRaw").addEventListener("click", () => {
   $("previewRawBox").classList.remove("hidden");
+  const vp = $("previewViewportWrap");
+  if (vp) vp.classList.add("hidden");
   $("previewHtmlFrame").classList.add("hidden");
   $("btnTabRaw").classList.add("active");
   $("btnTabHtml").classList.remove("active");
 });
 $("btnTabHtml").addEventListener("click", () => {
   $("previewRawBox").classList.add("hidden");
+  const vp = $("previewViewportWrap");
+  if (vp) vp.classList.remove("hidden");
   $("previewHtmlFrame").classList.remove("hidden");
   $("btnTabHtml").classList.add("active");
   $("btnTabRaw").classList.remove("active");

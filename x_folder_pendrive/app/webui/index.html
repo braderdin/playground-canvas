@@ -355,13 +355,32 @@
         <div style="display:flex;gap:6px;align-items:center;">
           <button type="button" id="btnTabRaw" class="preset-btn active" style="padding:3px 9px;">Kod Mentah</button>
           <button type="button" id="btnTabHtml" class="preset-btn hidden" style="padding:3px 9px;">Pratonton Web (HTML)</button>
+          <div id="previewSizeGroup" class="preview-size-group hidden">
+            <button type="button" id="btnPrevDesk" class="preset-btn active" style="padding:2px 7px;font-size:10px;">Desktop</button>
+            <button type="button" id="btnPrevTab" class="preset-btn" style="padding:2px 7px;font-size:10px;">Tablet</button>
+            <button type="button" id="btnPrevMob" class="preset-btn" style="padding:2px 7px;font-size:10px;">Telefon</button>
+          </div>
+          <button type="button" id="btnPreviewRefresh" class="btn-mini hidden">Muat Semula</button>
+          <button type="button" id="btnPreviewNewTab" class="btn-mini hidden">Tab Baharu &#8599;</button>
           <button type="button" id="btnCopyFileRaw" class="btn-mini">Salin Kod</button>
           <button type="button" id="btnInsertFileRef" class="btn-primary btn-xs">@Rujuk di Prompt</button>
           <button type="button" id="btnCloseFileModal" class="btn-danger btn-xs">Tutup</button>
         </div>
       </div>
       <pre id="previewRawBox" class="preview-code-box"></pre>
-      <iframe id="previewHtmlFrame" class="preview-iframe hidden" sandbox="allow-scripts"></iframe>
+      <div id="previewViewportWrap" class="preview-viewport-wrap hidden">
+        <iframe id="previewHtmlFrame" class="preview-iframe" sandbox="allow-scripts allow-same-origin allow-forms allow-modals"></iframe>
+      </div>
+      <div id="previewErrorBar" class="preview-error-bar hidden">
+        <div class="preview-error-head">
+          <span id="previewErrorCount">0 ralat dikesan</span>
+          <div style="display:flex;gap:6px;">
+            <button type="button" id="btnSendPreviewErrors" class="btn-primary btn-xs">Hantar Ralat ke AI</button>
+            <button type="button" id="btnClearPreviewErrors" class="btn-mini">Kosongkan</button>
+          </div>
+        </div>
+        <div id="previewErrorList" class="preview-error-list"></div>
+      </div>
     </div>
   </div>
 

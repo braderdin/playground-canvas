@@ -994,3 +994,114 @@ button {
   color: #f8fafc;
   font-size: 12px;
 }
+
+/* === Fasa 2: Pratonton Responsif & Pengesan Ralat JS/404 === */
+.preview-size-group {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  background: #0b1019;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px;
+}
+.preview-viewport-wrap {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 420px;
+  display: flex;
+  justify-content: center;
+  background: #0b1019;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: auto;
+  padding: 0;
+}
+.preview-viewport-wrap.is-mobile,
+.preview-viewport-wrap.is-tablet {
+  padding: 12px;
+}
+.preview-viewport-wrap .preview-iframe {
+  width: 100%;
+  height: 100%;
+  min-height: 420px;
+  border: 0;
+  background: #ffffff;
+  border-radius: 6px;
+  transition: width 0.18s ease;
+}
+.preview-viewport-wrap.is-tablet .preview-iframe {
+  width: 768px;
+  max-width: 100%;
+  box-shadow: 0 0 0 2px #334155;
+}
+.preview-viewport-wrap.is-mobile .preview-iframe {
+  width: 390px;
+  max-width: 100%;
+  box-shadow: 0 0 0 2px #334155;
+}
+.preview-error-bar {
+  margin-top: 8px;
+  background: rgba(127, 29, 29, 0.25);
+  border: 1px solid #ef4444;
+  border-radius: 7px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.preview-error-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fecaca;
+}
+.preview-error-list {
+  max-height: 110px;
+  overflow-y: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  color: #fee2e2;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.preview-error-item {
+  background: rgba(15, 23, 42, 0.65);
+  padding: 3px 6px;
+  border-radius: 4px;
+  word-break: break-word;
+}
+
+/* === Kemasan Header Modal Pratonton Fail (Tiada Overflow Butang) === */
+#filePreviewModal .modal-box {
+  width: min(1140px, 95vw);
+  max-width: 95vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#filePreviewModal .q-head {
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+#filePreviewModal .q-head > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+}
+#filePreviewModal .q-head button {
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+#filePreviewModal .preview-size-group {
+  flex: 0 0 auto;
+}

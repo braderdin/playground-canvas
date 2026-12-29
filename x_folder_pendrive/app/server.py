@@ -1938,6 +1938,24 @@ async def api_read_workspace_file(rel_path: str):
     }
 
 
+@app.get("/preview/{rel_path:path}")
+async def api_preview_workspace_file(rel_path: str):
+    if not manager.active_workspace:
+        raise HTTPException(status_code=400, detail="Tiada folder workspace aktif.")
+    ws = validate_workspace_dir(manager.active_workspace)
+    clean_rel = (rel_path or "").replace("\\", "/").lstrip("/")
+    target = (ws / clean_rel).resolve()
+    if ws not in target.parents and target != ws:
+        raise HTTPException(status_code=403, detail="Akses luar workspace disekat.")
+    if is_protected_pendrive_path(target):
+        raise HTTPException(status_code=403, detail="Kawasan sistem pendrive dilindungi.")
+    if target.is_dir():
+        target = target / "index.html"
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail=f"Fail tidak ditemui: {clean_rel}")
+    return FileResponse(str(target), headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/docs/search")
 async def api_search_offline_docs(q: str = ""):
     query = (q or "").strip()
