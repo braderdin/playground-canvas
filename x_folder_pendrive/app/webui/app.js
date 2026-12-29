@@ -1193,7 +1193,16 @@ async function loadSelectedModel() {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Gagal memuatkan model");
-    appendMessage("assistant", `Model siap sedia: ${data.model.name}`, "KV Cache aktif • Parallel=1");
+    if (data.effective_ngl !== undefined && $("nglInput")) {
+      $("nglInput").value = String(data.effective_ngl);
+    }
+    const caps = Array.isArray(data.safety_caps) ? data.safety_caps : [];
+    const metaParts = ["KV Cache aktif", `ngl=${data.effective_ngl ?? "-"}`, "Parallel=1"];
+    if (caps.length > 0) metaParts.push(caps.join(" | "));
+    appendMessage("assistant", `Model siap sedia: ${data.model.name}`, metaParts.join(" • "));
+    if (data.fallback_cpu) {
+      alert("Amaran: GPU tidak mencukupi memori untuk tetapan ini. Enjin telah beralih ke mod CPU (-ngl 0).\n\nSila turunkan nilai Context (ctx) atau GPU Layers (-ngl) dan klik Muatkan Model semula.");
+    }
   } catch (/** @type {any} */ err) {
     alert("Ralat: " + (err.message || String(err)));
   } finally {

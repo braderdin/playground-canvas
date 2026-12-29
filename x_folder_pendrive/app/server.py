@@ -654,9 +654,39 @@ class EngineManager:
         vram_mb = int(self.hw.get("vram_mb", 0) or 0)
         size_gb = float(target.get("size_gb", 2.5))
         weight_mb = size_gb * 1024.0
-        est_layers = 28 if size_gb >= 3.8 else 36
+        t_name_low = str(target.get("name", "")).lower()
+        if "qwen3.5-4b" in t_name_low:
+            est_layers = 32
+        elif "qwen3.5-0.8b" in t_name_low:
+            est_layers = 24
+        elif size_gb >= 3.8:
+            est_layers = 28
+        else:
+            est_layers = 36
+
         kv_per_1k = 18.0 if size_gb < 2.5 else (32.0 if size_gb < 4.0 else 48.0)
         kv_est_mb = (eff_ctx / 1024.0) * kv_per_1k
+
+        _is_builtin_mtp = bool(target.get("has_builtin_mtp"))
+        _mtp_req = bool(self.runtime_cfg.get("use_mtp"))
+        _vis_req = bool(self.runtime_cfg.get("use_vision"))
+        mtp_est_mb = 400.0 if (_is_builtin_mtp and _mtp_req) else (150.0 if ((not _is_builtin_mtp) and _mtp_req and target.get("mtp_path")) else 0.0)
+        mmproj_est_mb = 0.0
+        if _vis_req and target.get("mmproj_path") and not (_is_builtin_mtp and _mtp_req):
+            try:
+                mmproj_est_mb = Path(target["mmproj_path"]).stat().st_size / (1024 * 1024)
+            except Exception:
+                mmproj_est_mb = 640.0
+
+        vram_cap_ratio = 0.70 if vram_mb < 3000 else 0.90
+        max_vram_budget = min(vram_mb * vram_cap_ratio, max(0.0, vram_mb - 512.0)) if vram_mb > 0 else 0.0
+        free_for_weights_mb = max_vram_budget - kv_est_mb - mtp_est_mb - mmproj_est_mb
+        if vram_mb <= 0 or free_for_weights_mb < 250.0:
+            recommended_ngl = 0
+        elif free_for_weights_mb >= weight_mb:
+            recommended_ngl = 99
+        else:
+            recommended_ngl = max(4, int(est_layers * (free_for_weights_mb / max(512.0, weight_mb))))
 
         gpu_on = bool(self.runtime_cfg.get("gpu_enabled", True))
         ngl_mode = str(self.runtime_cfg.get("ngl_mode", "auto")).lower()
@@ -666,37 +696,24 @@ class EngineManager:
             if vram_mb < 3000:
                 eff_ngl = 0
             else:
-                # Auto kekalkan buffer paparan & had 90% VRAM
-                max_vram_budget = vram_mb * 0.90
-                free_for_weights_mb = min(max_vram_budget, vram_mb - 512.0) - kv_est_mb
-                if free_for_weights_mb < 400.0:
-                    eff_ngl = 0
-                elif free_for_weights_mb >= weight_mb:
-                    eff_ngl = 99
-                else:
-                    ratio = max(0.20, min(0.90, free_for_weights_mb / max(1024.0, weight_mb)))
-                    eff_ngl = max(6, int(round(est_layers * ratio)))
+                eff_ngl = recommended_ngl
         else:
             req_ngl = max(0, int(self.runtime_cfg.get("ngl", 0)))
             eff_ngl = req_ngl
-            # Had ketat 70% hanya untuk GPU lama (< 3,000 MB) atau tanpa VRAM khusus
             if req_ngl > 0 and vram_mb <= 0:
                 eff_ngl = 0
                 safety_caps.append(f"[SAFETY-CAP] Tiada VRAM khusus dikesan; ngl={req_ngl} diturunkan ke 0 (CPU).")
-            elif req_ngl > 0 and vram_mb < 3000:
-                safe_budget_mb = min(vram_mb * 0.70, vram_mb - 512.0) - kv_est_mb
-                if safe_budget_mb < 250.0:
-                    eff_ngl = 0
+            elif req_ngl > 0 and recommended_ngl < req_ngl:
+                eff_ngl = recommended_ngl
+                cap_pct = int(round(vram_cap_ratio * 100))
+                if eff_ngl == 0:
                     safety_caps.append(
-                        f"[SAFETY-CAP] VRAM GPU lama tidak mencukupi ({vram_mb} MB, had 70%); ngl={req_ngl} -> 0 (CPU)."
+                        f"[SAFETY-CAP] Had VRAM {cap_pct}% tidak cukup (bebas ~{int(max(0, free_for_weights_mb))} MB, KV ~{int(kv_est_mb)}MB, MTP ~{int(mtp_est_mb)}MB, VLM ~{int(mmproj_est_mb)}MB): ngl={req_ngl} -> 0 (CPU). Cuba turunkan ctx={eff_ctx}."
                     )
-                elif safe_budget_mb < weight_mb:
-                    max_safe_ngl = max(4, int(round(est_layers * (safe_budget_mb / max(1024.0, weight_mb)))))
-                    if req_ngl > max_safe_ngl:
-                        eff_ngl = max_safe_ngl
-                        safety_caps.append(
-                            f"[SAFETY-CAP] Had GPU lama 70% ({vram_mb} MB VRAM): ngl={req_ngl} dihadkan ke {eff_ngl}."
-                        )
+                else:
+                    safety_caps.append(
+                        f"[SAFETY-CAP] Had VRAM {cap_pct}% ({vram_mb} MB | KV ~{int(kv_est_mb)}MB, MTP ~{int(mtp_est_mb)}MB, VLM ~{int(mmproj_est_mb)}MB): ngl={req_ngl} -> {eff_ngl} (optimum utk ctx={eff_ctx})."
+                    )
 
         phys_c = max(1, int(self.hw.get("physical_cores", 4) or 4))
         lt = max(phys_c, int(self.hw.get("logical_threads", phys_c) or phys_c))
@@ -813,6 +830,7 @@ class EngineManager:
                 log_out.flush()
             if used_fallback_cpu:
                 log_out.write(f"[AUTO-FALLBACK] GPU (-ngl {eff_ngl}) gagal mula -> beralih ke mod CPU (-ngl 0).\n")
+                safety_caps.append(f"[CPU-FALLBACK] GPU (-ngl {eff_ngl}) gagal mula -> beralih ke CPU (-ngl 0). Cuba turunkan ngl atau ctx={eff_ctx}.")
                 log_out.flush()
 
             popen_kwargs: Dict[str, Any] = {
@@ -848,6 +866,7 @@ class EngineManager:
                                 "effective_ngl": try_ngl,
                                 "effective_threads": eff_threads,
                                 "safety_caps": safety_caps,
+                                "recommended_ngl": recommended_ngl,
                                 "effective_batch_threads": eff_batch_threads,
                             }
                     except Exception:
