@@ -1150,8 +1150,32 @@ class EngineManager:
                 task.current_step = step_idx
                 active_mp = self.active_model.get("model_presets") or {}
                 supports_thinking = active_mp.get("supports_thinking", True) is not False
+                # Gabung semua mesej system ke indeks 0 (elak ralat Jinja Qwen3.5)
+                _sys_parts: List[str] = []
+                _non_sys_msgs: List[Dict[str, Any]] = []
+                for _m in messages:
+                    if isinstance(_m, dict) and _m.get("role") == "system":
+                        _c = _m.get("content", "")
+                        if isinstance(_c, list):
+                            _txt = "\n".join(
+                                str(x.get("text", "")).strip()
+                                for x in _c
+                                if isinstance(x, dict) and x.get("type") == "text" and str(x.get("text", "")).strip()
+                            )
+                            if _txt:
+                                _sys_parts.append(_txt)
+                        elif str(_c).strip():
+                            _sys_parts.append(str(_c).strip())
+                    else:
+                        _non_sys_msgs.append(_m)
+                _norm_messages = (
+                    [{"role": "system", "content": "\n\n".join(_sys_parts)}] + _non_sys_msgs
+                    if _sys_parts
+                    else _non_sys_msgs
+                )
+
                 payload: Dict[str, Any] = {
-                    "messages": messages,
+                    "messages": _norm_messages,
                     "temperature": float(p.get("temperature", 1.0)),
                     "top_p": float(p.get("top_p", 0.95)),
                     "top_k": int(p.get("top_k", 64)),
