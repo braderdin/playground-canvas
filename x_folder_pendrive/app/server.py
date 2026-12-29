@@ -1496,8 +1496,8 @@ class EngineManager:
                                         ),
                                         context_text=f"{unresolved_failure['target']} {unresolved_failure['summary']}",
                                     )
-                                except Exception:
-                                    pass
+                                except Exception as _sk_err:
+                                    print(f"[SKILL_MEMORY WARN] {type(_sk_err).__name__}: {_sk_err}", flush=True)
                                 unresolved_failure = None
 
                         # Suntikan arahan Bahasa Inggeris selepas ralat pertama (ringan) atau 3-4 kali ulangan gagal (tegas)

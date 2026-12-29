@@ -8,7 +8,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 SKILLS_DIR = BASE_DIR / "skills"
@@ -111,28 +111,143 @@ def tool_edit_lines(
     }
 
 
-# 2. manage_todo_list (senarai semak ringan tanpa dependency luar)
-def tool_manage_todo_list(items: List[Dict[str, Any]]) -> Dict[str, Any]:
-    cleaned = []
-    for idx, it in enumerate((items or [])[:20], start=1):
-        if not isinstance(it, dict):
-            continue
-        title = str(it.get("title", "")).strip()[:120]
-        if not title:
-            continue
-        st = str(it.get("status", "pending")).lower().strip()
-        if st not in _VALID_STATUS:
-            st = "pending"
-        cleaned.append({"id": int(it.get("id", idx)), "title": title, "status": st})
-    done = sum(1 for x in cleaned if x["status"] == "done")
-    err = sum(1 for x in cleaned if x["status"] == "error")
-    active = next((x["title"] for x in cleaned if x["status"] == "in_progress"), None)
+# 2. manage_todo_list (Enjin To-Do Pintar: maks 40, 5 aksi, audit fail & giliran retry)
+_TODO_MAX_ITEMS = 40
+_TODO_EXT_STATUS = {"pending", "in_progress", "done", "deferred", "error"}
+_TODO_BOARDS: Dict[str, List[Dict[str, Any]]] = {}
+
+
+def _todo_board_key(workspace_path: str = "") -> str:
+    return (workspace_path or "").strip() or "__default__"
+
+
+def _todo_summary(board: List[Dict[str, Any]], action: str) -> Dict[str, Any]:
+    done = sum(1 for x in board if x["status"] == "done")
+    deferred = sum(1 for x in board if x["status"] == "deferred")
+    err = sum(1 for x in board if x["status"] == "error")
+    pending = sum(1 for x in board if x["status"] == "pending")
+    active = next((x["title"] for x in board if x["status"] == "in_progress"), None)
+    extra = []
+    if deferred:
+        extra.append(f"{deferred} ditangguh")
+    if err:
+        extra.append(f"{err} ralat")
+    prog = f"{done}/{len(board)} siap" + (f" ({', '.join(extra)})" if extra else "")
     return {
         "status": "updated",
-        "progress": f"{done}/{len(cleaned)} siap" + (f" ({err} ralat)" if err else ""),
+        "action": action,
+        "progress": prog,
+        "pending_count": pending,
+        "deferred_count": deferred,
+        "error_count": err,
         "active_step": active,
-        "items": cleaned,
+        "items": board,
     }
+
+
+def tool_manage_todo_list(
+    items: Optional[List[Dict[str, Any]]] = None,
+    action: str = "",
+    item_id: Optional[int] = None,
+    status: str = "",
+    note: str = "",
+    workspace_path: str = "",
+) -> Dict[str, Any]:
+    import re as _re
+    key = _todo_board_key(workspace_path)
+    board = _TODO_BOARDS.get(key, [])
+    act = (action or "").lower().strip()
+    if not act:
+        act = "set" if items else ("update" if item_id is not None else "next")
+
+    if act == "set":
+        cleaned = []
+        for idx, it in enumerate((items or [])[:_TODO_MAX_ITEMS], start=1):
+            if not isinstance(it, dict):
+                continue
+            title = str(it.get("title", "")).strip()[:160]
+            if not title:
+                continue
+            st = str(it.get("status", "pending")).lower().strip()
+            if st not in _TODO_EXT_STATUS:
+                st = "pending"
+            it_note = str(it.get("note", "")).strip()[:200]
+            cleaned.append({"id": int(it.get("id", idx)), "title": title, "status": st, "note": it_note})
+        _TODO_BOARDS[key] = cleaned
+        return _todo_summary(cleaned, "set")
+
+    if act == "update":
+        if not board:
+            return {"status": "empty", "action": "update", "message": "Senarai To-Do kosong. Panggil action='set' dahulu.", "items": []}
+        st = (status or "done").lower().strip()
+        if st not in _TODO_EXT_STATUS:
+            st = "pending"
+        it_note = (note or "").strip()[:200]
+        found = None
+        for it in board:
+            if item_id is not None and int(it["id"]) == int(item_id):
+                found = it
+                break
+        if found is None and items and isinstance(items[0], dict):
+            target_t = str(items[0].get("title", "")).lower().strip()
+            found = next((x for x in board if target_t and target_t in x["title"].lower()), None)
+        if found is None:
+            return {"status": "not_found", "action": "update", "message": f"Langkah id={item_id} tidak ditemui.", "items": board}
+        found["status"] = st
+        if it_note:
+            found["note"] = it_note
+        _TODO_BOARDS[key] = board
+        return _todo_summary(board, "update")
+
+    if act == "next":
+        nxt = next((x for x in board if x["status"] == "pending"), None)
+        res = _todo_summary(board, "next")
+        res["next_step"] = nxt
+        if nxt is None:
+            rem = [x for x in board if x["status"] in ("deferred", "error")]
+            res["hint"] = (
+                "Tiada langkah pending. Panggil action='retry_queue' untuk menyemak langkah ditangguh/ralat."
+                if rem else "Semua langkah pending selesai. Panggil action='audit' sebelum menulis rumusan akhir."
+            )
+        return res
+
+    if act == "retry_queue":
+        rq = [x for x in board if x["status"] in ("deferred", "error")]
+        res = _todo_summary(board, "retry_queue")
+        res["retry_items"] = rq
+        return res
+
+    if act == "audit":
+        res = _todo_summary(board, "audit")
+        missing_files: List[str] = []
+        tiny_files: List[str] = []
+        if workspace_path:
+            ws_p = Path(workspace_path)
+            if ws_p.exists():
+                seen = set()
+                pat = _re.compile(r"([A-Za-z0-9_./-]+\.(?:html|css|js|py|json|md|txt))")
+                for it in board:
+                    for fp in pat.findall(it.get("title", "")):
+                        if fp in seen:
+                            continue
+                        seen.add(fp)
+                        cand = ws_p / fp
+                        if not cand.exists():
+                            missing_files.append(fp)
+                        elif cand.is_file() and cand.stat().st_size == 0:
+                            tiny_files.append(fp)
+        res["missing_files"] = missing_files
+        res["empty_files"] = tiny_files
+        res["audit_ok"] = (
+            res["pending_count"] == 0
+            and res["deferred_count"] == 0
+            and res["error_count"] == 0
+            and not missing_files
+            and not tiny_files
+        )
+        return res
+
+    return _todo_summary(board, act or "status")
 
 
 # 3. read_document_markdown (stdlib DOCX/XLSX/CSV + selectolax HTML + pypdf opsional)

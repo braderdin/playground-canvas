@@ -311,10 +311,14 @@ ALL_OPENAI_TOOLS: List[Dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "manage_todo_list",
-            "description": "Create or update a compact multi-step task checklist (pending, in_progress, done, error) to stay organized.",
+            "description": "Smart multi-step task checklist (max 40). Actions: 'set' (save list), 'update' (mark done/deferred/error with optional note), 'next' (get next pending item), 'retry_queue' (get deferred/error items to retry at the end), 'audit' (check completion & missing files).",
             "parameters": {
                 "type": "object",
                 "properties": {
+                    "action": {"type": "string", "enum": ["set", "update", "next", "retry_queue", "audit"]},
+                    "id": {"type": "integer"},
+                    "status": {"type": "string", "enum": ["pending", "in_progress", "done", "deferred", "error"]},
+                    "note": {"type": "string"},
                     "items": {
                         "type": "array",
                         "items": {
@@ -322,13 +326,13 @@ ALL_OPENAI_TOOLS: List[Dict[str, Any]] = [
                             "properties": {
                                 "id": {"type": "integer"},
                                 "title": {"type": "string"},
-                                "status": {"type": "string", "enum": ["pending", "in_progress", "done", "error"]},
+                                "status": {"type": "string", "enum": ["pending", "in_progress", "done", "deferred", "error"]},
+                                "note": {"type": "string"},
                             },
                             "required": ["title", "status"],
                         },
-                    }
+                    },
                 },
-                "required": ["items"],
             },
         },
     },
@@ -528,7 +532,14 @@ async def execute_single_tool(
             int(args.get("max_chars", 4000)),
         )
     if tool_name == "manage_todo_list":
-        return tool_manage_todo_list(args.get("items", []))
+        return tool_manage_todo_list(
+            items=args.get("items"),
+            action=args.get("action", ""),
+            item_id=args.get("id"),
+            status=args.get("status", ""),
+            note=args.get("note", ""),
+            workspace_path=workspace_path or "",
+        )
     if tool_name == "memory_note":
         return tool_memory_note(
             args.get("action", ""),
@@ -551,7 +562,24 @@ async def execute_single_tool(
     if tool_name == "grep_search":
         return tool_grep_search(ws, args.get("query", ""), args.get("sub_dir", "."))
     if tool_name == "write_file":
-        return tool_write_file(ws, args.get("file_path", ""), args.get("content", ""))
+        _rel_fp = str(args.get("file_path", "") or "")
+        _new_cnt = args.get("content", "") or ""
+        _prev_bytes = 0
+        try:
+            _cand = (ws / _rel_fp).resolve()
+            if _cand.exists() and _cand.is_file():
+                _prev_bytes = _cand.stat().st_size
+        except Exception:
+            _prev_bytes = 0
+        _wres = tool_write_file(ws, _rel_fp, _new_cnt)
+        if isinstance(_wres, dict) and _prev_bytes >= 500:
+            _new_bytes = len(_new_cnt.encode("utf-8")) if isinstance(_new_cnt, str) else 0
+            if _new_bytes < int(_prev_bytes * 0.30):
+                _wres["shrink_warning"] = (
+                    f"WARNING: {_rel_fp} shrank from {_prev_bytes} bytes to {_new_bytes} bytes (>70% smaller). "
+                    "If you only wanted a partial edit, do NOT leave it truncated — write the full file content or use replace_in_file."
+                )
+        return _wres
     if tool_name == "replace_in_file":
         return tool_replace_in_file(ws, args.get("file_path", ""), args.get("old_text", ""), args.get("new_text", ""))
     if tool_name == "run_terminal":

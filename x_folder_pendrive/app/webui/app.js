@@ -1091,6 +1091,9 @@ function appendMessage(role, text, meta = "", thought = "", imgList = [], extraO
     html += renderTodoHtml(extraOpts.todoItems, false);
   }
   if (extraOpts.toolLogs && extraOpts.toolLogs.length > 0) {
+    if (typeof /** @type {any} */ (window).__syncTodoFromToolLogs === "function") {
+      try { /** @type {any} */ (window).__syncTodoFromToolLogs(extraOpts.toolLogs); } catch (_) {}
+    }
     html += renderTerminalConsoleHtml(extraOpts.toolLogs);
     const logsTxt = extraOpts.toolLogs.map((/** @type {any} */ l) => `[${l.tool}] ${JSON.stringify(l.args)} -> ${JSON.stringify(l.result).slice(0, 260)}`).join("\n");
     html += `<details class="thought-box"><summary>Log Terperinci Tools (${extraOpts.toolLogs.length} panggilan)</summary><div>${escapeHtml(logsTxt)}</div></details>`;
@@ -2458,7 +2461,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       return arr
         .filter((it) => it && typeof it.text === "string" && it.text.trim())
         .slice(0, MAX_TODOS)
-        .map((it) => ({ text: it.text.trim(), done: Boolean(it.done) }));
+        .map((it) => ({
+          text: it.text.trim(),
+          done: Boolean(it.done) || it.status === "done",
+          status: typeof it.status === "string" ? it.status : (it.done ? "done" : "pending"),
+          note: typeof it.note === "string" ? it.note : "",
+        }));
     } catch (_) {
       return [];
     }
@@ -2557,15 +2565,26 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     listEl.innerHTML = items.map((it, idx) => {
-      const mark = it.done ? "[✓]" : "[ ]";
-      const markColor = it.done ? "#22c55e" : "#94a3b8";
-      const txtStyle = it.done
+      const st = /** @type {any} */ (it).status || (it.done ? "done" : "pending");
+      let mark = "[ ]";
+      let markColor = "#94a3b8";
+      if (it.done || st === "done") { mark = "[✓]"; markColor = "#22c55e"; }
+      else if (st === "deferred") { mark = "[!]"; markColor = "#f59e0b"; }
+      else if (st === "error") { mark = "[x]"; markColor = "#ef4444"; }
+      else if (st === "in_progress") { mark = "[~]"; markColor = "#38bdf8"; }
+      const txtStyle = (it.done || st === "done")
         ? "text-decoration:line-through;opacity:0.65;"
+        : "";
+      const noteHtml = /** @type {any} */ (it).note
+        ? `<div class="muted" style="font-size:11px;margin-top:2px;">${escapeHtml(String(/** @type {any} */ (it).note))}</div>`
         : "";
       return `
         <div class="todo-wait-row" data-idx="${idx}" style="display:flex;gap:8px;align-items:flex-start;padding:5px 6px;border-radius:6px;cursor:pointer;">
           <span style="font-family:monospace;font-weight:700;color:${markColor};flex-shrink:0;">${mark}</span>
-          <span style="font-size:12px;line-height:1.4;${txtStyle}">${escapeHtml(it.text)}</span>
+          <div style="min-width:0;">
+            <span style="font-size:12px;line-height:1.4;${txtStyle}">${escapeHtml(it.text)}</span>
+            ${noteHtml}
+          </div>
         </div>
       `;
     }).join("");
@@ -2587,6 +2606,29 @@ document.addEventListener("DOMContentLoaded", async () => {
     const parsed = extractPlanTodos(rawText);
     if (parsed.length === 0) return;
     saveItems(parsed);
+    render();
+  };
+
+  /** @type {any} */ (window).__syncTodoFromToolLogs = function syncTodoFromToolLogs(/** @type {any[]} */ toolLogs) {
+    if (!Array.isArray(toolLogs)) return;
+    let latestItems = null;
+    for (const lg of toolLogs) {
+      if (lg && lg.tool === "manage_todo_list" && lg.result && Array.isArray(lg.result.items) && lg.result.items.length > 0) {
+        latestItems = lg.result.items;
+      }
+    }
+    if (!latestItems) return;
+    const mapped = latestItems.slice(0, MAX_TODOS).map((/** @type {any} */ it) => {
+      const st = String(it.status || "pending").toLowerCase();
+      return {
+        text: String(it.title || "").trim(),
+        done: st === "done",
+        status: st,
+        note: String(it.note || "").trim(),
+      };
+    }).filter((/** @type {any} */ x) => x.text);
+    if (mapped.length === 0) return;
+    saveItems(mapped);
     render();
   };
 
