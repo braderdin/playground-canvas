@@ -116,3 +116,92 @@
 3. **Sandaran Enjin CPU Tulen untuk Linux Minimal:** Tambah folder `engines/linux_cpu` (~15 MB) sebagai *fallback* automatik jika pendrive dijalankan pada distro Linux yang tidak mempunyai pemacu `libvulkan.so.1`.
 4. **Kompilasi Modul Keselamatan (`.pyd` & `.so`):** Kompil `app/security_gate.py` menggunakan Cython kepada binari natif Windows (`.pyd`) dan Linux (`.so`) supaya logik semakan siri USB tidak boleh diubah suai melalui teks biasa.
 5. **Penerapan ke Pendrive Fizikal 64 GB (`exFAT`):** Salin keseluruhan isi `x_folder_pendrive` (kecuali fail `.md` rujukan) berserta folder `models/` ke root pendrive 64 GB, jalankan pengaktifan kata laluan kali pertama, dan uji pada PC Windows serta Linux sebenar.
+=================================================================================================================
+
+
+# 00 RUJUKAN PROGRESS — AI POCKET LAB (DOKUMEN INDUK)
+
+> **Tarikh Kemas Kini:** 2026-12-29  
+> **Lokasi Sumber (WSL2):** `/home/braderdin/playground-canvas/x_folder_pendrive`  
+> **Lokasi Pendrive (USB):** `F:\AI_Pocket_Lab` (mount `/mnt/f` melalui `drvfs`)  
+> **Cache Model HF (WSL2):** `/home/braderdin/X-HF-model-gguf/`  
+> **Prinsip Produk:** **100% LLM Tempatan / Offline-First — TIADA mod BYOK / API key awan.**  
+> **Enjin Universal:** Direka untuk pelbagai PC/laptop generasi lama & baharu (bukan dikunci pada satu PC sahaja).
+
+---
+
+## 1. Perkakasan Ujian & Tindanan Teknologi
+- **PC Ujian:** Intel Core i5-10400 (6C/12T), 24 GB RAM (2666 MHz), NVIDIA GeForce GTX 1650 SUPER (**4.0 GB VRAM**).
+- **Enjin Inferens:** `llama-server` (`1.2.0-dev build 13710, commit 5090ef288`), Vulkan (`engines/win_vulkan`, `engines/linux_vulkan`).
+- **Tindanan Web/API:** Python 3.12 (`x_folder_pendrive/runtime/python_linux/python/bin/python3` & `runtime/python_win`), FastAPI, Uvicorn (`http://127.0.0.1:18080`), HTTPX, `curl-cffi`, `ddgs`, `selectolax`, `beautifulsoup4`, SQLite FTS5 (`docs_offline/docs_index.sqlite`), PowerShell 7 Portable (`pwsh.exe`), Bash (Linux), HTML/CSS/Vanilla JS (**tiada TypeScript**).
+
+---
+
+## 2. Peraturan Keras Pembangunan & Segerak
+1. **Tiada kod tanpa pengesahan** (perbincangan/pelan = penjelasan sahaja).
+2. **Tampalan tepat bersasar sahaja** (semak baris dahulu, guna `assert` padanan).
+3. **Konfigurasi 100% terasing per model** (`model_presets/`, `prompt_templates/`, `tool_parsers/`).
+4. **Tiada fail `.bak` atau klon tidak diminta.**
+5. **Had saiz pangkalan data:** `skills.sqlite` (200 baris), `project_notes.sqlite` (150 nota), `custom_prompts.sqlite` (10 templat), `mcp_config.sqlite` (10 MB), `docs_index.sqlite` (300 MB had keras).
+6. **Semakan wajib sebelum segerak:** `py_compile` (Python), `node --check` (JS), kemudian `rsync --size-only --no-perms --no-owner --no-group --no-times --omit-dir-times --inplace` dan akhiri dengan `sync && sudo umount /mnt/f`.
+7. **Jangan ulang `git push`** dan **jangan cetak kunci rahsia** daripada `.env.local`.
+
+---
+
+## 3. Senarai 8 Model Aktif (`F:\AI_Pocket_Lab\models\`) & Penanda Aras Sebenar
+*(Semua diuji pada GTX 1650 SUPER 4.0 GB VRAM)*
+
+| # | Model (`.gguf`) | Saiz + Aset | Jenis MTP | Penanda Aras Disahkan | Status / Peranan |
+|---|---|---|---|---|---|
+| 1 | `gemma-4-E2B-it-qat-UD-Q4_K_XL` | 2499 MB + 940 MB `mmproj` + 56.5 MB `mtp` | External | **64.11 tok/s** cerpen DBP (puncak **106.97 tok/s** JSON) | **Juara Kualiti & Laju (10/10 BM)** |
+| 2 | `Qwen3.5-4B-Q4_K_M` | 2614 MB + 641.3 MB `mmproj` | None (bebas `mmproj`) | **42.86 tok/s** ASK (`ctx=16384`, `q8_0` KV, `ngl=99`), **42.02–42.78 tok/s** PLAN (4/4 tools), **41.44 tok/s** ACT (`pwsh.exe`), **19.72 tok/s** VLM/OCR 3 imej (`ngl=25`, **100% tepat**) | **Juara Baharu OCR, Ejen & Koding 4B (8 Preset)** |
+| 3 | `Qwen3.5-2B-UD-Q4_K_XL` | 1277.7 MB + 637.3 MB `mmproj` | None | **83.6 tok/s** ASK (selepas tampalan Jinja; sedikit ulangan ayat) | Pantas & ringan untuk GPU kecil |
+| 4 | `Qwen3.5-4B-UD-Q4_K_XL-MTP` | 2852.1 MB + 641.3 MB `mmproj` | Built-in | 7.48–8.55 tok/s di 4 GB VRAM (`h_nextn` fallback) | Disimpan khas untuk GPU **6 GB+** |
+| 5 | `Qwen3.5-0.8B-UD-Q4_K_XL-MTP` | 546.4 MB + 195.5 MB `mmproj` | Built-in | 60.85 tok/s (gelung ulangan pada teks panjang) | Eksperimen / tugas amat ringkas |
+| 6 | `Qwen2.5-Coder-1.5B-Instruct-Q4_K_M` | 940.4 MB | None | Teks/Kod sahaja (tanpa `<think>`) | Koding pantas laptop lama |
+| 7 | `Qwen2.5-Coder-3B-Instruct-Q4_K_M` | 1840.5 MB | None | Teks/Kod sahaja (tanpa `<think>`) | Koding seimbang |
+| 8 | `Qwen2.5-Coder-7B-Instruct-Q4_K_M` | 4466.1 MB | None | Teks/Kod sahaja (tanpa `<think>`) | Untuk GPU 6–8 GB+ / RAM besar |
+
+---
+
+## 4. Peta Fail & Tampalan Penting Enjin (Selesai & Disahkan)
+
+### `app/server.py`
+- **Pengesanan perkakasan universal (`detect_compute_hardware()`, ~313):** Sokong VRAM 64-bit Windows (`qwMemorySize`), Linux AMD Radeon sysfs, `os.nice(10)`, nama GPU bersih (tiada pendua `"NVIDIA NVIDIA"`).
+- **Penemuan model dinamik (`discover_models()`, ~475–525):** Mengesan automatik `has_vision`, `has_mtp`, `has_builtin_mtp`, `mtp_type` (`external` | `builtin` | `none`) tanpa sebarang *hardcode* model.
+- **Mekanisme Pintar KV Cache + Anggaran VRAM Pra-Muat (~645–730):**
+  - Had keselamatan: **70%** bagi `VRAM < 3000 MB`, **90%** bagi `VRAM >= 3000 MB` (termasuk mod manual).
+  - Pemilihan KV Cache (`-fa on -ctk <type> -ctv <type>`):
+    - `VRAM < 3000 MB` / CPU sahaja → dikunci selamat **`q8_0`**.
+    - `VRAM 3000–5999 MB` (auto) → `q8_0` bagi `ctx <= 4096`, automatik **`q4_0`** bagi `ctx >= 8192`.
+    - `VRAM >= 6000 MB` (auto) → **`q8_0`**.
+    - Mod manual UI (`kv_cache_type`: `"auto" | "q8_0" | "q4_0"`) dihormati jika `VRAM >= 3000 MB`.
+  - Kiraan `free_for_weights_mb`: `max_vram_budget - kv_est_mb - mtp_est_mb - mmproj_est_mb - vulkan_overhead_mb` (`+150 MB` tambahan untuk `qwen3.5-4b` akibat Gated DeltaNet & vocab 248k). Menghasilkan `recommended_ngl` berperingkat (contoh: `ngl=25` apabila `mmproj` aktif pada 4 GB VRAM).
+  - Lapisan dianggar (`est_layers`): `32` (`qwen3.5-4b`), `24` (`qwen3.5-0.8b`), `28` (`>= 3.8 GB`), `36` (lain-lain).
+- **Normalisasi mesej sistem Jinja (~1151–1180):** Menggabungkan semua mesej `role == "system"` ke indeks `0` sebelum dihantar ke `/v1/chat/completions` — menamatkan ralat HTTP 500 `System message must be at the beginning.` pada keluarga Qwen3.5.
+- **API `load_model` (`~1590`, `~1758`):** Menerima parameter `kv_cache_type`.
+
+### `app/webui/index.html` & `app/webui/app.js`
+- **Badge `[SAFETY-CAP]` (`#safetyCapBadge`):** Amaran kuning apabila had keselamatan aktif.
+- **Dropdown KV Cache (`#kvCacheWrap` / `#kvCacheSelect`):** `Auto (Pintar)` / `Q8 (Tepat)` / `Q4 (Jimat)`. Disembunyikan hanya jika `has_gpu === false` atau `vram_mb < 3000`.
+- **MTP vs Vision isolation (`isBuiltinMtpModel()`):** Untuk model `builtin` MTP sahaja (dengan popup `confirm()` apabila gambar dijatuhkan). Model `none` (`Qwen3.5-4B-Q4_K_M`) dan `external` (`Gemma 4 E2B`) bebas mengaktifkan `mmproj`.
+- **Sync `effective_ngl`:** Kemas kini nilai `#nglInput` kepada nilai selamat sebenar yang dipulangkan pelayan.
+
+### Konfigurasi Terasing `Qwen3.5-4B-Q4_K_M`
+- `model_presets/Qwen3.5-4B-Q4_K_M.json`: `supports_mtp: false`, `mtp_type: "none"`, **8 preset** (4 rasmi README + 4 suhu rendah OCR/koding: `Asal Think (1.0)`, `WebDev Think (0.6)`, `No-Think (0.7)`, `Penaakulan (1.0)`, `Koding Ketat (0.1)`, `Koding Pantas (0.2)`, `OCR Tepat (0.0)`, `OCR Analisis (0.2)`).
+- `prompt_templates/Qwen3.5-4B-Q4_K_M.txt`: Bebas tag literal `<think>` (menggunakan *"inside your thinking block"* seperti `Gemma 4 E2B`).
+- `tool_parsers/Qwen3.5-4B-Q4_K_M.py`: Salinan terasing daripada parser Qwen3.5.
+
+### Modul Teras Sedia Ada (Kekal Aktif)
+- `docs_offline/docs_index.sqlite` (**1.73 MB**, 724 chunks, SQLite FTS5) + alat `search_offline_docs`.
+- Context7 MCP (`mcp_config.sqlite`), `extra_tools.py` (`manage_todo_list`, `memory_note`, `read_document_markdown`, `edit_lines`).
+- Silent staging UI (`app/tools/staging.py`, `#stagingModal`), auto-recovery `skills/skills.sqlite`, `custom_prompts.sqlite`.
+
+---
+
+## 5. Pelan Seterusnya (Roadmap)
+1. **Pastikan pembersihan `<think>` pada `Qwen3.5-2B-UD-Q4_K_XL.txt` selesai** (jika tampalan regex belum dijalankan).
+2. **Pilihan kemas kini kecil UI/alat:** Penjaga placeholder pada `write_file` (`fs_write.py`), pakej ringan `pypdf` (~300 KB).
+3. **Pelayan OpenAI-Compatible Tempatan:** Dedahkan `base_url` + kunci API *dummy* untuk integrasi ejen luar.
+4. **Penilaian semula model simpanan:** Tentukan sama ada `Qwen3.5-4B-MTP` / `Qwen3.5-0.8B-MTP` dikekalkan atau dipadam untuk jimat ruang USB.
+5. **Kompilasi akhir & perlindungan USB:** Nuitka/Cython `.pyd`/`.so` (**tiada `.exe`**, kecualikan `models/`) + kunci lesen USB `pocket.lic`.
