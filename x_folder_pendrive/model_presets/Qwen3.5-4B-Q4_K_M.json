@@ -1,0 +1,89 @@
+{
+  "short_name": "Qwen3.5-4B",
+  "think_tag": "<think>",
+  "supports_mtp": false,
+  "mtp_type": "none",
+  "default_preset": "qwen35_4b_default_think",
+  "presets": {
+    "qwen35_4b_default_think": {
+      "label": "Asal Think (1.0)",
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "repeat_penalty": 1.0,
+      "presence_penalty": 1.5,
+      "max_tokens": 8192,
+      "thinking_mode": true
+    },
+    "qwen35_4b_webdev_06": {
+      "label": "WebDev Think (0.6)",
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "repeat_penalty": 1.0,
+      "presence_penalty": 0.0,
+      "max_tokens": 8192,
+      "thinking_mode": true
+    },
+    "qwen35_4b_fast_07": {
+      "label": "No-Think (0.7)",
+      "temperature": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "repeat_penalty": 1.0,
+      "presence_penalty": 1.5,
+      "max_tokens": 4096,
+      "thinking_mode": false
+    },
+    "qwen35_4b_reason_10": {
+      "label": "Penaakulan (1.0)",
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "repeat_penalty": 1.0,
+      "presence_penalty": 1.5,
+      "max_tokens": 4096,
+      "thinking_mode": false
+    },
+    "qwen35_4b_coding_01": {
+      "label": "Koding Ketat (0.1)",
+      "temperature": 0.1,
+      "top_p": 0.85,
+      "top_k": 20,
+      "repeat_penalty": 1.0,
+      "presence_penalty": 0.0,
+      "max_tokens": 8192,
+      "thinking_mode": true
+    },
+    "qwen35_4b_coding_fast_02": {
+      "label": "Koding Pantas (0.2)",
+      "temperature": 0.2,
+      "top_p": 0.85,
+      "top_k": 20,
+      "repeat_penalty": 1.0,
+      "presence_penalty": 0.0,
+      "max_tokens": 4096,
+      "thinking_mode": false
+    },
+    "qwen35_4b_ocr_00": {
+      "label": "OCR Tepat (0.0)",
+      "temperature": 0.0,
+      "top_p": 0.9,
+      "top_k": 20,
+      "repeat_penalty": 1.0,
+      "presence_penalty": 0.0,
+      "max_tokens": 4096,
+      "thinking_mode": false
+    },
+    "qwen35_4b_ocr_02": {
+      "label": "OCR Analisis (0.2)",
+      "temperature": 0.2,
+      "top_p": 0.9,
+      "top_k": 20,
+      "repeat_penalty": 1.0,
+      "presence_penalty": 0.0,
+      "max_tokens": 8192,
+      "thinking_mode": true
+    }
+  }
+}
