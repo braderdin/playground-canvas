@@ -36,8 +36,8 @@ MUTATING_CMD_RE = re.compile(
 def _ensure_read_only_command(cmd_str: str) -> None:
     if MUTATING_CMD_RE.search(cmd_str or ""):
         raise PermissionError(
-            "Mod PLAN hanya membenarkan arahan terminal BACA SAHAJA. "
-            "Tukar ke mod ACT untuk mencipta, menyunting, atau memadam fail."
+            "BLOCKED IN PLAN MODE (READ-ONLY): run_terminal does NOT allow creating, editing, or deleting files/folders (e.g., mkdir, touch, rm, redirection). "
+            "Do NOT retry this command. Stop calling write/create tools and output your complete text plan ending with a `- [ ] Step 1: ...` To-Do checklist right now."
         )
 
 

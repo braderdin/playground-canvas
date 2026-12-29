@@ -1011,7 +1011,9 @@ class EngineManager:
                 "- If the user mentions `@filename` (e.g., `@dashboard.html`), inspect it using `read_file` or read any preloaded `@filename` block below.\n"
                 "- You also have `search_offline_docs` (local SQLite FTS5 docs), `web_search`, `fetch_webpage`, and MCP tools (when active, e.g., Context7). Use them proactively for fresh ideas and accurate APIs.\n"
                 f"- Host environment: {shell_env_note}. Plan any terminal commands to match this shell.\n"
-                "- STRICT: Do NOT modify files and NEVER claim any file has already been edited or created.\n"
+                "- STRICT READ-ONLY RULE: File/folder creation, edits, and deletes are BLOCKED in PLAN mode. NEVER call `mkdir`, `touch`, `rm`, `write_file`, `replace_in_file`, or `create_directory` in PLAN mode.\n"
+                "- Even if the user asks to build a website or create a new folder, do NOT try to create it now. Output your architectural plan and `- [ ] Step 1..N` To-Do checklist directly in text so the user can review and switch to ACT mode.\n"
+                "- STRICT: NEVER claim any file or folder has already been created or edited in PLAN mode.\n"
                 "- MANDATORY AUTO TO-DO OUTPUT (EVEN IF USER DID NOT ASK FOR TO-DO): Whenever you propose building, creating, fixing, editing, or improving anything, ALWAYS end your response with a clean step-by-step To-Do Checklist for ACT mode using exact Markdown checkboxes (one step per line, no nested sub-bullets inside checkboxes), e.g.:\n"
                 "  - [ ] Step 1: <exact action & file path>\n"
                 "  - [ ] Step 2: <exact action & file path>\n"
@@ -1419,11 +1421,20 @@ class EngineManager:
                             ),
                         }
                         todo_entry["status"] = "error"
+                        if consecutive_count >= 7:
+                            task.tool_logs.append({"step": step_idx, "tool": t_name, "args": t_args, "result": tool_res})
+                            break
                     else:
                         perm = check_permission(mode, t_name, task.auto_approve)
 
                         if perm == "deny":
-                            tool_res = {"error": f"Tindakan '{t_name}' disekat dalam mod {mode.upper()}."}
+                            tool_res = {
+                                "error": f"BLOCKED: '{t_name}' is not allowed in {mode.upper()} mode.",
+                                "MANDATORY_INSTRUCTION": (
+                                    f"STOP calling `{t_name}` in {mode.upper()} mode. "
+                                    "Output your complete text plan ending with a `- [ ] Step 1: ...` To-Do checklist now so the user can switch to ACT mode."
+                                ),
+                            }
                             todo_entry["status"] = "error"
                         elif perm == "ask_user":
                             # Jeda tugasan dan minta kelulusan manual daripada pengguna di WebUI
