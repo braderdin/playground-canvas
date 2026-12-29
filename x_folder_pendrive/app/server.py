@@ -1223,10 +1223,34 @@ class EngineManager:
                             _tc = str(_m.get("content", ""))
                             if len(_tc) > 500:
                                 _m["content"] = _tc[:240] + "\n...[dipendekkan automatik untuk jimat konteks]...\n" + _tc[-160:]
-                    # Fasa B: Jika masih melebihi had, gugurkan mesej paling lama selepas system
+                    # Fasa B: Jika masih melebihi had, gugurkan mesej lama TETAPI lindungi mesej user terakhir
                     while _msg_chars(_norm_messages) > _safe_ctx_chars and len(_norm_messages) > 4:
-                        _drop_idx = 1 if _norm_messages[0].get("role") == "system" else 0
+                        _start = 1 if _norm_messages[0].get("role") == "system" else 0
+                        _user_idxs = [i for i, m in enumerate(_norm_messages) if m.get("role") == "user"]
+                        _last_user_idx = _user_idxs[-1] if _user_idxs else -1
+                        _drop_idx = None
+                        for _ci in range(_start, len(_norm_messages) - 2):
+                            if _ci != _last_user_idx:
+                                _drop_idx = _ci
+                                break
+                        if _drop_idx is None:
+                            break
                         _norm_messages.pop(_drop_idx)
+                    # Jaminan Jinja Qwen3.5: wajib ada sekurang-kurangnya 1 mesej role="user"
+                    if not any(m.get("role") == "user" for m in _norm_messages):
+                        _ins = 1 if (_norm_messages and _norm_messages[0].get("role") == "system") else 0
+                        _norm_messages.insert(_ins, {"role": "user", "content": str(task.prompt or "Continue the active task.")[:2000]})
+                    print(f"[AUTO-TRIM] step={step_idx} msgs={len(_norm_messages)} chars={_msg_chars(_norm_messages)}/{_safe_ctx_chars}", flush=True)
+
+                if step_idx == 1 and not any("[[DEBUG_BG_PROMPT_START]]" in c for c in completed_thoughts):
+                    _dbg_sys = (
+                        str(_norm_messages[0].get("content", ""))
+                        if _norm_messages and _norm_messages[0].get("role") == "system"
+                        else ""
+                    )
+                    _dbg_hdr = f"mode={mode.upper()} | ctx={eff_ctx} | thinking={'ON' if thinking_on else 'OFF'} | msgs={len(_norm_messages)} | temp={p.get('temperature', 1.0)}"
+                    _dbg_body = _dbg_sys[:3500] + ("\n...[dipotong paparan debug]..." if len(_dbg_sys) > 3500 else "")
+                    completed_thoughts.insert(0, f"[[DEBUG_BG_PROMPT_START]]\n{_dbg_hdr}\n---\n{_dbg_body}\n[[DEBUG_BG_PROMPT_END]]")
 
                 payload: Dict[str, Any] = {
                     "messages": _norm_messages,

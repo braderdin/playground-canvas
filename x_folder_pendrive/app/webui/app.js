@@ -1084,11 +1084,21 @@ function appendMessage(role, text, meta = "", thought = "", imgList = [], extraO
   if (imgList && imgList.length > 0) {
     html += `<div class="msg-imgs">` + imgList.map((im) => `<img src="${im.dataUrl}" title="${escapeHtml(im.name)} (${im.size_px}px PNG)" />`).join("") + `</div>`;
   }
-  if (thought) {
-    html += `<details class="thought-box"><summary>Proses Berfikir</summary><div>${escapeHtml(thought)}</div></details>`;
-  }
   if (extraOpts.todoItems && extraOpts.todoItems.length > 0) {
     html += renderTodoHtml(extraOpts.todoItems, false);
+  }
+  if (thought) {
+    let mainThought = thought;
+    let dbgPromptHtml = "";
+    const dbgMatch = thought.match(/\[\[DEBUG_BG_PROMPT_START\]\]\s*([\s\S]*?)\s*\[\[DEBUG_BG_PROMPT_END\]\](?:\s*---\s*)?/);
+    if (dbgMatch) {
+      const dbgLines = dbgMatch[1].split("\n");
+      const dbgMeta = (dbgLines[0] || "").trim();
+      const dbgBody = dbgLines.slice(1).join("\n").replace(/^---\s*/, "").trim();
+      dbgPromptHtml = `<details class="thought-box" style="margin:0 0 8px 0;border-color:#d4a017;background:rgba(74,56,0,0.22);"><summary style="font-size:11px;color:#ffd166;font-weight:600;">Debug: Prompt Latar Belakang (${escapeHtml(dbgMeta)})</summary><div style="font-family:monospace;font-size:11px;white-space:pre-wrap;opacity:0.9;">${escapeHtml(dbgBody)}</div></details>`;
+      mainThought = thought.replace(dbgMatch[0], "").trim();
+    }
+    html += `<details class="thought-box"><summary>Proses Berfikir</summary><div>${dbgPromptHtml}${escapeHtml(mainThought)}</div></details>`;
   }
   if (extraOpts.toolLogs && extraOpts.toolLogs.length > 0) {
     if (typeof /** @type {any} */ (window).__syncTodoFromToolLogs === "function") {
@@ -2496,7 +2506,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const out = [];
 
     // 1. Utamakan baris checkbox Markdown: - [ ] ..., * [x] ..., 1. [ ] ...
-    const cbRe = /^\s*(?:[-*+]|\d+[.)])\s*\[\s*([xX✓ ]?)\s*\]\s+(.+)$/;
+    const cbRe = /^\s*(?:(?:[-*+]|\d+[.)])\s*)?\[\s*([xX✓ ]?)\s*\]\s+(.+)$/;
     for (const line of lines) {
       const m = line.match(cbRe);
       if (!m) continue;
