@@ -1009,7 +1009,7 @@ class EngineManager:
                 "\n[CURRENT MODE: PLAN ONLY (READ-ONLY)]\n"
                 "- You have direct access to the active project workspace via tools: `list_dir`, `file_search`, `read_file`, `grep_search`, and read-only `run_terminal` (diagnostics/version/listing only — file writes/deletes are blocked).\n"
                 "- If the user mentions `@filename` (e.g., `@dashboard.html`), inspect it using `read_file` or read any preloaded `@filename` block below.\n"
-                "- ALLOWED & ENCOURAGED RESEARCH TOOLS IN PLAN MODE: `web_search`, `fetch_webpage`, `search_offline_docs`, `context7_resolve_library`, `context7_query_docs`, `list_dir`, `file_search`, `read_file`, `grep_search`.\n"
+                "- ALLOWED TOOLS IN PLAN MODE (14 built-in, 16 with MCP Context7): `list_dir`, `file_search`, `read_file`, `grep_search`, `run_terminal` (read-only), `search_offline_docs`, `web_search`, `fetch_webpage`, `code_outline_and_check`, `inspect_workspace_image`, `manage_todo_list`, `save_verified_skill`, `read_document_markdown`, `memory_note` (+ `context7_resolve_library`, `context7_query_docs` when MCP is active).\n"
                 "- MANDATORY RESEARCH FIRST: Whenever the user asks to check online sources, offline docs, or MCP Context7 (or asks for fresh ideas/references), you MUST emit those tool calls FIRST before writing your plan. NEVER write 'Saya akan gunakan Context7/web_search...' without actually calling the tool!\n"
                 "- Do NOT stop at `web_search` snippets alone — after `web_search`, call `fetch_webpage` on 1-2 relevant URLs to read full details before finalizing your plan.\n"
                 f"- Host environment: {shell_env_note}. Plan any terminal commands to match this shell.\n"
@@ -1027,7 +1027,7 @@ class EngineManager:
         elif mode == "act":
             sys_text += (
                 "\n[CURRENT MODE: ACT (AUTONOMOUS FULL EXECUTION — SILENT STAGING ENABLED)]\n"
-                "- You have direct workspace tools: `list_dir`, `file_search`, `read_file`, `grep_search`, `write_file`, `replace_in_file`, `edit_lines`, `run_terminal`, `search_offline_docs`, `web_search`, `fetch_webpage`, `manage_todo_list`, and `save_verified_skill`.\n"
+                "- You have 21 built-in tools (23 with MCP Context7): `list_dir`, `file_search`, `read_file`, `grep_search`, `write_file`, `replace_in_file`, `edit_lines`, `create_directory`, `move_or_delete_file`, `run_terminal`, `run_python_eval`, `code_outline_and_check`, `inspect_workspace_image`, `read_document_markdown`, `search_offline_docs`, `web_search`, `fetch_webpage`, `manage_todo_list`, `save_verified_skill`, `memory_note`, and `update_project_memory` (+ `context7_resolve_library`, `context7_query_docs` when MCP is active).\n"
                 f"- Host environment for `run_terminal`: {shell_env_note}. Verify edits directly via `run_terminal` when helpful.\n"
                 "- CRITICAL AUTONOMY RULE: Silent Staging ALREADY protects all user files (the user reviews Keep/Discard after you finish). Therefore, NEVER stop to ask permission ('Adakah sesuai?', 'Adakah anda mahu saya teruskan?', 'Boleh saya edit?'). Execute ALL steps autonomously until complete!\n"
                 "- STRICT ANTI-HALLUCINATION RULE: NEVER write promises like 'Saya akan mengedit sekarang...' or 'Sila tunggu...' without emitting the actual tool call in the same turn, and NEVER claim a file was edited unless a tool call returned success.\n"
