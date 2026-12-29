@@ -1043,22 +1043,39 @@ function renderThoughtWithDebug(thought, isLive = false) {
  */
 function renderTodoHtml(todoItems, isLive = false) {
   if (!todoItems || todoItems.length === 0) return "";
-  const doneCnt = todoItems.filter((x) => x.status === "done").length;
-  const rows = todoItems.map((it) => {
-    const tag = it.status === "done" ? "[OK]" : it.status === "error" ? "[ERR]" : "[RUN]";
-    const _st = String(it.status || "").toLowerCase();
-    const _chk = (_st === "done" || _st === "ok")
+  const normStatus = (/** @type {any} */ it) => {
+    const raw = String((it && it.status) || (it && it.done ? "done" : "pending")).toLowerCase();
+    if (raw === "ok" || raw === "done") return "done";
+    if (raw === "err" || raw === "error") return "error";
+    if (raw === "in_progress" || raw === "running") return "in_progress";
+    if (raw === "deferred") return "deferred";
+    return "pending";
+  };
+  const doneCnt = todoItems.filter((x) => normStatus(x) === "done").length;
+  const rows = todoItems.map((it, idx) => {
+    const _st = normStatus(it);
+    const labelTxt = String(it.label || it.text || it.title || "").trim();
+    const noteTxt = String(it.note || "").trim();
+    const _chk = _st === "done"
       ? `<span style="color:#22c55e;font-weight:700;font-family:monospace;">[&#10003;]</span>`
-      : (_st === "error" || _st === "err"
-          ? `<span style="color:#ef4444;font-weight:700;font-family:monospace;">[x]</span>`
-          : `<span style="color:#94a3b8;font-family:monospace;">[ ]</span>`);
-    return `<div class="todo-row">${_chk}<span class="todo-st-${it.status}" style="margin-left:4px;">${tag}</span><span>Step ${it.step}: ${escapeHtml(it.label)}</span></div>`;
+      : _st === "error"
+        ? `<span style="color:#ef4444;font-weight:700;font-family:monospace;">[x]</span>`
+        : _st === "deferred"
+          ? `<span style="color:#f59e0b;font-weight:700;font-family:monospace;">[!]</span>`
+          : _st === "in_progress"
+            ? `<span style="color:#38bdf8;font-weight:700;font-family:monospace;">[~]</span>`
+            : `<span style="color:#94a3b8;font-family:monospace;">[ ]</span>`;
+    const tag = _st === "done" ? "[OK]" : _st === "error" ? "[ERR]" : _st === "deferred" ? "[TUNDA]" : _st === "in_progress" ? "[RUN]" : "";
+    const tagHtml = tag ? `<span class="todo-st-${_st}" style="margin-left:4px;">${tag}</span>` : "";
+    const num = it.step ? `${it.step}. ` : `${idx + 1}. `;
+    const noteHtml = noteTxt ? ` <span class="muted" style="font-size:10.5px;">— ${escapeHtml(noteTxt)}</span>` : "";
+    return `<div class="todo-row">${_chk}${tagHtml}<span style="margin-left:4px;">${num}${escapeHtml(labelTxt)}${noteHtml}</span></div>`;
   }).join("");
-  const hdr = `<div class="todo-title"><span>To-Do Execution Checklist</span><span>${doneCnt}/${todoItems.length} siap</span></div>`;
+  const hdr = `<div class="todo-title"><span>Senarai To-Do (Plan)</span><span>${doneCnt}/${todoItems.length} siap</span></div>`;
   if (isLive) {
     return `<div class="todo-box">${hdr}${rows}</div>`;
   }
-  return `<details class="todo-box" open><summary style="cursor:pointer;font-weight:700;color:#93c5fd;">To-Do Execution Checklist (${doneCnt}/${todoItems.length} siap)</summary><div style="margin-top:5px;">${rows}</div></details>`;
+  return `<details class="todo-box" open><summary style="cursor:pointer;font-weight:700;color:#93c5fd;">Senarai To-Do (Plan) — ${doneCnt}/${todoItems.length} siap</summary><div style="margin-top:5px;">${rows}</div></details>`;
 }
 
 /** @param {any[]} toolLogs */
@@ -1676,8 +1693,14 @@ async function sendPrompt() {
       if (st.thought) {
         liveHtml += renderThoughtWithDebug(st.thought, true);
       }
-      if (st.todo_items && st.todo_items.length > 0) {
-        liveHtml += renderTodoHtml(st.todo_items, true);
+      if (st.tool_logs && st.tool_logs.length > 0 && typeof /** @type {any} */ (window).__syncTodoFromToolLogs === "function") {
+        try { /** @type {any} */ (window).__syncTodoFromToolLogs(st.tool_logs); } catch (_) {}
+      }
+      const _planTodosLive = (st.todo_items && st.todo_items.length > 0)
+        ? st.todo_items
+        : (typeof /** @type {any} */ (window).__getPlanTodos === "function" ? /** @type {any} */ (window).__getPlanTodos() : []);
+      if (_planTodosLive && _planTodosLive.length > 0) {
+        liveHtml += renderTodoHtml(_planTodosLive, true);
       }
       if (st.tool_logs && st.tool_logs.length > 0) {
         liveHtml += renderLiveToolsHtml(st.tool_logs);
@@ -2674,6 +2697,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       });
     });
   }
+
+  /** @type {any} */ (window).__getPlanTodos = function getPlanTodos() {
+    return loadItems();
+  };
 
   /** @type {any} */ (window).__capturePlanTodos = function capturePlanTodos(/** @type {string} */ rawText) {
     const parsed = extractPlanTodos(rawText);

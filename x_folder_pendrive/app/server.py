@@ -1528,16 +1528,8 @@ class EngineManager:
                     t_args = call["arguments"]
                     sig = f"{t_name}:{json.dumps(t_args, sort_keys=True)}"
 
-                    # Rekod item To-Do langsung untuk paparan gaya Cline / Roo-Code
-                    target_hint = t_args.get("file_path") or t_args.get("command") or t_args.get("query") or t_args.get("path") or ""
-                    todo_entry = {
-                        "id": f"todo_{step_idx}_{len(task.todo_items) + 1}",
-                        "step": step_idx,
-                        "tool": t_name,
-                        "label": f"{t_name}({str(target_hint)[:48]})" if target_hint else t_name,
-                        "status": "running",
-                    }
-                    task.todo_items.append(todo_entry)
+                    # Asingkan To-Do sebenar (PLAN/manage_todo_list) daripada log Tools Calling
+                    todo_entry = {"status": "running"}
 
                     if sig == consecutive_sig:
                         consecutive_count += 1
@@ -1602,6 +1594,21 @@ class EngineManager:
                             except Exception as te:
                                 tool_res = {"error": str(te)}
                                 todo_entry["status"] = "error"
+
+                        # Kemas kini task.todo_items HANYA daripada manage_todo_list (tugasan PLAN sebenar)
+                        if t_name == "manage_todo_list" and isinstance(tool_res, dict) and isinstance(tool_res.get("items"), list):
+                            task.todo_items = [
+                                {
+                                    "id": f"plan_{_ti + 1}",
+                                    "step": _ti + 1,
+                                    "tool": "todo",
+                                    "label": str(_it.get("title", "")).strip(),
+                                    "status": str(_it.get("status", "pending")).lower(),
+                                    "note": str(_it.get("note", "")).strip(),
+                                }
+                                for _ti, _it in enumerate(tool_res["items"])
+                                if isinstance(_it, dict) and str(_it.get("title", "")).strip()
+                            ]
 
                         # Kesan kegagalan tersembunyi (contoh: returncode != 0 atau output mengandungi [GAGAL]/Traceback)
                         has_exec_failure = False
