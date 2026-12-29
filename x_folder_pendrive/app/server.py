@@ -1009,17 +1009,23 @@ class EngineManager:
                 "\n[CURRENT MODE: PLAN ONLY (READ-ONLY)]\n"
                 "- You have direct access to the active project workspace via tools: `list_dir`, `file_search`, `read_file`, `grep_search`, and read-only `run_terminal` (diagnostics/version/listing only — file writes/deletes are blocked).\n"
                 "- If the user mentions `@filename` (e.g., `@dashboard.html`), inspect it using `read_file` or read any preloaded `@filename` block below.\n"
-                "- You also have `web_search` (queries 1,815+ offline docs in `docs_index.sqlite` even without internet, plus online web) and `fetch_webpage`.\n"
+                "- You also have `search_offline_docs` (local SQLite FTS5 docs), `web_search`, `fetch_webpage`, and MCP tools (when active, e.g., Context7). Use them proactively for fresh ideas and accurate APIs.\n"
                 f"- Host environment: {shell_env_note}. Plan any terminal commands to match this shell.\n"
-                "- Never claim you cannot access local workspace files or offline docs. Inspect files first and output a clear structured plan. Do NOT modify files."
+                "- STRICT: Do NOT modify files and NEVER claim any file has already been edited or created.\n"
+                "- MANDATORY OUTPUT: End your response with a concise numbered To-Do Checklist for ACT mode so it can execute strictly step-by-step, e.g.:\n"
+                "  - [ ] Step 1: <exact action & file path>\n"
+                "  - [ ] Step 2: <exact action & file path>\n"
+                "- If `manage_todo_list` is available, save this checklist directly via `manage_todo_list`."
             )
         elif mode == "act":
             sys_text += (
-                "\n[CURRENT MODE: ACT (FULL WORKSPACE EXECUTION)]\n"
-                "- You have direct workspace tools: `list_dir`, `file_search`, `read_file`, `grep_search`, `write_file`, `replace_in_file`, and `run_terminal`.\n"
-                "- You also have `web_search` (local SQLite FTS5 offline docs + web) and `fetch_webpage`.\n"
-                f"- Host environment for `run_terminal`: {shell_env_note}. Verify edits directly via `run_terminal` when helpful instead of asking the user to copy-paste code.\n"
-                "- Read target files (`read_file`) before editing, edit one file at a time, and verify your changes."
+                "\n[CURRENT MODE: ACT (AUTONOMOUS FULL EXECUTION — SILENT STAGING ENABLED)]\n"
+                "- You have direct workspace tools: `list_dir`, `file_search`, `read_file`, `grep_search`, `write_file`, `replace_in_file`, `edit_lines`, `run_terminal`, `search_offline_docs`, `web_search`, `fetch_webpage`, and `manage_todo_list`.\n"
+                f"- Host environment for `run_terminal`: {shell_env_note}. Verify edits directly via `run_terminal` when helpful.\n"
+                "- CRITICAL AUTONOMY RULE: Silent Staging ALREADY protects all user files (the user reviews Keep/Discard after you finish). Therefore, NEVER stop to ask permission ('Adakah sesuai?', 'Adakah anda mahu saya teruskan?', 'Boleh saya edit?'). Execute ALL steps autonomously until complete!\n"
+                "- STRICT ANTI-HALLUCINATION RULE: NEVER write promises like 'Saya akan mengedit sekarang...' or 'Sila tunggu...' without emitting the actual tool call in the same turn, and NEVER claim a file was edited unless a tool call returned success.\n"
+                "- TO-DO STEP-BY-STEP EXECUTION: Follow the latest PLAN To-Do checklist (or user instructions) ONE pending `[ ]` item at a time — read the target file (`read_file`), apply the real edit (`write_file` / `edit_lines` / `replace_in_file`), verify completion, and move IMMEDIATELY to the next `[ ]` item without stopping or asking. Use `manage_todo_list` to track/check off completed steps when available.\n"
+                "- Only give your final summary AFTER every requested step has been completed with real tool outputs."
             )
 
         if is_gemma4 and thinking_on and not sys_text.startswith("<|think|>"):
@@ -1193,6 +1199,31 @@ class EngineManager:
                     if _sys_parts
                     else _non_sys_msgs
                 )
+
+                # Auto-trim konteks pintar (elak HTTP 400 exceed_context_size_error semasa ACT panjang)
+                _safe_ctx_chars = max(6000, int(eff_ctx * 0.72 * 3))
+                def _msg_chars(_ml: List[Dict[str, Any]]) -> int:
+                    _tot = 0
+                    for _x in _ml:
+                        _c = _x.get("content", "")
+                        _tot += len(json.dumps(_c, ensure_ascii=False)) if isinstance(_c, list) else len(str(_c))
+                        if _x.get("tool_calls"):
+                            _tot += len(json.dumps(_x.get("tool_calls"), ensure_ascii=False))
+                    return _tot
+
+                if _msg_chars(_norm_messages) > _safe_ctx_chars:
+                    # Fasa A: Padatkan output alat lama dahulu (kekalkan 4 mesej terkini penuh)
+                    _keep_tail = max(1, len(_norm_messages) - 4)
+                    for _idx in range(1, _keep_tail):
+                        _m = _norm_messages[_idx]
+                        if _m.get("role") == "tool":
+                            _tc = str(_m.get("content", ""))
+                            if len(_tc) > 500:
+                                _m["content"] = _tc[:240] + "\n...[dipendekkan automatik untuk jimat konteks]...\n" + _tc[-160:]
+                    # Fasa B: Jika masih melebihi had, gugurkan mesej paling lama selepas system
+                    while _msg_chars(_norm_messages) > _safe_ctx_chars and len(_norm_messages) > 4:
+                        _drop_idx = 1 if _norm_messages[0].get("role") == "system" else 0
+                        _norm_messages.pop(_drop_idx)
 
                 payload: Dict[str, Any] = {
                     "messages": _norm_messages,

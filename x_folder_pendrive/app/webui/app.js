@@ -1025,7 +1025,13 @@ function renderTodoHtml(todoItems, isLive = false) {
   const doneCnt = todoItems.filter((x) => x.status === "done").length;
   const rows = todoItems.map((it) => {
     const tag = it.status === "done" ? "[OK]" : it.status === "error" ? "[ERR]" : "[RUN]";
-    return `<div class="todo-row"><span class="todo-st-${it.status}">${tag}</span><span>Step ${it.step}: ${escapeHtml(it.label)}</span></div>`;
+    const _st = String(it.status || "").toLowerCase();
+    const _chk = (_st === "done" || _st === "ok")
+      ? `<span style="color:#22c55e;font-weight:700;font-family:monospace;">[&#10003;]</span>`
+      : (_st === "error" || _st === "err"
+          ? `<span style="color:#ef4444;font-weight:700;font-family:monospace;">[x]</span>`
+          : `<span style="color:#94a3b8;font-family:monospace;">[ ]</span>`);
+    return `<div class="todo-row">${_chk}<span class="todo-st-${it.status}" style="margin-left:4px;">${tag}</span><span>Step ${it.step}: ${escapeHtml(it.label)}</span></div>`;
   }).join("");
   const hdr = `<div class="todo-title"><span>To-Do Execution Checklist</span><span>${doneCnt}/${todoItems.length} siap</span></div>`;
   if (isLive) {
