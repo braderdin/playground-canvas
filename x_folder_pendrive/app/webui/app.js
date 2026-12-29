@@ -1017,6 +1017,26 @@ function formatMessageWithCodeCopy(rawText) {
 }
 
 /**
+ * @param {string} thought
+ * @param {boolean} [isLive]
+ */
+function renderThoughtWithDebug(thought, isLive = false) {
+  let mainThought = thought || "";
+  let dbgPromptHtml = "";
+  const dbgMatch = mainThought.match(/\[\[DEBUG_BG_PROMPT_START\]\]\s*([\s\S]*?)\s*\[\[DEBUG_BG_PROMPT_END\]\](?:\s*---\s*)?/);
+  if (dbgMatch) {
+    const dbgLines = dbgMatch[1].split("\n");
+    const dbgMeta = (dbgLines[0] || "").trim();
+    const dbgBody = dbgLines.slice(1).join("\n").replace(/^---\s*/, "").trim();
+    dbgPromptHtml = `<details class="thought-box" style="margin:0 0 8px 0;border-color:#d4a017;background:rgba(74,56,0,0.22);"><summary style="font-size:11px;color:#ffd166;font-weight:600;">Debug: Prompt Latar Belakang (${escapeHtml(dbgMeta)})</summary><div style="font-family:monospace;font-size:11px;white-space:pre-wrap;opacity:0.9;">${escapeHtml(dbgBody)}</div></details>`;
+    mainThought = mainThought.replace(dbgMatch[0], "").trim();
+  }
+  const title = isLive ? "Proses Berfikir (Langsung)" : "Proses Berfikir";
+  const openAttr = isLive ? " open" : "";
+  return `<details class="thought-box"${openAttr}><summary>${title}</summary><div>${dbgPromptHtml}${escapeHtml(mainThought)}</div></details>`;
+}
+
+/**
  * @param {any[]} todoItems
  * @param {boolean} [isLive]
  */
@@ -1088,17 +1108,7 @@ function appendMessage(role, text, meta = "", thought = "", imgList = [], extraO
     html += renderTodoHtml(extraOpts.todoItems, false);
   }
   if (thought) {
-    let mainThought = thought;
-    let dbgPromptHtml = "";
-    const dbgMatch = thought.match(/\[\[DEBUG_BG_PROMPT_START\]\]\s*([\s\S]*?)\s*\[\[DEBUG_BG_PROMPT_END\]\](?:\s*---\s*)?/);
-    if (dbgMatch) {
-      const dbgLines = dbgMatch[1].split("\n");
-      const dbgMeta = (dbgLines[0] || "").trim();
-      const dbgBody = dbgLines.slice(1).join("\n").replace(/^---\s*/, "").trim();
-      dbgPromptHtml = `<details class="thought-box" style="margin:0 0 8px 0;border-color:#d4a017;background:rgba(74,56,0,0.22);"><summary style="font-size:11px;color:#ffd166;font-weight:600;">Debug: Prompt Latar Belakang (${escapeHtml(dbgMeta)})</summary><div style="font-family:monospace;font-size:11px;white-space:pre-wrap;opacity:0.9;">${escapeHtml(dbgBody)}</div></details>`;
-      mainThought = thought.replace(dbgMatch[0], "").trim();
-    }
-    html += `<details class="thought-box"><summary>Proses Berfikir</summary><div>${dbgPromptHtml}${escapeHtml(mainThought)}</div></details>`;
+    html += renderThoughtWithDebug(thought, false);
   }
   if (extraOpts.toolLogs && extraOpts.toolLogs.length > 0) {
     if (typeof /** @type {any} */ (window).__syncTodoFromToolLogs === "function") {
@@ -1644,11 +1654,11 @@ async function sendPrompt() {
         : `Langkah ${st.current_step || 1} / ${st.max_steps || 15} (${currentMode.toUpperCase()})...`;
 
       let liveHtml = "";
-      if (st.thought) {
-        liveHtml += `<details class="thought-box" open><summary>Proses Berfikir (Langsung)</summary><div>${escapeHtml(st.thought)}</div></details>`;
-      }
       if (st.todo_items && st.todo_items.length > 0) {
         liveHtml += renderTodoHtml(st.todo_items, true);
+      }
+      if (st.thought) {
+        liveHtml += renderThoughtWithDebug(st.thought, true);
       }
       if (st.tool_logs && st.tool_logs.length > 0) {
         liveHtml += renderTerminalConsoleHtml(st.tool_logs);
@@ -2687,5 +2697,129 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.addEventListener("DOMContentLoaded", bindEvents);
   } else {
     bindEvents();
+  }
+})();
+
+
+// === USER TERMINAL (PowerShell 7 / New Terminal, maks 2000 baris) ===
+(function initUserTerminal() {
+  const MAX_TERM_LINES = 2000;
+  /** @type {string[]} */
+  const history = [];
+  let histIdx = -1;
+  let running = false;
+
+  /** @param {string} txt */
+  function appendTerm(txt) {
+    const out = document.getElementById("userTerminalOut");
+    if (!out) return;
+    const combined = (out.textContent ? out.textContent + "\n" : "") + txt;
+    const lines = combined.split(/\r?\n/);
+    out.textContent = lines.length > MAX_TERM_LINES
+      ? lines.slice(-MAX_TERM_LINES).join("\n")
+      : combined;
+    out.scrollTop = out.scrollHeight;
+  }
+
+  function clearNewTerminal() {
+    const out = document.getElementById("userTerminalOut");
+    const badge = document.getElementById("termShellBadge");
+    if (out) out.textContent = "Sesi New Terminal (PowerShell 7) dimulakan. Maks 2000 baris.";
+    if (badge) badge.textContent = "Siap · Maks 2000 baris";
+    const inp = /** @type {HTMLInputElement | null} */ (document.getElementById("userTerminalInput"));
+    if (inp) inp.focus();
+  }
+
+  async function runCmd() {
+    if (running) return;
+    const inp = /** @type {HTMLInputElement | null} */ (document.getElementById("userTerminalInput"));
+    const badge = document.getElementById("termShellBadge");
+    const wsEl = /** @type {HTMLInputElement | HTMLSelectElement | null} */ (
+      document.getElementById("workspacePathInput") || document.getElementById("workspaceSelect")
+    );
+    const cmd = inp ? inp.value.trim() : "";
+    if (!cmd) return;
+    const ws = wsEl ? wsEl.value.trim() : "";
+
+    history.push(cmd);
+    histIdx = history.length;
+    if (inp) inp.value = "";
+    appendTerm(`\nPS> ${cmd}`);
+    running = true;
+    if (badge) badge.textContent = "Menjalankan...";
+
+    try {
+      const res = await fetch("/api/terminal/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspace_path: ws, command: cmd, timeout_sec: 45 }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        appendTerm(`[RALAT] ${data.detail || "Gagal menjalankan arahan."}`);
+      } else {
+        if (data.stdout) appendTerm(String(data.stdout).replace(/\s+$/, ""));
+        if (data.stderr) appendTerm(`[STDERR]\n${String(data.stderr).replace(/\s+$/, "")}`);
+        if (badge) badge.textContent = `${data.shell || "pwsh"} · exit=${data.returncode}`;
+      }
+    } catch (err) {
+      appendTerm(`[RALAT] ${String(err)}`);
+    } finally {
+      running = false;
+      if (inp) inp.focus();
+    }
+  }
+
+  function bind() {
+    const btnOpen = document.getElementById("btnOpenTerminal");
+    const btnClose = document.getElementById("btnCloseTerminal");
+    const btnNew = document.getElementById("btnNewTerminal");
+    const btnRun = document.getElementById("btnRunTerminalCmd");
+    const modal = document.getElementById("userTerminalModal");
+    const inp = /** @type {HTMLInputElement | null} */ (document.getElementById("userTerminalInput"));
+
+    if (btnOpen && modal) {
+      btnOpen.addEventListener("click", () => {
+        modal.classList.remove("hidden");
+        if (inp) inp.focus();
+      });
+    }
+    if (btnClose && modal) {
+      btnClose.addEventListener("click", () => modal.classList.add("hidden"));
+    }
+    if (modal) {
+      modal.addEventListener("click", (/** @type {Event} */ ev) => {
+        if (ev.target === modal) modal.classList.add("hidden");
+      });
+    }
+    if (btnNew) btnNew.addEventListener("click", clearNewTerminal);
+    if (btnRun) btnRun.addEventListener("click", runCmd);
+    if (inp) {
+      inp.addEventListener("keydown", (/** @type {KeyboardEvent} */ ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          runCmd();
+        } else if (ev.key === "ArrowUp") {
+          if (history.length > 0 && histIdx > 0) {
+            histIdx -= 1;
+            inp.value = history[histIdx];
+          }
+        } else if (ev.key === "ArrowDown") {
+          if (histIdx < history.length - 1) {
+            histIdx += 1;
+            inp.value = history[histIdx];
+          } else {
+            histIdx = history.length;
+            inp.value = "";
+          }
+        }
+      });
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bind);
+  } else {
+    bind();
   }
 })();

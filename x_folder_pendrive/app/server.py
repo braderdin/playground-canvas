@@ -1279,6 +1279,14 @@ class EngineManager:
                 async with client.stream("POST", f"{LLAMA_BASE_URL}/v1/chat/completions", json=payload) as resp:
                     if resp.status_code != 200:
                         err_body = (await resp.aread()).decode("utf-8", errors="ignore")
+                        if "Failed to parse tool call arguments as JSON" in err_body and auto_recovery_count < max_auto_recovery:
+                            auto_recovery_count += 1
+                            completed_thoughts.append(f"[AUTO-RECOVERY {auto_recovery_count}/{max_auto_recovery}] JSON tool call terpotong/rosak — meminta model menulis semula fail lebih ringkas.")
+                            messages.append({
+                                "role": "user",
+                                "content": "Your previous tool call JSON was truncated or malformed (too long or unescaped quotes). Write a cleaner, shorter file (under 8,000 chars, compact inline SVG) and continue completing the remaining To-Do steps.",
+                            })
+                            continue
                         raise RuntimeError(f"Ralat llama-server ({resp.status_code}): {err_body[:500]}")
 
                     async for line in resp.aiter_lines():
@@ -2021,6 +2029,23 @@ async def api_preview_workspace_file(rel_path: str):
     if not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail=f"Fail tidak ditemui: {clean_rel}")
     return FileResponse(str(target), headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/terminal/run")
+async def api_user_terminal_run(req: Dict[str, Any]) -> Dict[str, Any]:
+    from app.tools.terminal_tool import tool_run_terminal
+    ws_raw = str(req.get("workspace_path") or "").strip()
+    cmd = str(req.get("command") or "").strip()
+    if not ws_raw:
+        raise HTTPException(status_code=400, detail="Sila pilih folder workspace dahulu.")
+    if not cmd:
+        raise HTTPException(status_code=400, detail="Arahan terminal tidak boleh kosong.")
+    try:
+        t_out = max(5, min(60, int(req.get("timeout_sec") or 45)))
+        ws = validate_workspace_dir(ws_raw)
+        return await asyncio.to_thread(tool_run_terminal, ws, cmd, t_out, False, 2000)
+    except Exception as exc:
+        return {"command": cmd, "shell": "pwsh.exe", "cwd": ws_raw, "returncode": 1, "stdout": "", "stderr": str(exc)}
 
 
 @app.get("/api/docs/search")

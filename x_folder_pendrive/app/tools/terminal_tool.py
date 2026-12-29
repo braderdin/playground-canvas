@@ -54,7 +54,17 @@ def _resolve_shell_args(cmd_str: str) -> tuple[List[str] | str, bool, str]:
     return [bash_bin, "-c", cmd_str], False, Path(bash_bin).name
 
 
-def tool_run_terminal(workspace: Path, command: str, timeout_sec: int = 25, read_only: bool = False) -> Dict[str, Any]:
+def _trim_tail_lines(text: str, max_lines: int = 2000, max_chars: int = 120000) -> str:
+    clean = ANSI_ESCAPE_RE.sub("", text or "")
+    lines = clean.splitlines()
+    if len(lines) > max_lines:
+        clean = f"...[{len(lines) - max_lines} baris awal dipotong; memaparkan {max_lines} baris terakhir]...\n" + "\n".join(lines[-max_lines:])
+    if len(clean) > max_chars:
+        clean = "...[output panjang dipendekkan]...\n" + clean[-max_chars:]
+    return clean
+
+
+def tool_run_terminal(workspace: Path, command: str, timeout_sec: int = 25, read_only: bool = False, max_lines: int = 2000) -> Dict[str, Any]:
     # Menjalankan arahan terminal di dalam folder workspace menggunakan Python mudah alih & PowerShell 7/Bash
     ws = validate_workspace_dir(str(workspace))
     cmd_str = (command or "").strip()
@@ -87,8 +97,8 @@ def tool_run_terminal(workspace: Path, command: str, timeout_sec: int = 25, read
         errors="replace",
         timeout=t_out,
     )
-    stdout_trim = ANSI_ESCAPE_RE.sub("", proc.stdout or "")[-3500:]
-    stderr_trim = ANSI_ESCAPE_RE.sub("", proc.stderr or "")[-2000:]
+    stdout_trim = _trim_tail_lines(proc.stdout or "", max_lines=max_lines)
+    stderr_trim = _trim_tail_lines(proc.stderr or "", max_lines=max_lines, max_chars=40000)
     return {
         "command": cmd_str,
         "shell": shell_used,
