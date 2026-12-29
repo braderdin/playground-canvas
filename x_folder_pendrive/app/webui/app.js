@@ -316,8 +316,16 @@ function resetControlsToHardwareDefault(modelObj) {
     $("mtpCheck").checked = supportsMtp ? Boolean(p.mtp_default) : false;
   }
   const supportsVision = mp.supports_vision !== false;
-  $("visionCheck").checked = supportsVision;
-  $("visionCheck").disabled = !supportsVision;
+  const isBuiltinMtp = isBuiltinMtpModel(modelObj);
+  if (isBuiltinMtp) {
+    $("mtpCheck").disabled = false;
+    $("mtpCheck").checked = true;
+    $("visionCheck").checked = false;
+    $("visionCheck").disabled = !supportsVision;
+  } else {
+    $("visionCheck").checked = supportsVision;
+    $("visionCheck").disabled = !supportsVision;
+  }
   $("gpuEnabledCheck").checked = Boolean(hw.has_gpu);
   $("nglPresetSelect").value = "auto";
   $("threadsPresetSelect").value = "auto";
@@ -1355,6 +1363,42 @@ function renderPendingImages() {
   });
 }
 
+/** @param {any} m */
+function isBuiltinMtpModel(m) {
+  if (!m) return false;
+  return Boolean(
+    m.has_builtin_mtp ||
+    m.mtp_type === "builtin" ||
+    (m.model_presets && m.model_presets.mtp_type === "builtin")
+  );
+}
+
+function getSelectedModelObj() {
+  const sel = $("modelSelect");
+  const id = sel ? sel.value : "";
+  if (id && Array.isArray(state.models)) {
+    const found = state.models.find((/** @type {any} */ x) => x.id === id);
+    if (found) return found;
+  }
+  return null;
+}
+
+(function bindBuiltinMtpExclusion() {
+  const mtpEl = $("mtpCheck");
+  const visEl = $("visionCheck");
+  if (!mtpEl || !visEl) return;
+  mtpEl.addEventListener("change", () => {
+    if (mtpEl.checked && isBuiltinMtpModel(getSelectedModelObj())) {
+      visEl.checked = false;
+    }
+  });
+  visEl.addEventListener("change", () => {
+    if (visEl.checked && isBuiltinMtpModel(getSelectedModelObj())) {
+      mtpEl.checked = false;
+    }
+  });
+})();
+
 function clearImages() {
   state.pendingImages = [];
   state.pendingFiles = [];
@@ -1370,6 +1414,7 @@ async function handleIncomingDroppedOrPastedFiles(fileList) {
 
   const maxDim = Number($("vlmResSelect").value) || 512;
   const textExtRe = /\.(py|js|ts|jsx|tsx|html|htm|css|json|md|txt|log|csv|xml|yaml|yml|sh|bat|ps1|sql|ini|toml)$/i;
+  let addedImage = false;
 
   for (const f of files) {
     if (f.type && f.type.startsWith("image/")) {
@@ -1377,6 +1422,7 @@ async function handleIncomingDroppedOrPastedFiles(fileList) {
       try {
         const converted = await convertImageToLosslessPng(f, maxDim);
         state.pendingImages.push(converted);
+        addedImage = true;
       } catch (err) {
         console.error("Image drop error:", err);
       }
@@ -1387,6 +1433,21 @@ async function handleIncomingDroppedOrPastedFiles(fileList) {
         state.pendingFiles.push(docItem);
       } catch (err) {
         console.error("File drop error:", err);
+      }
+    }
+  }
+
+  if (addedImage) {
+    const curModel = getSelectedModelObj();
+    if (isBuiltinMtpModel(curModel) && $("mtpCheck") && $("mtpCheck").checked) {
+      const ok = window.confirm(
+        "Model ini sedang berada dalam mod MTP (pantas). Sokongan gambar (VLM) memerlukan mod non-MTP (Vision).\n\nTukar ke mod non-MTP (Vision) dan muat semula model sekarang?"
+      );
+      if (ok) {
+        $("mtpCheck").checked = false;
+        if ($("visionCheck")) $("visionCheck").checked = true;
+        const loadBtn = $("btnLoadModel");
+        if (loadBtn) loadBtn.click();
       }
     }
   }

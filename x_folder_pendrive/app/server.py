@@ -510,7 +510,9 @@ def discover_models() -> List[Dict[str, Any]]:
                 "is_locked": False,
                 "has_vision": mmproj_path is not None,
                 "mmproj_path": str(mmproj_path) if mmproj_path else None,
-                "has_mtp": mtp_path is not None,
+                "has_mtp": (mtp_path is not None) or ("-mtp" in name_low),
+                "has_builtin_mtp": (mtp_path is None) and ("-mtp" in name_low),
+                "mtp_type": "external" if mtp_path is not None else ("builtin" if "-mtp" in name_low else "none"),
                 "mtp_path": str(mtp_path) if mtp_path else None,
                 "is_gemma4": "gemma-4" in name_low or "gemma4" in name_low,
                 "saved_profile": saved_profiles.get(rel_id),
@@ -764,15 +766,25 @@ class EngineManager:
         else:
             cmd.extend(["--load-mode", "none"])
 
-        if self.runtime_cfg.get("use_vision") and target.get("mmproj_path"):
-            cmd.extend(["--mmproj", target["mmproj_path"]])
+        is_builtin_mtp = bool(target.get("has_builtin_mtp"))
+        mtp_req = bool(self.runtime_cfg.get("use_mtp"))
+        vision_req = bool(self.runtime_cfg.get("use_vision"))
 
-        if self.runtime_cfg.get("use_mtp") and target.get("mtp_path"):
+        if is_builtin_mtp and mtp_req:
+            # MTP terbina (cth. Qwen3.5-*-MTP.gguf): tiada --model-draft & tiada --mmproj serentak
             cmd.extend([
-                "--model-draft", target["mtp_path"],
                 "--spec-type", "draft-mtp",
-                "--spec-draft-n-max", "4",
+                "--spec-draft-n-max", "6",
             ])
+        else:
+            if vision_req and target.get("mmproj_path"):
+                cmd.extend(["--mmproj", target["mmproj_path"]])
+            if mtp_req and target.get("mtp_path"):
+                cmd.extend([
+                    "--model-draft", target["mtp_path"],
+                    "--spec-type", "draft-mtp",
+                    "--spec-draft-n-max", "4",
+                ])
 
         def _set_flag_val(argv: List[str], flag: str, val: str) -> None:
             if flag in argv:
