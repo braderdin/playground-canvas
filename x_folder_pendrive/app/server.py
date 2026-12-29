@@ -1256,6 +1256,52 @@ class EngineManager:
                         _norm_messages.insert(_ins, {"role": "user", "content": str(task.prompt or "Continue the active task.")[:2000]})
                     print(f"[AUTO-TRIM] step={step_idx} msgs={len(_norm_messages)} chars={_msg_chars(_norm_messages)}/{_safe_ctx_chars}", flush=True)
 
+                # Penapis protokol standard: elak HTTP 400 'Cannot continue an assistant message that contains tool calls.'
+                _sanitized_msgs: List[Dict[str, Any]] = []
+                _mi = 0
+                while _mi < len(_norm_messages):
+                    _cur = _norm_messages[_mi]
+                    _role = _cur.get("role")
+                    _tcs = _cur.get("tool_calls") if _role == "assistant" else None
+                    if _tcs:
+                        _mj = _mi + 1
+                        _tool_replies: List[Dict[str, Any]] = []
+                        while _mj < len(_norm_messages) and _norm_messages[_mj].get("role") == "tool":
+                            _tool_replies.append(_norm_messages[_mj])
+                            _mj += 1
+                        _replied_ids = {str(_tr.get("tool_call_id", "")) for _tr in _tool_replies if _tr.get("tool_call_id")}
+                        _matched_tcs = [
+                            _tc for _tc in _tcs
+                            if isinstance(_tc, dict) and str(_tc.get("id", "")) in _replied_ids
+                        ]
+                        _matched_ids = {str(_tc.get("id", "")) for _tc in _matched_tcs}
+                        _matched_replies = [
+                            _tr for _tr in _tool_replies
+                            if str(_tr.get("tool_call_id", "")) in _matched_ids
+                        ]
+                        if _matched_tcs and _matched_replies:
+                            _clean_asst: Dict[str, Any] = dict(_cur)
+                            _clean_asst["tool_calls"] = _matched_tcs
+                            _sanitized_msgs.append(_clean_asst)
+                            _sanitized_msgs.extend(_matched_replies)
+                        elif str(_cur.get("content", "")).strip():
+                            _sanitized_msgs.append({"role": "assistant", "content": _cur["content"]})
+                        _mi = _mj
+                        continue
+                    if _role == "tool":
+                        _mi += 1
+                        continue
+                    _sanitized_msgs.append(_cur)
+                    _mi += 1
+                if _sanitized_msgs and _sanitized_msgs[-1].get("role") == "assistant" and _sanitized_msgs[-1].get("tool_calls"):
+                    _last = dict(_sanitized_msgs[-1])
+                    _last.pop("tool_calls", None)
+                    if str(_last.get("content", "")).strip():
+                        _sanitized_msgs[-1] = _last
+                    else:
+                        _sanitized_msgs.pop()
+                _norm_messages = _sanitized_msgs
+
                 _eff_max_tokens = int(p.get("max_tokens", 2048))
                 _mp_tok_cap = active_mp.get("max_output_tokens_cap")
                 if _mp_tok_cap is not None:
@@ -1520,7 +1566,10 @@ class EngineManager:
                 # Simpan mesej assistant lengkap dengan tool_calls supaya model tahu langkah ini sudah dibuat
                 asst_msg: Dict[str, Any] = {"role": "assistant", "content": parsed_text or ""}
                 if native_calls:
-                    asst_msg["tool_calls"] = native_calls[:cap_tools]
+                    _parsed_ids = {str(c.get("id", "")) for c in parsed_calls if isinstance(c, dict)}
+                    _kept_native = [nc for nc in native_calls[:cap_tools] if str(nc.get("id", "")) in _parsed_ids]
+                    if _kept_native:
+                        asst_msg["tool_calls"] = _kept_native
                 messages.append(asst_msg)
 
                 for call in parsed_calls:
