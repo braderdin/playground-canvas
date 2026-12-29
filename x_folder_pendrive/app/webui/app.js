@@ -1097,6 +1097,9 @@ function appendMessage(role, text, meta = "", thought = "", imgList = [], extraO
   }
   html += `<div class="msg-body">${role === "assistant" && !extraOpts.isPlaceholder ? formatMessageWithCodeCopy(text) : escapeHtml(text)}</div>`;
 
+  if (extraOpts.showSwitchToAct && typeof /** @type {any} */ (window).__capturePlanTodos === "function") {
+    try { /** @type {any} */ (window).__capturePlanTodos(text || ""); } catch (_) {}
+  }
   if (extraOpts.showSwitchToAct) {
     html += `
       <div class="plan-switch-bar">

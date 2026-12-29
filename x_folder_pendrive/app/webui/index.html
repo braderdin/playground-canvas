@@ -235,10 +235,24 @@
           <span class="badge safety-cap-badge" id="safetyCapBadge" style="display:none;background:#4a3800;color:#ffd166;border:1px solid #d4a017;font-weight:600;cursor:help;" title="">[SAFETY-CAP]</span>
         </div>
         <div class="chat-hdr-actions">
+          <button type="button" id="btnTodoWaitlist" class="btn-mini" title="Senarai menunggu To-Do daripada mod PLAN (maks 40)">To-Do (<span id="todoWaitCount">0</span>)</button>
           <button type="button" id="btnExportMd" class="btn-mini" title="Muat turun sejarah perbualan & log alat ke fail Markdown">Export .md</button>
           <button id="btnResetKv" class="btn-warning btn-xs" title="Padam konteks & KV Cache serta-merta">
             Reset Context (llm_reset)
           </button>
+        </div>
+      </div>
+      <div id="todoWaitPanel" class="todo-wait-panel hidden">
+        <div class="todo-wait-head">
+          <span id="todoWaitTitle">To-Do Waiting List (0 / 40)</span>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <button type="button" id="btnTodoRunAct" class="btn-primary btn-xs">Jalankan di ACT</button>
+            <button type="button" id="btnTodoClear" class="btn-danger btn-xs">Kosongkan</button>
+            <button type="button" id="btnTodoClose" class="btn-mini">Tutup</button>
+          </div>
+        </div>
+        <div id="todoWaitList" class="todo-wait-list">
+          <p class="muted" style="margin:4px 0;">Tiada senarai menunggu. Jalankan mod PLAN untuk menjana To-Do secara automatik.</p>
         </div>
       </div>
 
