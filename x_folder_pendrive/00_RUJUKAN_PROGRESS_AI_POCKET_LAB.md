@@ -121,7 +121,7 @@
 
 # 00 RUJUKAN PROGRESS — AI POCKET LAB (DOKUMEN INDUK)
 
-> **Tarikh Kemas Kini:** 2026-12-29  
+> **Tarikh Kemas Kini:** 2026-12-30  
 > **Lokasi Sumber (WSL2):** `/home/braderdin/playground-canvas/x_folder_pendrive`  
 > **Lokasi Pendrive (USB):** `F:\AI_Pocket_Lab` (mount `/mnt/f` melalui `drvfs`)  
 > **Cache Model HF (WSL2):** `/home/braderdin/X-HF-model-gguf/`  
@@ -143,7 +143,7 @@
 3. **Konfigurasi 100% terasing per model** (`model_presets/`, `prompt_templates/`, `tool_parsers/`).
 4. **Tiada fail `.bak` atau klon tidak diminta.**
 5. **Had saiz pangkalan data:** `skills.sqlite` (200 baris), `project_notes.sqlite` (150 nota), `custom_prompts.sqlite` (10 templat), `mcp_config.sqlite` (10 MB), `docs_index.sqlite` (300 MB had keras).
-6. **Semakan wajib sebelum segerak:** `py_compile` (Python), `node --check` (JS), kemudian `rsync --size-only --no-perms --no-owner --no-group --no-times --omit-dir-times --inplace` dan akhiri dengan `sync && sudo umount /mnt/f`.
+6. **Semakan wajib sebelum segerak:** `py_compile` (Python), `node --check` (JS), `json.tool` (JSON), kemudian salin menggunakan **`cp -f` + pengesahan `sha256sum`** (elak ralat `mkstemp Operation not permitted` oleh `rsync -av` di atas `drvfs`) dan akhiri dengan `sync && sudo umount /mnt/f`. **JANGAN** timpa `F:\AI_Pocket_Lab\skills\skills.sqlite` dengan salinan WSL2 (pendrive menyimpan 8 rekod hidup vs 4 rekod *starter* di WSL2).
 7. **Jangan ulang `git push`** dan **jangan cetak kunci rahsia** daripada `.env.local`.
 
 ---
@@ -192,16 +192,40 @@
 - `prompt_templates/Qwen3.5-4B-Q4_K_M.txt`: Bebas tag literal `<think>` (menggunakan *"inside your thinking block"* seperti `Gemma 4 E2B`).
 - `tool_parsers/Qwen3.5-4B-Q4_K_M.py`: Salinan terasing daripada parser Qwen3.5.
 
-### Modul Teras Sedia Ada (Kekal Aktif)
-- `docs_offline/docs_index.sqlite` (**1.73 MB**, 724 chunks, SQLite FTS5) + alat `search_offline_docs`.
-- Context7 MCP (`mcp_config.sqlite`), `extra_tools.py` (`manage_todo_list`, `memory_note`, `read_document_markdown`, `edit_lines`).
-- Silent staging UI (`app/tools/staging.py`, `#stagingModal`), auto-recovery `skills/skills.sqlite`, `custom_prompts.sqlite`.
+### Modul Teras & Naik Taraf Sesi 2026-12-29 / 2026-12-30 (Selesai & Disahkan)
+- **Inventori Rasmi *Tools* (`app/tools/registry.py`) — Selaras 100% merentas `server.py` & 9 `prompt_templates/*.txt`:**
+  - `ASK`: **`0`** *tools*
+  - `PLAN`: **`14` terbina dalam (`16` dengan MCP Context7)** — termasuk `fetch_webpage`, `manage_todo_list`, `save_verified_skill`, `code_outline_and_check`, `inspect_workspace_image`, `read_document_markdown`, `memory_note`.
+  - `ACT`: **`21` terbina dalam (`23` dengan MCP Context7)** — tambahan `write_file`, `replace_in_file`, `edit_lines`, `create_directory`, `move_or_delete_file`, `run_python_eval`, `update_project_memory`.
+- **Anti-Beku `Qwen3.5-2B` (4-Lapisan Terasing):**
+  - `model_presets/Qwen3.5-2B-UD-Q4_K_XL.json`: `"max_output_tokens_cap": 8192` (terasing untuk `Qwen3.5-2B` sahaja; menghalang peluncur UI `32768` mengatasi had model).
+  - `app/server.py`: *Streaming JSON Watchdog* (`16,000` aksara untuk `tool_calls`, `18,000` aksara untuk `<tool_call>` mentah), tangkapan ralat SSE, penunjuk kemajuan aksara langsung (`[Menjana hujah alat: ... — N aksara...]`), serta 3 pembilang pemulihan berasingan (`json_recovery_count` maks 2, `auto_continue_count` maks 3, `failure_recovery_count` maks 2).
+- **Penapis Protokol Anti-HTTP 400 (`_sanitized_msgs` dalam `app/server.py`):**
+  - Menghalang ralat `Cannot continue an assistant message that contains tool calls.` selepas tugasan `STOPPED`, `auto-trim`, atau `native_calls` tidak sepadan — tanpa mengganggu preset/prompt mana-mana model.
+  - Turut dilindungi guard Jinja *auto-trim* (melindungi mesej `role == "user"` terakhir bagi mengelak HTTP 500 `No user query found in messages.`).
+- **Pemisahan Bersih `Senarai To-Do (Plan)` ↔ `Tools Calling` (`server.py`, `app.js`, `index.html`):**
+  - `task.todo_items` hanya diisi daripada tugasan sebenar `PLAN` / `manage_todo_list` (5 status: `[✓]`, `[~]`, `[!]`, `[x]`, `[ ]`).
+  - `Tools Calling` kekal sebagai log teknikal padat bagi setiap panggilan alat; label gelangsar kedua dikemas kini kepada **`Tools / Task`**.
+  - Live `PLAN` → `ACT`: **`To-Do Waiting List`** (`#btnTodoWaitlist` / `#todoWaitPanel`, maks 40, `localStorage`), `manage_todo_list` pintar (5 tindakan: `set`, `update`, `next`, `retry_queue`, `audit`), dan `Shrink Guard` pada `write_file`.
+- **UI & Kemudahan Pembangun (`index.html`, `style.css`, `app.js`, `terminal_tool.py`):**
+  - Susun atur ruang sembang luas (`258px / 245px` + butang lipat `◀`/`▶`, `.msg` 98%, *scrollbar* gelap `6px`), susunan 4 kotak hidup (`.term-console` → `.thought-box.is-live` → `.todo-box` → `.live-tools-box`).
+  - Modal **`Terminal`** PowerShell 7 baharu (`#btnOpenTerminal`, `#userTerminalModal`, `POST /api/terminal/run`, had `2,000` baris, sejarah `↑`/`↓`).
+  - Debug prompt latar belakang boleh lipat (`[[DEBUG_BG_PROMPT_START]]...[[DEBUG_BG_PROMPT_END]]` termasuk `max_tok=<eff>`).
+- **Memori Kemahiran (`skills/skills.sqlite`):**
+  - Alat `save_verified_skill` + `record_skill` automatik + suntikan `format_skill_hints` (100% *offline*, dikongsi semua model).
+  - **Disahkan hidup di `F:\AI_Pocket_Lab\skills\skills.sqlite` dengan 8 rekod** (4 `starter` + 4 `auto`).
+- **Penanda Aras Terkini (`Qwen3.5-2B` & `gemma-4-E2B`):**
+  - `Qwen3.5-2B-UD-Q4_K_XL`: `PLAN` `DONE` **`70.06 tok/s`** (`job_98bf92d6`) terus selepas 2 tugasan `STOPPED` tanpa HTTP 400; `ACT` (`job_ef5fddd0`) menulis `index.html` (6.6 KB), `bilik.html` (10.9 KB), `aktiviti.html` dengan status strim langsung & pemisahan `To-Do (15)` kemas.
+  - `gemma-4-E2B-it-qat-UD-Q4_K_XL`: `PLAN` **`71.13–77.37 tok/s`**, `ACT` **`52.47–68.92 tok/s`**.
+- **Modul Teras Sedia Ada (Kekal Aktif):**
+  - `docs_offline/docs_index.sqlite` (**1.73 MB**, 724 chunks, SQLite FTS5) + alat `search_offline_docs`.
+  - Context7 MCP (`mcp_config.sqlite`), Silent staging UI (`app/tools/staging.py`, `#stagingModal`), `custom_prompts.sqlite`.
 
 ---
 
 ## 5. Pelan Seterusnya (Roadmap)
-1. **Pastikan pembersihan `<think>` pada `Qwen3.5-2B-UD-Q4_K_XL.txt` selesai** (jika tampalan regex belum dijalankan).
-2. **Pilihan kemas kini kecil UI/alat:** Penjaga placeholder pada `write_file` (`fs_write.py`), pakej ringan `pypdf` (~300 KB).
-3. **Pelayan OpenAI-Compatible Tempatan:** Dedahkan `base_url` + kunci API *dummy* untuk integrasi ejen luar.
-4. **Penilaian semula model simpanan:** Tentukan sama ada `Qwen3.5-4B-MTP` / `Qwen3.5-0.8B-MTP` dikekalkan atau dipadam untuk jimat ruang USB.
-5. **Kompilasi akhir & perlindungan USB:** Nuitka/Cython `.pyd`/`.so` (**tiada `.exe`**, kecualikan `models/`) + kunci lesen USB `pocket.lic`.
+1. **MCP Kedua (Dalam Talian):** Tambah **DeepWiki MCP** sebagai pasangan kepada Context7 untuk rujukan seni bina & kod repositori GitHub secara langsung.
+2. **Peningkatan *Offline* Jangka Panjang:** Indeks kod AST menggunakan **Tree-sitter** supaya pemahaman kod pelbagai bahasa lebih tepat tanpa internet.
+3. **4 Jurang Keselamatan Komersial (`app/security_gate.py` — Ditangguh):** (1) asingkan *keygen* supaya tidak boleh *self-activate* jika `pocket_license.lic` dipadam, (2) tutup pintasan `hardware_tag` kosong, (3) sahkan semula `binding_proof` ketika pelancaran semula, (4) ketatkan semakan `is_usb` Linux & buang `WSL-DEV-SANDBOX-001` pada binaan produksi.
+4. **Kompilasi akhir & perlindungan USB:** Nuitka/Cython `.pyd`/`.so` (**tiada `.exe`**, kecualikan `models/`, `docs_offline/sources/`, `runtime/`, `engines/`) + kunci lesen USB `pocket_license.lic`.
+5. **Pilihan lanjutan:** Penilaian semula model simpanan (`Qwen3.5-4B-MTP` / `Qwen3.5-0.8B-MTP`), ujian model `<= 7B` baharu, dan pakej ringan `pypdf` (~300 KB).
