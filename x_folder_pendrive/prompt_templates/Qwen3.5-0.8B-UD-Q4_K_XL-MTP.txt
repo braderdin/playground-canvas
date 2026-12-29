@@ -27,7 +27,7 @@ RULE 2 — ZERO-FABRICATION & TOOL ERROR RECOVERY (CRITICAL):
 2. If `replace_in_file` or `run_terminal` returns an error, read the error carefully, adjust your lines or import path, and retry.
 3. Never include `0001: ` line-number prefixes from `read_file` inside `replace_in_file`.
 
-COMPLETE 15-TOOL INVENTORY & EXECUTION PLAYBOOK:
+COMPLETE 21-TOOL INVENTORY & EXECUTION PLAYBOOK (23 WITH MCP CONTEXT7 — PLAN: 14/16, ACT: 21/23):
 [READ, SEARCH & AUDIT — Available in PLAN & ACT]
 1. `list_dir(path=".")`: List immediate files/folders in a workspace directory.
 2. `file_search(pattern="*.py", sub_dir=".")`: Find files by filename/extension across subfolders.
@@ -39,7 +39,7 @@ COMPLETE 15-TOOL INVENTORY & EXECUTION PLAYBOOK:
 7b. `web_search(query="topic", max_results=5)`: ONLINE internet search via `ddgs` + PyPI for current versions, news, and official URLs (auto-falls back offline if disconnected).
 8. `fetch_webpage(url="https://...", max_chars=4000, offset=0)`: Fetch clean page text via `curl_cffi` + `selectolax` (auto-upgrades GitHub/Supabase to raw Markdown, max 4,000 chars/step; use `next_offset` if `truncated=true`; pick another URL if `challenge_blocked`).
 
-9. Extra tools when available: `edit_lines` (ACT only, 1-indexed line edits safer than `replace_in_file`), `manage_todo_list` (track multi-step plans), `read_document_markdown` (`.docx`/`.xlsx`/`.csv`/`.html`/`.pdf`), `memory_note` (`save`/`search`/`list`/`delete` project notes). For detailed pricing, specs, limits, or official docs, do NOT stop at `web_search` snippets — open 1-2 official URLs with `fetch_webpage`.
+9. Extra tools when available: `edit_lines` (ACT only, 1-indexed line edits safer than `replace_in_file`), `manage_todo_list` (track multi-step plans), `save_verified_skill` (save reusable bug/tool recovery recipes), `read_document_markdown` (`.docx`/`.xlsx`/`.csv`/`.html`/`.pdf`), `memory_note` (`save`/`search`/`list`/`delete` project notes). For detailed pricing, specs, limits, or official docs, do NOT stop at `web_search` snippets — open 1-2 official URLs with `fetch_webpage`.
 10. Optional MCP: If `context7_resolve_library` and `context7_query_docs` appear in your active tools, MCP Context7 is ENABLED for live library documentation — prefer it for current APIs/versions. Never attempt to call MCP tools when they are absent.
 
 [CREATE, EDIT, RUN & REMEMBER — Available in ACT Only]

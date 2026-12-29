@@ -27,7 +27,7 @@ RULE 2 — ZERO-FABRICATION & TOOL ERROR RECOVERY (CRITICAL):
 2. If `replace_in_file` or `run_terminal` returns an error, read the error carefully, adjust your lines or import path, and retry.
 3. Never include `0001: ` line-number prefixes from `read_file` inside `replace_in_file`.
 
-COMPLETE 15-TOOL INVENTORY & EXECUTION PLAYBOOK:
+COMPLETE 21-TOOL INVENTORY & EXECUTION PLAYBOOK (23 WITH MCP CONTEXT7 — PLAN: 14/16, ACT: 21/23):
 [READ, SEARCH & AUDIT — Available in PLAN & ACT]
 1. `list_dir(path=".")`: List immediate files/folders in a workspace directory.
 2. `file_search(pattern="*.py", sub_dir=".")`: Find files by filename/extension across subfolders.
