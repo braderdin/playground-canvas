@@ -26,6 +26,7 @@ MODEL_COOLDOWN_SEC = 60
 MODEL_COOLDOWN_MIN_SEC = 10
 MODEL_COOLDOWN_MAX_SEC = 180
 RATE_LIMIT_MIN_SEC = 15
+RATE_LIMIT_UPSTREAM_429_SEC = 35  # 429 dari upstream/provider model (bukan kuota harian kunci)
 RATE_LIMIT_BURST_MAX_SEC = 3600
 RATE_LIMIT_DAILY_MAX_SEC = 86400
 
@@ -109,7 +110,22 @@ def _parse_ratelimit_reset_sec(headers: Any) -> Optional[int]:
     return max(0, int(val))
 
 
-def _resolve_rate_limit_ttl(headers: Any, default_sec: int = 150) -> int:
+def _is_upstream_model_429(err_text: str) -> bool:
+    low = (err_text or "").lower()
+    return any(
+        tok in low
+        for tok in (
+            "temporarily rate-limited upstream",
+            "rate-limited upstream",
+            "upstream",
+            "provider returned error",
+            "provider_overloaded",
+            "provider_unavailable",
+        )
+    )
+
+
+def _resolve_rate_limit_ttl(headers: Any, default_sec: int = 150, err_text: str = "") -> int:
     ra = _parse_retry_after_sec(headers)
     if ra is not None:
         return max(RATE_LIMIT_MIN_SEC, min(RATE_LIMIT_BURST_MAX_SEC, ra))
@@ -118,6 +134,8 @@ def _resolve_rate_limit_ttl(headers: Any, default_sec: int = 150) -> int:
         if reset_s > RATE_LIMIT_BURST_MAX_SEC:
             return min(RATE_LIMIT_DAILY_MAX_SEC, reset_s)
         return max(RATE_LIMIT_MIN_SEC, reset_s)
+    if _is_upstream_model_429(err_text):
+        return RATE_LIMIT_UPSTREAM_429_SEC
     return int(default_sec)
 
 
@@ -287,7 +305,7 @@ class OpenRouterClient:
                 if resp.status_code in INVALID_KEY_CODES or resp.status_code in KEY_RATE_LIMIT_CODES:
                     err_snippet = (resp.text or "")[:240]
                     ttl_override = (
-                        _resolve_rate_limit_ttl(resp.headers, self.router.cooldown_transient_sec)
+                        _resolve_rate_limit_ttl(resp.headers, self.router.cooldown_transient_sec, err_text=err_snippet)
                         if resp.status_code in KEY_RATE_LIMIT_CODES
                         else None
                     )
@@ -441,7 +459,7 @@ class OpenRouterClient:
                         if resp.status_code in INVALID_KEY_CODES or resp.status_code in KEY_RATE_LIMIT_CODES:
                             err_body = resp.read().decode("utf-8", errors="ignore")[:240]
                             ttl_override = (
-                                _resolve_rate_limit_ttl(resp.headers, self.router.cooldown_transient_sec)
+                                _resolve_rate_limit_ttl(resp.headers, self.router.cooldown_transient_sec, err_text=err_body)
                                 if resp.status_code in KEY_RATE_LIMIT_CODES
                                 else None
                             )
