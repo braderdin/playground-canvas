@@ -2384,4 +2384,40 @@ except Exception as _proxy_err:
     import traceback
     print(f"[ERROR] cohere_proxy mount gagal: {_proxy_err}")
     traceback.print_exc()
+
+# [PENANDA FUNGSI: MOUNT_OPR_PROXY_FASTAPI]
+try:
+    from opr_proxy import build_opr_proxy_router
+
+    _cohere_chat_fallback = None
+    for _r in locals().get("_new_routes", []):
+        if getattr(_r, "path", None) == "/v1/chat/completions" and "POST" in (getattr(_r, "methods", None) or ()):
+            _cohere_chat_fallback = getattr(_r, "endpoint", None)
+            break
+
+    _opr_router = build_opr_proxy_router(cohere_chat_fallback=_cohere_chat_fallback)
+    _opr_routes = list(_opr_router.routes)
+
+    _opr_targets = []
+    for _attr in ("app", "server_app"):
+        _obj = getattr(demo, _attr, None)
+        if _obj is not None and hasattr(_obj, "router") and _obj not in _opr_targets:
+            _opr_targets.append(_obj)
+
+    if not _opr_targets:
+        print("[WARN] Tiada demo.app / demo.server_app ditemui untuk mount opr_proxy.")
+    for _t in _opr_targets:
+        # Letak di indeks 0 SEBELUM cohere_proxy & catch-all Gradio
+        _existing_ids = {id(x) for x in _t.router.routes}
+        _opr_to_prepend = [r for r in _opr_routes if id(r) not in _existing_ids]
+        _t.router.routes[0:0] = _opr_to_prepend
+        print(
+            f"[OK] opr_proxy mounted pada {type(_t).__name__}: "
+            f"{[getattr(r, 'path', str(r)) for r in _opr_to_prepend]} "
+            f"(cohere_fallback={'OK' if _cohere_chat_fallback else 'NONE'})"
+        )
+except Exception as _opr_err:
+    import traceback
+    print(f"[ERROR] opr_proxy mount gagal: {_opr_err}")
+    traceback.print_exc()
 demo.block_thread()
