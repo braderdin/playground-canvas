@@ -145,6 +145,42 @@ def build_opr_proxy_router(
             },
         )
 
+    async def _handle_openrouter_responses(request: Request, body: Dict[str, Any]):
+        if "input" not in body or body.get("input") is None:
+            raise HTTPException(status_code=400, detail="Parameter `input` diperlukan untuk /v1/responses.")
+
+        raw_model = str(body.get("model") or "").strip()
+        if not raw_model:
+            raise HTTPException(status_code=400, detail="Parameter `model` OpenRouter diperlukan.")
+
+        payload = dict(body)
+        payload["model"] = _strip_opr_prefix(raw_model)
+
+        stream = bool(payload.get("stream", False))
+        force_long = bool(
+            body.get("force_long_timeout")
+            or request.headers.get("x-opr-long-timeout", "").strip().lower() in ("1", "true", "yes")
+        )
+
+        if not stream:
+            try:
+                res = client.responses_completion(payload, force_long_timeout=force_long)
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=str(exc))
+            return JSONResponse(res)
+
+        return StreamingResponse(
+            client.stream_responses(
+                payload,
+                force_long_timeout=force_long,
+            ),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
     @api.get("/opr/help")
     async def opr_help(request: Request, format: Optional[str] = None):
         base = str(request.base_url).rstrip("/")
@@ -218,5 +254,11 @@ def build_opr_proxy_router(
                 "atau pastikan cohere_proxy aktif untuk model Cohere)."
             ),
         )
+
+    @api.post("/v1/responses")
+    async def unified_responses(request: Request):
+        _verify_hf_bearer(request)
+        body = await request.json()
+        return await _handle_openrouter_responses(request, body)
 
     return api

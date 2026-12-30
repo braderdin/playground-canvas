@@ -284,8 +284,17 @@ class OpenRouterRedisRouter:
         wait_s = self._apply_pacing_delay() if apply_delay else 0.0
         return OprKeyLease(chosen_idx, self.keys[chosen_idx - 1], self.keys_source, start_counter, wait_s)
 
-    def mark_cooldown(self, key_index: int, status_code: int, reason: str = "") -> int:
-        ttl = self.cooldown_invalid_sec if status_code in (401, 402, 403) else self.cooldown_transient_sec
+    def mark_cooldown(
+        self,
+        key_index: int,
+        status_code: int,
+        reason: str = "",
+        ttl_override_sec: Optional[int] = None,
+    ) -> int:
+        if ttl_override_sec is not None:
+            ttl = max(1, int(ttl_override_sec))
+        else:
+            ttl = self.cooldown_invalid_sec if status_code in (401, 402, 403) else self.cooldown_transient_sec
         payload = f"http_{status_code}:{reason[:80]}" if reason else f"http_{status_code}"
         with self._lock:
             self._local_cooldowns[key_index] = time.time() + ttl

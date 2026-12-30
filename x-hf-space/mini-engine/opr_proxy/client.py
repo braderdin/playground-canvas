@@ -8,20 +8,36 @@ Klien Passthrough OpenRouter OpenAI-Compatible (opr_proxy/client.py)
 """
 from __future__ import annotations
 
+import email.utils
 import json
 import time
-from typing import Any, Callable, Dict, Iterator, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 import httpx
 
 from .config import OPR_CONFIG
 from .router import OpenRouterRedisRouter
 
-INVALID_KEY_CODES = {401, 402, 403}        # Cooldown kunci 24 jam + failover
-KEY_RATE_LIMIT_CODES = {429}              # Cooldown kunci 150s + failover
-MODEL_TRANSIENT_CODES = {408, 500, 502, 503, 504}  # Jangan kunci API key; retry max 5x + model cooldown 60s
+INVALID_KEY_CODES = {401, 402, 403}        # Cooldown kunci 24 jam + failover (kecuali 403 policy/guardrail)
+KEY_RATE_LIMIT_CODES = {429}              # Cooldown kunci ikut Retry-After / X-RateLimit-Reset (default 150s)
+MODEL_TRANSIENT_CODES = {408, 500, 502, 503, 504}  # Jangan kunci API key; retry max 5x + model cooldown
 MAX_FAILOVER_ATTEMPTS = 5  # Had keselamatan supaya 1 model sesak tidak mengunci semua kunci Redis
 MODEL_COOLDOWN_SEC = 60
+MODEL_COOLDOWN_MIN_SEC = 10
+MODEL_COOLDOWN_MAX_SEC = 180
+RATE_LIMIT_MIN_SEC = 15
+RATE_LIMIT_BURST_MAX_SEC = 3600
+RATE_LIMIT_DAILY_MAX_SEC = 86400
+
+NON_KEY_403_ERROR_TYPES = {
+    "content_policy_violation",
+    "moderation",
+    "refusal",
+    "guardrail_blocked",
+    "region_restricted",
+    "regional_restriction",
+    "permission_denied_model",
+}
 
 # Medan dalaman proxy yang tidak boleh dihantar ke OpenRouter
 INTERNAL_PAYLOAD_KEYS = {
@@ -59,8 +75,105 @@ def _parse_int_or_none(val: Any) -> Optional[int]:
         return None
 
 
+def _parse_retry_after_sec(headers: Any) -> Optional[int]:
+    if not headers:
+        return None
+    raw = str(headers.get("retry-after") or headers.get("Retry-After") or "").strip()
+    if not raw:
+        return None
+    try:
+        return max(0, int(float(raw)))
+    except ValueError:
+        pass
+    try:
+        dt = email.utils.parsedate_to_datetime(raw)
+        return max(0, int(dt.timestamp() - time.time()))
+    except Exception:
+        return None
+
+
+def _parse_ratelimit_reset_sec(headers: Any) -> Optional[int]:
+    if not headers:
+        return None
+    raw = str(headers.get("x-ratelimit-reset") or headers.get("X-RateLimit-Reset") or "").strip()
+    if not raw:
+        return None
+    try:
+        val = float(raw)
+    except ValueError:
+        return None
+    if val > 1e11:  # epoch milisaat
+        return max(0, int((val / 1000.0) - time.time()))
+    if val > 1e9:   # epoch saat
+        return max(0, int(val - time.time()))
+    return max(0, int(val))
+
+
+def _resolve_rate_limit_ttl(headers: Any, default_sec: int = 150) -> int:
+    ra = _parse_retry_after_sec(headers)
+    if ra is not None:
+        return max(RATE_LIMIT_MIN_SEC, min(RATE_LIMIT_BURST_MAX_SEC, ra))
+    reset_s = _parse_ratelimit_reset_sec(headers)
+    if reset_s is not None:
+        if reset_s > RATE_LIMIT_BURST_MAX_SEC:
+            return min(RATE_LIMIT_DAILY_MAX_SEC, reset_s)
+        return max(RATE_LIMIT_MIN_SEC, reset_s)
+    return int(default_sec)
+
+
+def _resolve_model_cooldown_ttl(headers: Any, default_sec: int = MODEL_COOLDOWN_SEC) -> int:
+    ra = _parse_retry_after_sec(headers)
+    if ra is not None:
+        return max(MODEL_COOLDOWN_MIN_SEC, min(MODEL_COOLDOWN_MAX_SEC, ra))
+    return int(default_sec)
+
+
+def _should_abort_retry(headers: Any) -> bool:
+    if not headers:
+        return False
+    val = str(headers.get("x-should-retry") or headers.get("X-Should-Retry") or "").strip().lower()
+    return val == "false"
+
+
+def _extract_error_info(raw_text_or_obj: Any) -> Tuple[str, str]:
+    obj = raw_text_or_obj
+    if isinstance(obj, str):
+        try:
+            obj = json.loads(obj)
+        except Exception:
+            return "", obj[:240]
+    if not isinstance(obj, dict):
+        return "", ""
+    err = obj.get("error")
+    if not isinstance(err, dict):
+        return "", ""
+    raw_meta = err.get("metadata")
+    meta: Dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
+    err_type = str(meta.get("error_type") or err.get("type") or "").strip().lower()
+    err_msg = str(err.get("message") or "").strip()
+    return err_type, err_msg
+
+
+def _is_policy_or_guardrail_403(status_code: int, raw_text: str) -> bool:
+    if status_code != 403:
+        return False
+    err_type, err_msg = _extract_error_info(raw_text)
+    if err_type in NON_KEY_403_ERROR_TYPES:
+        return True
+    low = f"{err_type} {err_msg}".lower()
+    return any(tok in low for tok in ("moderation", "content policy", "guardrail", "region", "refusal"))
+
+
+def _resolve_max_tokens_hint(payload: Dict[str, Any]) -> Optional[int]:
+    return (
+        _parse_int_or_none(payload.get("max_tokens"))
+        or _parse_int_or_none(payload.get("max_completion_tokens"))
+        or _parse_int_or_none(payload.get("max_output_tokens"))
+    )
+
+
 def _extract_stream_text_delta(sse_line: str) -> str:
-    if not sse_line.startswith("data:"):
+    if not sse_line or sse_line.startswith(":") or not sse_line.startswith("data:"):
         return ""
     raw = sse_line[5:].strip()
     if not raw or raw == "[DONE]":
@@ -86,15 +199,51 @@ class OpenRouterClient:
     def chat_url(self) -> str:
         return f"{OPR_CONFIG.openrouter_base_url}/chat/completions"
 
-    def chat_completion(
+    @property
+    def responses_url(self) -> str:
+        return f"{OPR_CONFIG.openrouter_base_url}/responses"
+
+    def responses_completion(
         self,
         body: Dict[str, Any],
         *,
         max_attempts: Optional[int] = None,
         force_long_timeout: bool = False,
     ) -> Dict[str, Any]:
+        return self.chat_completion(
+            body,
+            max_attempts=max_attempts,
+            force_long_timeout=force_long_timeout,
+            _endpoint_url=self.responses_url,
+        )
+
+    def stream_responses(
+        self,
+        body: Dict[str, Any],
+        *,
+        max_attempts: Optional[int] = None,
+        force_long_timeout: bool = False,
+        on_complete: Optional[Callable[[str], None]] = None,
+    ) -> Iterator[bytes]:
+        return self.stream_chat(
+            body,
+            max_attempts=max_attempts,
+            force_long_timeout=force_long_timeout,
+            on_complete=on_complete,
+            _endpoint_url=self.responses_url,
+        )
+
+    def chat_completion(
+        self,
+        body: Dict[str, Any],
+        *,
+        max_attempts: Optional[int] = None,
+        force_long_timeout: bool = False,
+        _endpoint_url: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        target_url = _endpoint_url or self.chat_url
         payload = _sanitize_payload(body, stream=False)
-        max_tokens = _parse_int_or_none(payload.get("max_tokens"))
+        max_tokens = _resolve_max_tokens_hint(payload)
         read_timeout = OPR_CONFIG.resolve_read_timeout(
             stream=False,
             max_tokens=max_tokens,
@@ -121,15 +270,33 @@ class OpenRouterClient:
             try:
                 with httpx.Client(timeout=timeout) as client:
                     resp = client.post(
-                        self.chat_url,
+                        target_url,
                         headers=_build_headers(lease.api_key, stream=False),
                         json=payload,
                     )
                 elapsed = round(time.monotonic() - t0, 3)
 
+                if resp.status_code >= 400 and _should_abort_retry(resp.headers):
+                    err_snippet = (resp.text or "")[:400]
+                    raise RuntimeError(f"OpenRouter HTTP {resp.status_code} (X-Should-Retry: false, key #{lease.index:02d} kekal sihat): {err_snippet}")
+
+                if _is_policy_or_guardrail_403(resp.status_code, resp.text or ""):
+                    err_snippet = (resp.text or "")[:400]
+                    raise RuntimeError(f"OpenRouter HTTP 403 policy/guardrail (key #{lease.index:02d} kekal sihat): {err_snippet}")
+
                 if resp.status_code in INVALID_KEY_CODES or resp.status_code in KEY_RATE_LIMIT_CODES:
                     err_snippet = (resp.text or "")[:240]
-                    ttl = self.router.mark_cooldown(lease.index, resp.status_code, reason=err_snippet)
+                    ttl_override = (
+                        _resolve_rate_limit_ttl(resp.headers, self.router.cooldown_transient_sec)
+                        if resp.status_code in KEY_RATE_LIMIT_CODES
+                        else None
+                    )
+                    ttl = self.router.mark_cooldown(
+                        lease.index,
+                        resp.status_code,
+                        reason=err_snippet,
+                        ttl_override_sec=ttl_override,
+                    )
                     attempt_logs.append({
                         "attempt": attempt_no,
                         "key_index": lease.index,
@@ -138,11 +305,12 @@ class OpenRouterClient:
                         "cooldown_ttl_s": ttl,
                         "elapsed_s": elapsed,
                     })
-                    last_err = RuntimeError(f"OpenRouter HTTP {resp.status_code} on key #{lease.index:02d}")
+                    last_err = RuntimeError(f"OpenRouter HTTP {resp.status_code} on key #{lease.index:02d} (ttl={ttl}s)")
                     continue
 
                 if resp.status_code in MODEL_TRANSIENT_CODES:
                     err_snippet = (resp.text or "")[:240]
+                    model_ttl = _resolve_model_cooldown_ttl(resp.headers, MODEL_COOLDOWN_SEC)
                     attempt_logs.append({
                         "attempt": attempt_no,
                         "key_index": lease.index,
@@ -153,7 +321,7 @@ class OpenRouterClient:
                     })
                     last_err = RuntimeError(f"OpenRouter model/provider HTTP {resp.status_code} (key #{lease.index:02d} kekal sihat)")
                     if attempt_no >= attempts_limit:
-                        self.router.mark_model_cooldown(str(payload.get('model') or ''), resp.status_code, MODEL_COOLDOWN_SEC, err_snippet)
+                        self.router.mark_model_cooldown(str(payload.get("model") or ""), resp.status_code, model_ttl, err_snippet)
                     continue
 
                 if resp.status_code >= 400:
@@ -161,6 +329,9 @@ class OpenRouterClient:
                     raise RuntimeError(f"OpenRouter HTTP {resp.status_code} (key #{lease.index:02d}): {err_snippet}")
 
                 data = resp.json()
+                if isinstance(data, dict) and isinstance(data.get("error"), dict) and data.get("error"):
+                    err_type, err_msg = _extract_error_info(data)
+                    raise RuntimeError(f"OpenRouter HTTP 200 error ({err_type or 'upstream_error'}): {err_msg}")
                 if isinstance(data, dict):
                     data["opr_meta"] = {
                         "key_index": lease.index,
@@ -197,13 +368,15 @@ class OpenRouterClient:
         max_attempts: Optional[int] = None,
         force_long_timeout: bool = False,
         on_complete: Optional[Callable[[str], None]] = None,
+        _endpoint_url: Optional[str] = None,
     ) -> Iterator[bytes]:
         """
         SSE streaming baris demi baris terus daripada OpenRouter.
         Auto-failover HANYA berlaku sebelum bait pertama dihantar ke klien.
         """
+        target_url = _endpoint_url or self.chat_url
         payload = _sanitize_payload(body, stream=True)
-        max_tokens = _parse_int_or_none(payload.get("max_tokens"))
+        max_tokens = _resolve_max_tokens_hint(payload)
         read_timeout = OPR_CONFIG.resolve_read_timeout(
             stream=True,
             max_tokens=max_tokens,
@@ -231,21 +404,62 @@ class OpenRouterClient:
                 with httpx.Client(timeout=timeout) as client:
                     with client.stream(
                         "POST",
-                        self.chat_url,
+                        target_url,
                         headers=_build_headers(lease.api_key, stream=True),
                         json=payload,
                     ) as resp:
+                        if resp.status_code >= 400 and _should_abort_retry(resp.headers):
+                            err_body = resp.read().decode("utf-8", errors="ignore")[:400]
+                            err_evt = {
+                                "error": {
+                                    "message": f"OpenRouter HTTP {resp.status_code} (X-Should-Retry: false): {err_body}",
+                                    "type": "upstream_error",
+                                    "code": resp.status_code,
+                                }
+                            }
+                            yield f"data: {json.dumps(err_evt, ensure_ascii=False)}\n\n".encode("utf-8")
+                            yield b"data: [DONE]\n\n"
+                            return
+
+                        if resp.status_code == 403:
+                            err_body = resp.read().decode("utf-8", errors="ignore")[:400]
+                            if _is_policy_or_guardrail_403(403, err_body):
+                                err_evt = {
+                                    "error": {
+                                        "message": f"OpenRouter HTTP 403 policy/guardrail: {err_body}",
+                                        "type": "policy_error",
+                                        "code": 403,
+                                    }
+                                }
+                                yield f"data: {json.dumps(err_evt, ensure_ascii=False)}\n\n".encode("utf-8")
+                                yield b"data: [DONE]\n\n"
+                                return
+                            self.router.mark_cooldown(lease.index, 403, reason=err_body[:240])
+                            last_err = RuntimeError(f"OpenRouter HTTP 403 on key #{lease.index:02d}")
+                            continue
+
                         if resp.status_code in INVALID_KEY_CODES or resp.status_code in KEY_RATE_LIMIT_CODES:
                             err_body = resp.read().decode("utf-8", errors="ignore")[:240]
-                            self.router.mark_cooldown(lease.index, resp.status_code, reason=err_body)
+                            ttl_override = (
+                                _resolve_rate_limit_ttl(resp.headers, self.router.cooldown_transient_sec)
+                                if resp.status_code in KEY_RATE_LIMIT_CODES
+                                else None
+                            )
+                            self.router.mark_cooldown(
+                                lease.index,
+                                resp.status_code,
+                                reason=err_body,
+                                ttl_override_sec=ttl_override,
+                            )
                             last_err = RuntimeError(f"OpenRouter HTTP {resp.status_code} on key #{lease.index:02d}")
                             continue
 
                         if resp.status_code in MODEL_TRANSIENT_CODES:
                             err_body = resp.read().decode("utf-8", errors="ignore")[:240]
+                            model_ttl = _resolve_model_cooldown_ttl(resp.headers, MODEL_COOLDOWN_SEC)
                             last_err = RuntimeError(f"OpenRouter model/provider HTTP {resp.status_code} (key #{lease.index:02d} kekal sihat)")
                             if _attempt_no >= attempts_limit:
-                                self.router.mark_model_cooldown(str(payload.get('model') or ''), resp.status_code, MODEL_COOLDOWN_SEC, err_body)
+                                self.router.mark_model_cooldown(str(payload.get("model") or ""), resp.status_code, model_ttl, err_body)
                             continue
 
                         if resp.status_code >= 400:
@@ -265,6 +479,9 @@ class OpenRouterClient:
                             if not line:
                                 if emitted_any:
                                     yield b"\n"
+                                continue
+                            if line.startswith(":"):
+                                # Langkau komen SSE (: OPENROUTER PROCESSING) tanpa mengganggu failover
                                 continue
                             emitted_any = True
                             if on_complete is not None:
