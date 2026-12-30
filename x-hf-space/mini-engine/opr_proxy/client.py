@@ -18,6 +18,7 @@ from .config import OPR_CONFIG
 from .router import OpenRouterRedisRouter
 
 TRANSIENT_FAILOVER_CODES = {429, 500, 502, 503, 504}
+MAX_FAILOVER_ATTEMPTS = 5  # Had keselamatan supaya 1 model sesak tidak mengunci semua kunci Redis
 INVALID_KEY_CODES = {401, 403}
 
 # Medan dalaman proxy yang tidak boleh dihantar ke OpenRouter
@@ -105,7 +106,7 @@ class OpenRouterClient:
         )
 
         total_keys = max(1, self.router.total_keys)
-        attempts_limit = min(int(max_attempts or body.get("max_attempts") or total_keys), total_keys)
+        attempts_limit = min(int(max_attempts or body.get("max_attempts") or MAX_FAILOVER_ATTEMPTS), total_keys, MAX_FAILOVER_ATTEMPTS)
         tried: set[int] = set()
         attempt_logs: List[Dict[str, Any]] = []
         last_err: Optional[Exception] = None
@@ -198,7 +199,7 @@ class OpenRouterClient:
         )
 
         total_keys = max(1, self.router.total_keys)
-        attempts_limit = min(int(max_attempts or body.get("max_attempts") or total_keys), total_keys)
+        attempts_limit = min(int(max_attempts or body.get("max_attempts") or MAX_FAILOVER_ATTEMPTS), total_keys, MAX_FAILOVER_ATTEMPTS)
         tried: set[int] = set()
         last_err: Optional[Exception] = None
 

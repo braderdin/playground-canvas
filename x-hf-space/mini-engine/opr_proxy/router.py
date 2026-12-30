@@ -262,25 +262,26 @@ class OpenRouterRedisRouter:
         cooldowns = self.get_active_cooldowns()
         total = self.total_keys
         chosen_idx: Optional[int] = None
-        last_counter = 0
+        # Sentiasa +1 atomik per panggilan (serasi panggilan serentak)
+        start_counter = self._next_rr_counter()
 
-        for _ in range(total):
-            counter = self._next_rr_counter()
-            last_counter = counter
-            cand = ((counter - 1) % total) + 1
+        for offset in range(total):
+            cand = ((start_counter - 1 + offset) % total) + 1
             if cand not in excluded and cand not in cooldowns:
                 chosen_idx = cand
                 break
         if chosen_idx is None:
-            for i in range(1, total + 1):
-                if i not in excluded:
-                    chosen_idx = i
+            # Fallback tetap berputar ikut round-robin (+1), tidak jatuh ke key=#1
+            for offset in range(total):
+                cand = ((start_counter - 1 + offset) % total) + 1
+                if cand not in excluded:
+                    chosen_idx = cand
                     break
         if chosen_idx is None:
             raise RuntimeError("Semua kunci OpenRouter telah dicuba dalam permintaan ini.")
 
         wait_s = self._apply_pacing_delay() if apply_delay else 0.0
-        return OprKeyLease(chosen_idx, self.keys[chosen_idx - 1], self.keys_source, last_counter, wait_s)
+        return OprKeyLease(chosen_idx, self.keys[chosen_idx - 1], self.keys_source, start_counter, wait_s)
 
     def mark_cooldown(self, key_index: int, status_code: int, reason: str = "") -> int:
         ttl = self.cooldown_invalid_sec if status_code in (401, 403) else self.cooldown_transient_sec
