@@ -244,3 +244,6 @@ cohere/key_generate/.env.cohere_key
 hf-space/braderdin007/.txt_archive/
 x_folder_pendrive/docs_offline/docs_index.sqlite
 x_folder_pendrive/.txt-archive/
+playground-canvas/cohere/
+x-hf-space/mini-engine/.hf_sync_meta.json
+x-hf-space/command.md
