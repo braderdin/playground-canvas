@@ -17,9 +17,11 @@ import httpx
 from .config import OPR_CONFIG
 from .router import OpenRouterRedisRouter
 
-TRANSIENT_FAILOVER_CODES = {429, 500, 502, 503, 504}
+INVALID_KEY_CODES = {401, 402, 403}        # Cooldown kunci 24 jam + failover
+KEY_RATE_LIMIT_CODES = {429}              # Cooldown kunci 150s + failover
+MODEL_TRANSIENT_CODES = {408, 500, 502, 503, 504}  # Jangan kunci API key; retry max 5x + model cooldown 60s
 MAX_FAILOVER_ATTEMPTS = 5  # Had keselamatan supaya 1 model sesak tidak mengunci semua kunci Redis
-INVALID_KEY_CODES = {401, 403}
+MODEL_COOLDOWN_SEC = 60
 
 # Medan dalaman proxy yang tidak boleh dihantar ke OpenRouter
 INTERNAL_PAYLOAD_KEYS = {
@@ -125,17 +127,33 @@ class OpenRouterClient:
                     )
                 elapsed = round(time.monotonic() - t0, 3)
 
-                if resp.status_code in TRANSIENT_FAILOVER_CODES or resp.status_code in INVALID_KEY_CODES:
+                if resp.status_code in INVALID_KEY_CODES or resp.status_code in KEY_RATE_LIMIT_CODES:
                     err_snippet = (resp.text or "")[:240]
                     ttl = self.router.mark_cooldown(lease.index, resp.status_code, reason=err_snippet)
                     attempt_logs.append({
                         "attempt": attempt_no,
                         "key_index": lease.index,
                         "status": resp.status_code,
+                        "scope": "key",
                         "cooldown_ttl_s": ttl,
                         "elapsed_s": elapsed,
                     })
                     last_err = RuntimeError(f"OpenRouter HTTP {resp.status_code} on key #{lease.index:02d}")
+                    continue
+
+                if resp.status_code in MODEL_TRANSIENT_CODES:
+                    err_snippet = (resp.text or "")[:240]
+                    attempt_logs.append({
+                        "attempt": attempt_no,
+                        "key_index": lease.index,
+                        "status": resp.status_code,
+                        "scope": "model",
+                        "cooldown_ttl_s": 0,
+                        "elapsed_s": elapsed,
+                    })
+                    last_err = RuntimeError(f"OpenRouter model/provider HTTP {resp.status_code} (key #{lease.index:02d} kekal sihat)")
+                    if attempt_no >= attempts_limit:
+                        self.router.mark_model_cooldown(str(payload.get('model') or ''), resp.status_code, MODEL_COOLDOWN_SEC, err_snippet)
                     continue
 
                 if resp.status_code >= 400:
@@ -217,10 +235,17 @@ class OpenRouterClient:
                         headers=_build_headers(lease.api_key, stream=True),
                         json=payload,
                     ) as resp:
-                        if resp.status_code in TRANSIENT_FAILOVER_CODES or resp.status_code in INVALID_KEY_CODES:
+                        if resp.status_code in INVALID_KEY_CODES or resp.status_code in KEY_RATE_LIMIT_CODES:
                             err_body = resp.read().decode("utf-8", errors="ignore")[:240]
                             self.router.mark_cooldown(lease.index, resp.status_code, reason=err_body)
                             last_err = RuntimeError(f"OpenRouter HTTP {resp.status_code} on key #{lease.index:02d}")
+                            continue
+
+                        if resp.status_code in MODEL_TRANSIENT_CODES:
+                            err_body = resp.read().decode("utf-8", errors="ignore")[:240]
+                            last_err = RuntimeError(f"OpenRouter model/provider HTTP {resp.status_code} (key #{lease.index:02d} kekal sihat)")
+                            if _attempt_no >= attempts_limit:
+                                self.router.mark_model_cooldown(str(payload.get('model') or ''), resp.status_code, MODEL_COOLDOWN_SEC, err_body)
                             continue
 
                         if resp.status_code >= 400:

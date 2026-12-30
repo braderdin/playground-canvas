@@ -18,6 +18,7 @@ from .config import OPR_CONFIG
 
 REDIS_RR_KEY = "opr:router:rr_idx"
 REDIS_COOLDOWN_PREFIX = "opr:router:cooldown:"
+REDIS_MODEL_COOLDOWN_PREFIX = "opr:router:model_cooldown:"
 REDIS_SESSION_PREFIX = "opr:session:"
 
 
@@ -284,7 +285,7 @@ class OpenRouterRedisRouter:
         return OprKeyLease(chosen_idx, self.keys[chosen_idx - 1], self.keys_source, start_counter, wait_s)
 
     def mark_cooldown(self, key_index: int, status_code: int, reason: str = "") -> int:
-        ttl = self.cooldown_invalid_sec if status_code in (401, 403) else self.cooldown_transient_sec
+        ttl = self.cooldown_invalid_sec if status_code in (401, 402, 403) else self.cooldown_transient_sec
         payload = f"http_{status_code}:{reason[:80]}" if reason else f"http_{status_code}"
         with self._lock:
             self._local_cooldowns[key_index] = time.time() + ttl
@@ -294,6 +295,17 @@ class OpenRouterRedisRouter:
             except Exception:
                 pass
         return ttl
+
+    def mark_model_cooldown(self, model_id: str, status_code: int, ttl_sec: int = 60, reason: str = "") -> int:
+        """Rekod cooldown sementara pada MODEL sahaja (tidak mengunci API key)."""
+        safe_model = re.sub(r"[^a-zA-Z0-9._:/-]+", "_", str(model_id or "unknown").strip())
+        payload = f"http_{status_code}:{reason[:80]}" if reason else f"http_{status_code}"
+        if self.redis.enabled:
+            try:
+                self.redis.command("SET", f"{REDIS_MODEL_COOLDOWN_PREFIX}{safe_model}", payload, "EX", int(ttl_sec))
+            except Exception:
+                pass
+        return int(ttl_sec)
 
     def save_session_messages(
         self,
