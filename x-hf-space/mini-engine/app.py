@@ -1068,8 +1068,8 @@ class Gemma4WorkerSlot:
             "-tb", str(self.threads),
             "-ctk", "q8_0",
             "-ctv", "q8_0",
+            "--slots",
             "-fa", "on",
-            "--no-mmap",
         ]
         if mmproj_path is not None:
             cmd.extend(["--mmproj", str(mmproj_path)])
@@ -1378,6 +1378,10 @@ def run_gemma4_inference(payload_json: str) -> Dict[str, Any]:
             body["response_format"] = {"type": "json_object"}
         if req.get("repeat_penalty") is not None:
             body["repeat_penalty"] = float(req["repeat_penalty"])
+        if req.get("presence_penalty") is not None:
+            body["presence_penalty"] = float(req["presence_penalty"])
+        if enable_thinking is not None:
+            body["chat_template_kwargs"] = {"enable_thinking": bool(enable_thinking)}
 
         t_inf = time.perf_counter()
         resp = httpx.post(f"{worker.base_url}/v1/chat/completions", json=body, timeout=300.0)
@@ -1385,7 +1389,9 @@ def run_gemma4_inference(payload_json: str) -> Dict[str, Any]:
         if resp.status_code != 200:
             raise RuntimeError(f"llama-server HTTP {resp.status_code}: {resp.text[-600:]}")
         data = resp.json()
-        content = (data["choices"][0]["message"]["content"] or "").strip()
+        msg_obj = data["choices"][0]["message"]
+        content = (msg_obj.get("content") or "").strip()
+        reasoning_content = (msg_obj.get("reasoning_content") or "").strip()
 
         mode_parts = ["MODEL"]
         if worker.use_mmproj:
@@ -1393,12 +1399,15 @@ def run_gemma4_inference(payload_json: str) -> Dict[str, Any]:
         if worker.use_mtp:
             mode_parts.append("MTP")
 
+        g4_snap = GEMMA4_POOL_MANAGER.snapshot()
+        ram_snap = get_container_ram_stats()
         return {
             "ok": True,
             "mode": "+".join(mode_parts),
             "variant": worker.variant,
             "model": GEMMA4_VARIANTS[worker.variant]["model"],
             "text": content,
+            "reasoning_content": reasoning_content,
             "usage": data.get("usage", {}),
             "timings": data.get("timings", {}),
             "metrics": {
@@ -1416,7 +1425,8 @@ def run_gemma4_inference(payload_json: str) -> Dict[str, Any]:
                 "top_k": top_k,
                 "queue_wait_sec": queue_wait_sec,
                 "infer_sec": infer_sec,
-                "gemma4_pool": GEMMA4_POOL_MANAGER.snapshot(),
+                "pool_snapshot": {**ram_snap, **g4_snap},
+                "gemma4_pool": g4_snap,
             },
         }
     except Exception as exc:
