@@ -68,14 +68,10 @@ def normalize_messages_to_cohere(messages: List[Dict[str, Any]]) -> List[Dict[st
                     "content": [{"type": "document", "document": {"data": str(content)}}],
                 })
         elif role == "assistant" and m.get("tool_calls"):
-            entry: Dict[str, Any] = {"role": "assistant", "tool_calls": m["tool_calls"]}
-            if m.get("tool_plan"):
-                entry["tool_plan"] = str(m["tool_plan"])
-            if m.get("content"):
-                entry["content"] = m["content"]
-            out.append(entry)
+            out.append({"role": "assistant", "tool_calls": m["tool_calls"]})
         else:
-            out.append(dict(m))
+            content = m.get("content")
+            out.append({"role": role, "content": "" if content is None else content})
     return out
 
 
