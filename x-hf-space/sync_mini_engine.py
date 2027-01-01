@@ -73,6 +73,8 @@ def sync_space(repo_id: str, target_dir: Path, revision: str, dry_run: bool) -> 
     info = api.space_info(repo_id=repo_id, revision=revision)
 
     commit_sha = info.sha
+    if not commit_sha:
+        raise RuntimeError(f"commit_sha tidak ditemui untuk {repo_id} (branch: {revision})")
     short_sha = commit_sha[:7]
     last_mod = getattr(info, "last_modified", None)
     last_mod_str = last_mod.isoformat() if last_mod else "tidak diketahui"

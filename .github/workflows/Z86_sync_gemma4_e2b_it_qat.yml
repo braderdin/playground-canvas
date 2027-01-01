@@ -1,0 +1,57 @@
+name: "Z86 - Sync Gemma 4 E2B IT QAT & Mobile to HF Repo"
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_repo:
+        description: "Nama repo model sasaran di Hugging Face"
+        required: true
+        default: "braderdin007/gemma4-e2b-it-qat-gguf"
+        type: string
+      dry_run:
+        description: "Ujian pengesahan sahaja (tanpa muat naik fail)"
+        required: false
+        default: false
+        type: boolean
+      force_overwrite:
+        description: "Timpa semula fail jika sudah wujud dalam repo"
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  sync-gemma4-e2b-it-qat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: "1. Checkout Repositori"
+        uses: actions/checkout@v4
+
+      - name: "2. Semak Ruang Disk Runner"
+        run: df -h /
+
+      - name: "3. Sediakan Python 3.12"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: "4. Pasang huggingface_hub & hf_xet"
+        run: pip install -q -U "huggingface-hub>=0.30.0" "hf-xet"
+
+      - name: "5. Segerak 12 Fail Gemma 4 E2B QAT & Mobile ke Repo Sasaran"
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_XET_HIGH_PERFORMANCE: "1"
+          TARGET_REPO: ${{ inputs.target_repo }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          FORCE_OVERWRITE: ${{ inputs.force_overwrite }}
+        run: |
+          CMD=(python3 x_tools/Z86_sync_gemma4_e2b_it_qat.py --target-repo "$TARGET_REPO" --work-dir /tmp)
+          if [ "$DRY_RUN" = "true" ]; then
+            CMD+=(--dry-run)
+          fi
+          if [ "$FORCE_OVERWRITE" = "true" ]; then
+            CMD+=(--force)
+          fi
+          "${CMD[@]}"
