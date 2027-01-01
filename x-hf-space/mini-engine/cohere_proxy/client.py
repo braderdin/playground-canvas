@@ -57,6 +57,8 @@ def normalize_messages_to_cohere(messages: List[Dict[str, Any]]) -> List[Dict[st
         if not isinstance(m, dict):
             continue
         role = str(m.get("role", "user")).strip().lower()
+        if role == "developer":
+            role = "system"
         if role == "tool":
             content = m.get("content", "")
             if isinstance(content, list):
@@ -127,6 +129,9 @@ def build_cohere_v2_payload(
     documents: Optional[List[Dict[str, Any]]] = None,
     safety_mode: Optional[str] = None,
     stop_sequences: Optional[List[str]] = None,
+    seed: Optional[int] = None,
+    frequency_penalty: Optional[float] = None,
+    presence_penalty: Optional[float] = None,
 ) -> Dict[str, Any]:
     target_model = (model or COHERE_CONFIG.default_model).strip()
     norm_tools = normalize_tools_for_cohere(tools)
@@ -192,6 +197,12 @@ def build_cohere_v2_payload(
 
     if stop_sequences:
         payload["stop_sequences"] = list(stop_sequences)
+    if seed is not None:
+        payload["seed"] = int(seed)
+    if frequency_penalty is not None:
+        payload["frequency_penalty"] = max(0.0, min(1.0, float(frequency_penalty)))
+    if presence_penalty is not None:
+        payload["presence_penalty"] = max(0.0, min(1.0, float(presence_penalty)))
 
     return payload
 

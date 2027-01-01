@@ -5,6 +5,7 @@ FastAPI Router for OpenAI-compatible Base URL (/v1/*), native /cohere/chat,
 """
 from __future__ import annotations
 
+import base64
 import hmac
 import json
 import os
@@ -154,6 +155,14 @@ def build_cohere_proxy_router() -> APIRouter:
             if history:
                 messages = history + messages
 
+        eff_thinking = body.get("thinking")
+        if eff_thinking is None and body.get("reasoning_effort") is not None:
+            re_val = str(body.get("reasoning_effort") or "").strip().lower()
+            if re_val == "none":
+                eff_thinking = {"type": "disabled"}
+            elif re_val == "high":
+                eff_thinking = {"type": "enabled", "token_budget": COHERE_CONFIG.default_thinking_budget}
+
         stream = bool(body.get("stream", False))
         call_kwargs: Dict[str, Any] = {
             "model": body.get("model") or COHERE_CONFIG.default_model,
@@ -164,9 +173,12 @@ def build_cohere_proxy_router() -> APIRouter:
             "tools": body.get("tools"),
             "tool_choice": body.get("tool_choice"),
             "strict_tools": body.get("strict_tools"),
-            "thinking": body.get("thinking"),
+            "thinking": eff_thinking,
             "response_format": body.get("response_format"),
             "stop_sequences": body.get("stop"),
+            "seed": body.get("seed"),
+            "frequency_penalty": body.get("frequency_penalty"),
+            "presence_penalty": body.get("presence_penalty"),
         }
 
         if not stream:
@@ -395,6 +407,89 @@ def build_cohere_proxy_router() -> APIRouter:
                 timestamp_granularities=body.get("timestamp_granularities"),
                 transcript_mode=body.get("transcript_mode"),
                 temperature=body.get("temperature"),
+            )
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=str(ve))
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc))
+        return JSONResponse(res)
+
+    @api.post("/v1/embeddings")
+    async def openai_embeddings(request: Request):
+        _verify_hf_bearer(request)
+        body = await request.json()
+        raw_input = body.get("input")
+        if isinstance(raw_input, str):
+            texts = [raw_input]
+        elif isinstance(raw_input, list):
+            texts = [str(x) for x in raw_input]
+        else:
+            raise HTTPException(status_code=400, detail="Parameter `input` (str atau list[str]) diperlukan.")
+        if not texts:
+            raise HTTPException(status_code=400, detail="Parameter `input` tidak boleh kosong.")
+
+        model_name = str(body.get("model") or "embed-v5.0-fast").strip()
+        enc_fmt = str(body.get("encoding_format") or "float").strip().lower()
+        if enc_fmt not in ("float", "base64"):
+            raise HTTPException(status_code=400, detail="encoding_format mesti 'float' atau 'base64'.")
+
+        try:
+            res = client.embed(
+                model=model_name,
+                input_type=str(body.get("input_type") or "search_document"),
+                texts=texts,
+                embedding_types=[enc_fmt],
+            )
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=str(ve))
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc))
+
+        emb_obj = res.get("embeddings") or {}
+        vecs = emb_obj.get(enc_fmt) if isinstance(emb_obj, dict) else (emb_obj if isinstance(emb_obj, list) else [])
+        meta_toks = ((res.get("meta") or {}).get("billed_units") or {}).get("input_tokens") or 0
+        p_tok = int(meta_toks)
+        return JSONResponse({
+            "object": "list",
+            "data": [
+                {"object": "embedding", "index": i, "embedding": vec}
+                for i, vec in enumerate(vecs or [])
+            ],
+            "model": model_name,
+            "usage": {"prompt_tokens": p_tok, "total_tokens": p_tok},
+        })
+
+    @api.post("/v1/audio/transcriptions")
+    async def openai_audio_transcriptions(request: Request):
+        _verify_hf_bearer(request)
+        form = await request.form()
+        upload = form.get("file")
+        if upload is None or not hasattr(upload, "read"):
+            raise HTTPException(status_code=400, detail="Fail audio `file` (multipart) diperlukan.")
+
+        raw_bytes = await upload.read()
+        if not raw_bytes:
+            raise HTTPException(status_code=400, detail="Fail audio `file` kosong.")
+        b64_audio = base64.b64encode(raw_bytes).decode("ascii")
+        temp_raw = form.get("temperature")
+        temp_val = None
+        if temp_raw not in (None, ""):
+            try:
+                temp_val = float(temp_raw)
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Parameter `temperature` mesti nombor.")
+
+        ts_gran = form.getlist("timestamp_granularities[]") or form.getlist("timestamp_granularities") or None
+        try:
+            res = client.transcribe(
+                audio_base64=b64_audio,
+                filename=getattr(upload, "filename", None) or "audio.wav",
+                content_type=getattr(upload, "content_type", None) or "audio/wav",
+                model=str(form.get("model") or "cohere-transcribe-2.0"),
+                language=str(form.get("language") or "auto"),
+                response_format=str(form.get("response_format") or "json"),
+                timestamp_granularities=[str(g) for g in ts_gran] if ts_gran else None,
+                temperature=temp_val,
             )
         except ValueError as ve:
             raise HTTPException(status_code=400, detail=str(ve))
