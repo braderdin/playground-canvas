@@ -184,77 +184,80 @@ def build_cohere_proxy_router() -> APIRouter:
                 )
             return JSONResponse(_to_openai_response(res))
 
-        # OpenAI SSE Streaming response
+        # OpenAI SSE Streaming response (real-time token-by-token)
         def _sse_gen():
             cid = f"chatcmpl-{uuid.uuid4().hex[:16]}"
             created = int(time.time())
             model_name = call_kwargs["model"]
-            chunks: List[str] = []
+            sent_role = False
+            finish_reason = ""
+            has_tools = False
+            final_text = ""
+
+            def _emit_chunk(delta: Dict[str, Any], reason: Optional[str] = None) -> str:
+                nonlocal sent_role
+                payload_delta = dict(delta)
+                if not sent_role and reason is None:
+                    payload_delta["role"] = "assistant"
+                    sent_role = True
+                obj = {
+                    "id": cid,
+                    "object": "chat.completion.chunk",
+                    "created": created,
+                    "model": model_name,
+                    "choices": [{"index": 0, "delta": payload_delta, "finish_reason": reason}],
+                }
+                return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
             try:
-                res = client.chat(
-                    messages=messages,
-                    stream=True,
-                    on_text_delta=lambda ch: chunks.append(ch),
-                    **call_kwargs,
-                )
+                for evt in client.stream_chat_events(messages=messages, **call_kwargs):
+                    et = evt.get("type")
+                    if et == "thinking":
+                        yield _emit_chunk({"reasoning_content": evt["delta"]})
+                    elif et == "text":
+                        yield _emit_chunk({"content": evt["delta"]})
+                    elif et == "tool_call_start":
+                        has_tools = True
+                        yield _emit_chunk({
+                            "tool_calls": [{
+                                "index": evt["index"],
+                                "id": evt.get("id") or f"call_{uuid.uuid4().hex[:12]}",
+                                "type": "function",
+                                "function": {"name": evt.get("name", ""), "arguments": evt.get("arguments", "")},
+                            }]
+                        })
+                    elif et == "tool_call_delta":
+                        has_tools = True
+                        yield _emit_chunk({
+                            "tool_calls": [{
+                                "index": evt["index"],
+                                "function": {"arguments": evt.get("arguments", "")},
+                            }]
+                        })
+                    elif et == "end":
+                        finish_reason = str(evt.get("finish_reason") or "")
+                        has_tools = has_tools or bool(evt.get("has_tools"))
+                        final_text = str(evt.get("text") or "")
             except Exception as exc:
                 err_evt = {"error": {"message": str(exc), "type": "proxy_error"}}
-                yield f"data: {json.dumps(err_evt)}\n\n"
+                yield f"data: {json.dumps(err_evt, ensure_ascii=False)}\n\n"
                 yield "data: [DONE]\n\n"
                 return
 
-            if res.get("text"):
-                chunk_obj = {
-                    "id": cid,
-                    "object": "chat.completion.chunk",
-                    "created": created,
-                    "model": model_name,
-                    "choices": [{"index": 0, "delta": {"role": "assistant", "content": res["text"]}, "finish_reason": None}],
-                }
-                yield f"data: {json.dumps(chunk_obj, ensure_ascii=False)}\n\n"
-
-            tc_out = res.get("tool_calls") or []
-            if tc_out:
-                tc_deltas = [
-                    {
-                        "index": i,
-                        "id": tc.get("id") or f"call_{uuid.uuid4().hex[:12]}",
-                        "type": "function",
-                        "function": {"name": tc["function"]["name"], "arguments": tc["function"]["arguments"]},
-                    }
-                    for i, tc in enumerate(tc_out)
-                ]
-                tc_chunk = {
-                    "id": cid,
-                    "object": "chat.completion.chunk",
-                    "created": created,
-                    "model": model_name,
-                    "choices": [{"index": 0, "delta": {"tool_calls": tc_deltas}, "finish_reason": None}],
-                }
-                yield f"data: {json.dumps(tc_chunk, ensure_ascii=False)}\n\n"
-
-            end_obj = {
-                "id": cid,
-                "object": "chat.completion.chunk",
-                "created": created,
-                "model": model_name,
-                "choices": [{
-                    "index": 0,
-                    "delta": {},
-                    "finish_reason": _map_finish_reason_to_openai(res.get("finish_reason", ""), bool(tc_out)),
-                }],
-            }
-            yield f"data: {json.dumps(end_obj, ensure_ascii=False)}\n\n"
+            yield _emit_chunk({}, _map_finish_reason_to_openai(finish_reason, has_tools))
             yield "data: [DONE]\n\n"
 
-            if session_id and res.get("text"):
+            if session_id and final_text:
                 router_core.save_session_messages(
                     session_id,
-                    (messages + [{"role": "assistant", "content": res["text"]}])[-200:],
+                    (messages + [{"role": "assistant", "content": final_text}])[-200:],
                 )
 
-        return StreamingResponse(_sse_gen(), media_type="text/event-stream")
+        return StreamingResponse(
+            _sse_gen(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @api.post("/cohere/chat")
     async def native_cohere_chat(request: Request):

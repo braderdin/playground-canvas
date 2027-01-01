@@ -387,6 +387,144 @@ class CohereV2Client:
 
         raise RuntimeError(f"Semua {attempts_limit} cubaan kunci Cohere gagal. Ralat terakhir: {last_err}")
 
+    def stream_chat_events(
+        self,
+        messages: List[Dict[str, Any]],
+        **kwargs: Any,
+    ):
+        """Real-time generator streaming event dicts from Cohere v2 SSE with early 429/5xx key failover."""
+        kwargs.pop("stream", None)
+        kwargs.pop("on_text_delta", None)
+        kwargs.pop("on_thinking_delta", None)
+        max_attempts = kwargs.pop("max_attempts", None)
+
+        payload = build_cohere_v2_payload(messages=messages, stream=True, **kwargs)
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+        attempts_limit = min(int(max_attempts or self.router.total_keys), max(1, self.router.total_keys))
+        tried: set[int] = set()
+        last_err: Optional[Exception] = None
+
+        for attempt_no in range(1, attempts_limit + 1):
+            lease = self.router.acquire_key(exclude_indices=tried, apply_delay=True)
+            tried.add(lease.index)
+            req = urllib.request.Request(
+                COHERE_V2_CHAT_URL,
+                data=body,
+                method="POST",
+                headers={
+                    "Authorization": f"Bearer {lease.api_key}",
+                    "Content-Type": "application/json",
+                    "Accept": "text/event-stream",
+                    "X-Client-Name": COHERE_CONFIG.client_name,
+                },
+            )
+            emitted_any = False
+            msg_id = ""
+            finish_reason = ""
+            usage: Dict[str, Any] = {}
+            texts: List[str] = []
+            thinks: List[str] = []
+            tc_order: List[int] = []
+            cur_event = ""
+            data_lines: List[str] = []
+
+            def _parse_block() -> List[Dict[str, Any]]:
+                nonlocal msg_id, finish_reason, usage, cur_event, data_lines
+                if not data_lines:
+                    cur_event = ""
+                    return []
+                raw = "\n".join(data_lines).strip()
+                data_lines = []
+                evt_t = cur_event
+                cur_event = ""
+                if not raw or raw == "[DONE]":
+                    return []
+                try:
+                    evt = json.loads(raw)
+                except json.JSONDecodeError:
+                    return []
+                et = evt.get("type") or evt_t
+                out_evts: List[Dict[str, Any]] = []
+                if et == "message-start":
+                    msg_id = str(evt.get("id") or "")
+                elif et == "content-delta":
+                    cd = ((evt.get("delta") or {}).get("message") or {}).get("content") or {}
+                    if isinstance(cd.get("text"), str) and cd["text"]:
+                        texts.append(cd["text"])
+                        out_evts.append({"type": "text", "delta": cd["text"]})
+                    if isinstance(cd.get("thinking"), str) and cd["thinking"]:
+                        thinks.append(cd["thinking"])
+                        out_evts.append({"type": "thinking", "delta": cd["thinking"]})
+                elif et == "tool-call-start":
+                    idx = int(evt.get("index", len(tc_order)))
+                    tc = ((evt.get("delta") or {}).get("message") or {}).get("tool_calls") or {}
+                    fn = tc.get("function") or {}
+                    if idx not in tc_order:
+                        tc_order.append(idx)
+                    out_evts.append({
+                        "type": "tool_call_start",
+                        "index": idx,
+                        "id": str(tc.get("id", "")),
+                        "name": str(fn.get("name", "")),
+                        "arguments": str(fn.get("arguments", "")),
+                    })
+                elif et == "tool-call-delta":
+                    idx = int(evt.get("index", 0))
+                    tc = ((evt.get("delta") or {}).get("message") or {}).get("tool_calls") or {}
+                    arg_chunk = (tc.get("function") or {}).get("arguments")
+                    if isinstance(arg_chunk, str) and arg_chunk:
+                        out_evts.append({"type": "tool_call_delta", "index": idx, "arguments": arg_chunk})
+                elif et == "message-end":
+                    d = evt.get("delta") or {}
+                    finish_reason = str(d.get("finish_reason") or finish_reason)
+                    if isinstance(d.get("usage"), dict):
+                        usage = d["usage"]
+                return out_evts
+
+            try:
+                with urllib.request.urlopen(req, timeout=COHERE_CONFIG.request_timeout_sec) as resp:
+                    for raw_line in resp:
+                        line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                        if line == "":
+                            for ev in _parse_block():
+                                emitted_any = True
+                                yield ev
+                        elif line.startswith("event:"):
+                            cur_event = line[6:].strip()
+                        elif line.startswith("data:"):
+                            data_lines.append(line[5:].lstrip())
+                    for ev in _parse_block():
+                        emitted_any = True
+                        yield ev
+                yield {
+                    "type": "end",
+                    "id": msg_id,
+                    "model": payload["model"],
+                    "key_index": lease.index,
+                    "finish_reason": finish_reason,
+                    "usage": usage,
+                    "text": "".join(texts),
+                    "thinking": "".join(thinks),
+                    "has_tools": bool(tc_order),
+                }
+                return
+            except urllib.error.HTTPError as e:
+                err_body = e.read().decode("utf-8", errors="ignore")[:240]
+                code = int(e.code)
+                if not emitted_any and (code in TRANSIENT_FAILOVER_CODES or code in INVALID_KEY_CODES):
+                    self.router.mark_cooldown(lease.index, code, reason=err_body)
+                    last_err = RuntimeError(f"HTTP {code} on key #{lease.index:02d}")
+                    continue
+                raise RuntimeError(f"Cohere HTTP {code} (key #{lease.index:02d}): {err_body}") from e
+            except Exception as e:
+                if emitted_any:
+                    raise
+                last_err = e
+                continue
+
+        raise RuntimeError(f"Semua {attempts_limit} cubaan kunci Cohere gagal. Ralat terakhir: {last_err}")
+
 
     def embed(
         self,
