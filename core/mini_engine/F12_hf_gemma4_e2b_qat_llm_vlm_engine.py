@@ -4,7 +4,7 @@
 # LOKASI: /home/braderdin/playground-canvas/core/mini_engine/F12_hf_gemma4_e2b_qat_llm_vlm_engine.py
 # MODEL : unsloth-gemma-4-E2B-it-qat-GGUF/gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf
 #         + mmproj-F16.gguf + MTP/mtp-gemma-4-E2B-it-Q4_0.gguf (braderdin007/mini-engine)
-# API   : /gemma4_chat | /gemma4_health (5 slot CPU serentak, 40 queue, auto-unload 2 jam)
+# API   : /gemma4_chat | /gemma4_health (3 slot CPU serentak, 40 queue, auto-unload 2 jam)
 #
 # NOTA RASMI GEMMA 4 E2B & MTP:
 # [1] SAMPLING RASMI: temperature=1.0, top_p=0.95, top_k=64, rp=1.0, pp=0.0.
@@ -15,6 +15,23 @@
 #     Kualiti kekal sama seperti model utama; pecutan terbaik pada koding & JSON.
 # [4] 4 MOD BEBAS   : `model` | `mmproj` | `mtp` | `full` (semua boleh dilaras pemanggil).
 # [5] VLM LOSSLESS  : 384px (lalai) / 512px (maks), PNG lossless quality=100.
+#
+# RUJUKAN SPESIFIKASI & LAPORAN UJIAN LIVE (gemma4_bench_20270101_190206.json, 100% PASS):
+# [6] INFRA SPACE   : braderdin007/mini-engine | 16 vCPU | 96.86 GB RAM | llama-server b13880.
+#     KV cache wajib q8_0 (`-ctk q8_0 -ctv q8_0 -fa on`), tanpa `--no-mmap`, aktif `--slots`.
+# [7] SAIZ FAIL QAT : model UD-Q4_K_XL 2498.98 MB | mmproj-F16 939.99 MB | MTP Q4_0 56.49 MB.
+# [8] 4 MOD (QAT)   : model 36.39 tok/s | mtp 45.13 tok/s (acc 31.6%) |
+#     mmproj 38.83 tok/s (384px, OCR=PASS) | full 67.42 tok/s (512px, acc 84.8%, OCR=PASS).
+# [9] BM PANJANG    : (temp=1.0, model vs mtp) 100: 38.39 vs 44.35 | 200: 38.54 vs 34.68 |
+#     500: 39.85 vs 32.78 | 1000: 35.33 vs 30.16 -> `use_mtp=False` lebih laju utk BM bebas.
+# [10] KUALITI      : G4_CHAT_CERIA 22.59 tok/s | G4_KODING_LAJU 61.25 tok/s (acc 54.9%) |
+#      G4_KODING_KETAT 90.89 tok/s (acc 90.9%, JSON PASS) | G4_OFFICIAL_THINK 59.31 tok/s
+#      (acc 63.0%, ans=27 OK, min max_tokens>=3072) | G4_SOAL_JAWAB 47.22 tok/s (BIRU-774 OK).
+# [11] PARALLEL 1-5 : (mode=mtp, max=1024) p=1 avg 25.14/agg 23.93 | p=2 avg 22.80/agg 31.79 |
+#      p=3 avg 24.35/agg 44.56 (q=6.17s) [TITIK SEIMBANG] | p=4 avg 17.58/agg 43.92 |
+#      p=5 avg 15.66/agg 49.53 (q=11.96s). Tetapan produksi: MAX_GEMMA4_CONCURRENT=3, queue=40.
+# [12] CADANGAN     : MODEL PRODUKSI UTAMA (BM bersih, 100% OCR PASS, tiada looping).
+#      Had token disyorkan: no_thinking >= 1024 | thinking >= 2500-5000 (lalai ujian: 3072).
 # ==============================================================================
 
 from __future__ import annotations
@@ -80,7 +97,7 @@ GEMMA4_PRESETS: Dict[str, Dict[str, Any]] = {
         "repeat_penalty": 1.00,
         "presence_penalty": 0.00,
         "enable_thinking": False,
-        "use_mtp": True,
+        "use_mtp": False,
         "draft_n_max": 4,
     },
     "G4_OFFICIAL_THINK": {
@@ -102,7 +119,7 @@ GEMMA4_PRESETS: Dict[str, Dict[str, Any]] = {
         "repeat_penalty": 1.02,
         "presence_penalty": 0.15,
         "enable_thinking": False,
-        "use_mtp": True,
+        "use_mtp": False,
         "draft_n_max": 4,
     },
     "G4_SOAL_JAWAB": {
@@ -146,7 +163,7 @@ GEMMA4_PRESETS: Dict[str, Dict[str, Any]] = {
         "repeat_penalty": 1.00,
         "presence_penalty": 0.00,
         "enable_thinking": False,
-        "use_mtp": False,
+        "use_mtp": True,
         "draft_n_max": 2,
     },
 }
