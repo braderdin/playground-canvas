@@ -197,7 +197,7 @@ MAX_TOTAL_WORKERS = MAX_LLM_CONCURRENT + MAX_VLM_CONCURRENT + MAX_FLUX_CONCURREN
 DEFAULT_N_CTX = 8192
 DEFAULT_MAX_TOKENS = 6500
 CONTAINER_RAM_CAP_GB = 98.0
-SAFE_MIN_FREE_RAM_GB = 10.0
+SAFE_MIN_FREE_RAM_GB = 5.0
 SOFT_RAM_UNLOAD_GB = CONTAINER_RAM_CAP_GB - SAFE_MIN_FREE_RAM_GB
 IDLE_UNLOAD_SECONDS = 1800.0
 
@@ -741,6 +741,691 @@ def run_embed_inference(payload_json: str) -> Dict[str, Any]:
 
 
 # ==============================================================================
+# 0C. KONFIGURASI GEMMA 4 E2B IT QAT & MOBILE (LLAMA-SERVER NATIVE + MTP + Q8 KV)
+# ==============================================================================
+GEMMA4_MODEL_REPO = os.getenv("HF_GEMMA4_MODEL_REPO", "braderdin007/gemma4-e2b-it-qat-gguf")
+GEMMA4_CACHE_DIR = DISK_CACHE_DIR / "gemma4_e2b"
+LLAMA_CPP_LATEST_API = "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest"
+LLAMA_SERVER_DIR = DISK_CACHE_DIR / "llama_cpp_server"
+_LLAMA_SERVER_CACHE: Dict[str, Any] = {"bin": None, "env": None, "help": ""}
+_LLAMA_SERVER_LOCK = threading.Lock()
+
+GEMMA4_VARIANTS: Dict[str, Dict[str, str]] = {
+    "qat": {
+        "folder": "unsloth-gemma-4-E2B-it-qat-GGUF",
+        "model": "gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf",
+        "mmproj": "mmproj-F16.gguf",
+        "mtp": "MTP/mtp-gemma-4-E2B-it-Q4_0.gguf",
+        "config": "config.json",
+    },
+    "qat_mobile": {
+        "folder": "unsloth-gemma-4-E2B-it-qat-mobile-GGUF",
+        "model": "gemma-4-E2B-it-qat-UD-Q2_K_XL.gguf",
+        "mmproj": "mmproj-F16.gguf",
+        "mtp": "MTP/mtp-gemma-4-E2B-it-Q4_0.gguf",
+        "config": "config.json",
+    },
+}
+
+GEMMA4_FILE_MIN_MB: Dict[str, float] = {
+    "gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf": 2400.0,
+    "gemma-4-E2B-it-qat-UD-Q2_K_XL.gguf": 2000.0,
+    "mmproj-F16.gguf": 850.0,
+    "MTP/mtp-gemma-4-E2B-it-Q4_0.gguf": 50.0,
+    "config.json": 0.001,
+}
+
+MAX_GEMMA4_CONCURRENT = 5
+GEMMA4_MAX_QUEUE = 40
+DEFAULT_GEMMA4_N_CTX = 32768
+DEFAULT_GEMMA4_MAX_TOKENS = 16384
+DEFAULT_GEMMA4_TEMP = 1.0
+DEFAULT_GEMMA4_TOP_P = 0.95
+DEFAULT_GEMMA4_TOP_K = 64
+DEFAULT_GEMMA4_DRAFT_N_MAX = 4
+GEMMA4_IDLE_UNLOAD_SECONDS = 7200.0  # 2 jam
+
+GEMMA4_ESTIMATED_RAM_GB: Dict[str, float] = {
+    "qat": 4.2,
+    "qat_mobile": 3.6,
+}
+
+GEMMA4_CACHE_STATUS: Dict[str, Any] = {
+    "ok": False,
+    "model_repo": GEMMA4_MODEL_REPO,
+    "disk_cache_dir": str(GEMMA4_CACHE_DIR),
+    "files_cached": [],
+    "last_error": "",
+    "hydrated_at_utc": "",
+}
+_GEMMA4_CACHE_LOCK = threading.Lock()
+
+
+# [PENANDA FUNGSI: GEMMA4_01_HELPER_DAN_CACHE]
+def _normalize_gemma4_variant(variant: str) -> str:
+    raw = (variant or "qat").strip().lower().replace("-", "_")
+    if raw in ("qat", "standard", "q4", "ud_q4_k_xl", "default"):
+        return "qat"
+    if raw in ("qat_mobile", "mobile", "q2", "ud_q2_k_xl"):
+        return "qat_mobile"
+    raise ValueError(f"Varian Gemma 4 tidak dikenali: '{variant}'. Pilihan sah: 'qat', 'qat_mobile'.")
+
+
+def _ensure_gemma4_file(variant: str, role: str, force: bool = False) -> Path:
+    norm = _normalize_gemma4_variant(variant)
+    spec = GEMMA4_VARIANTS[norm]
+    if role not in spec or role == "folder":
+        raise ValueError(f"Peranan fail Gemma 4 tidak sah: {role}")
+    rel_file = spec[role]
+    folder = spec["folder"]
+    repo_filename = f"{folder}/{rel_file}"
+    target = GEMMA4_CACHE_DIR / folder / rel_file
+    min_bytes = int(GEMMA4_FILE_MIN_MB.get(rel_file, 0.0) * 1024 * 1024)
+
+    with _GEMMA4_CACHE_LOCK:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if force or not (target.exists() and target.stat().st_size >= min_bytes):
+            token = _resolve_hf_token()
+            print(f"[GEMMA4 CACHE] Memuat turun {repo_filename} dari {GEMMA4_MODEL_REPO}...", flush=True)
+            dl_path = hf_hub_download(repo_id=GEMMA4_MODEL_REPO, filename=repo_filename, token=token)
+            tmp_path = target.parent / f".tmp_{target.name}"
+            shutil.copy2(dl_path, tmp_path)
+            tmp_path.replace(target)
+            try:
+                Path(dl_path).unlink(missing_ok=True)
+            except Exception:
+                pass
+            hf_hub_cache = Path.home() / ".cache" / "huggingface" / "hub"
+            if hf_hub_cache.exists():
+                shutil.rmtree(hf_hub_cache, ignore_errors=True)
+            _force_linux_malloc_trim()
+    return target
+
+
+def hydrate_gemma4_cache(force: bool = False) -> Dict[str, Any]:
+    try:
+        GEMMA4_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        cached_list: List[Dict[str, Any]] = []
+        for variant_key, spec in GEMMA4_VARIANTS.items():
+            for role in ("model", "mmproj", "mtp", "config"):
+                fp = _ensure_gemma4_file(variant_key, role, force=force)
+                cached_list.append({
+                    "variant": variant_key,
+                    "role": role,
+                    "file": f"{spec['folder']}/{spec[role]}",
+                    "size_mb": round(fp.stat().st_size / (1024 ** 2), 2),
+                    "cache_location": str(fp),
+                })
+        GEMMA4_CACHE_STATUS.update({
+            "ok": len(cached_list) == 8,
+            "files_cached": cached_list,
+            "last_error": "",
+            "hydrated_at_utc": datetime.now(timezone.utc).isoformat(),
+        })
+    except Exception as exc:
+        GEMMA4_CACHE_STATUS["ok"] = False
+        GEMMA4_CACHE_STATUS["last_error"] = str(exc)
+        print(f"[RALAT GEMMA4 CACHE] {exc}", flush=True)
+    return _scan_gemma4_cache_status()
+
+
+def _scan_gemma4_cache_status() -> Dict[str, Any]:
+    files_found: List[Dict[str, Any]] = []
+    for variant_key, spec in GEMMA4_VARIANTS.items():
+        for role in ("model", "mmproj", "mtp", "config"):
+            rel_file = spec[role]
+            fp = GEMMA4_CACHE_DIR / spec["folder"] / rel_file
+            min_bytes = int(GEMMA4_FILE_MIN_MB.get(rel_file, 0.0) * 1024 * 1024)
+            if fp.exists() and fp.stat().st_size >= min_bytes:
+                files_found.append({
+                    "variant": variant_key,
+                    "role": role,
+                    "file": f"{spec['folder']}/{rel_file}",
+                    "size_mb": round(fp.stat().st_size / (1024 ** 2), 2),
+                })
+    return {
+        **GEMMA4_CACHE_STATUS,
+        "ok": len(files_found) == 8,
+        "total_files_cached": len(files_found),
+        "files_cached": files_found,
+        "llama_server_bin": str(_LLAMA_SERVER_CACHE["bin"] or ""),
+        "pool_snapshot": GEMMA4_POOL_MANAGER.snapshot(),
+    }
+
+
+# [PENANDA FUNGSI: GEMMA4_02_PEMUAT_BINARI_LLAMA_SERVER]
+def _ensure_llama_server_bin() -> Tuple[Path, Dict[str, str], str]:
+    """Memastikan binari llama-server rasmi Linux CPU terkini wujud & menyokong q8_0 KV + MTP."""
+    import stat
+    import tarfile
+    import urllib.request
+    import zipfile
+
+    with _LLAMA_SERVER_LOCK:
+        cached_bin = _LLAMA_SERVER_CACHE.get("bin")
+        if cached_bin is not None and Path(cached_bin).exists():
+            return Path(cached_bin), _LLAMA_SERVER_CACHE["env"], _LLAMA_SERVER_CACHE["help"]
+
+        local_bin = LLAMA_SERVER_DIR / "llama-server"
+        sys_bin = shutil.which("llama-server")
+        candidates: List[Path] = [local_bin]
+        if sys_bin:
+            candidates.append(Path(sys_bin))
+
+        for cand in candidates:
+            if cand.exists() and cand.is_file():
+                try:
+                    cand.chmod(cand.stat().st_mode | 0o755)
+                    env_chk = os.environ.copy()
+                    prev_ld = env_chk.get("LD_LIBRARY_PATH", "")
+                    env_chk["LD_LIBRARY_PATH"] = f"{cand.parent}:{prev_ld}" if prev_ld else str(cand.parent)
+                    proc = subprocess.run([str(cand), "--help"], env=env_chk, capture_output=True, text=True, timeout=15)
+                    h_txt = f"{proc.stdout}\n{proc.stderr}"
+                    if proc.returncode in (0, 1) and ("--model-draft" in h_txt or "-ctk" in h_txt):
+                        _LLAMA_SERVER_CACHE.update({"bin": cand, "env": env_chk, "help": h_txt})
+                        return cand, env_chk, h_txt
+                except Exception:
+                    pass
+
+        LLAMA_SERVER_DIR.mkdir(parents=True, exist_ok=True)
+        releases_api = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10"
+        req = urllib.request.Request(
+            releases_api,
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "MiniEngine-HF/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            releases_list = json.loads(resp.read().decode("utf-8"))
+        if isinstance(releases_list, dict):
+            releases_list = [releases_list]
+
+        excluded_tokens = (
+            "cudart", "cuda", "rocm", "vulkan", "sycl", "opencl",
+            "openvino", "hip", "arm64", "aarch64", "s390x",
+            "zdnn", "snapdragon", "macos", "win",
+        )
+        chosen = None
+        chosen_tag = ""
+        for rel in releases_list:
+            assets = rel.get("assets", [])
+            exact = next(
+                (
+                    a for a in assets
+                    if a.get("name", "").lower().startswith("llama-")
+                    and a.get("name", "").lower().endswith("-bin-ubuntu-x64.tar.gz")
+                    and not any(g in a.get("name", "").lower() for g in excluded_tokens)
+                ),
+                None,
+            )
+            fallback = exact or next(
+                (
+                    a for a in assets
+                    if any(k in a.get("name", "").lower() for k in ("ubuntu", "linux"))
+                    and any(k in a.get("name", "").lower() for k in ("x64", "x86_64"))
+                    and a.get("name", "").lower().endswith((".tar.gz", ".zip"))
+                    and not any(g in a.get("name", "").lower() for g in excluded_tokens)
+                ),
+                None,
+            )
+            if fallback:
+                chosen = fallback
+                chosen_tag = str(rel.get("tag_name", ""))
+                break
+
+        if not chosen:
+            raise RuntimeError("Tiada aset Linux x64 CPU llama-server ditemui pada 10 release terkini ggml-org/llama.cpp.")
+        print(f"[GEMMA4] Release dipilih: {chosen_tag} -> {chosen['name']}", flush=True)
+
+        print(f"[GEMMA4] Memuat turun llama-server: {chosen['name']}...", flush=True)
+        with urllib.request.urlopen(chosen["browser_download_url"], timeout=240) as dl:
+            raw_bytes = dl.read()
+
+        tmp_extract = Path(tempfile.mkdtemp(prefix="llama_srv_"))
+        try:
+            name_low = chosen["name"].lower()
+            if name_low.endswith(".tar.gz"):
+                with tarfile.open(fileobj=io.BytesIO(raw_bytes), mode="r:gz") as tf:
+                    tf.extractall(tmp_extract)
+            else:
+                with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+                    zf.extractall(tmp_extract)
+
+            found_srv = next((p for p in tmp_extract.rglob("llama-server") if p.is_file()), None)
+            if not found_srv:
+                raise RuntimeError("Fail llama-server tidak ditemui selepas ekstrak arkib llama.cpp.")
+
+            shutil.copy2(found_srv, local_bin)
+            local_bin.chmod(local_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            for so_file in found_srv.parent.rglob("*.so*"):
+                if so_file.is_file():
+                    shutil.copy2(so_file, LLAMA_SERVER_DIR / so_file.name)
+        finally:
+            shutil.rmtree(tmp_extract, ignore_errors=True)
+
+        env_ready = os.environ.copy()
+        prev_ld = env_ready.get("LD_LIBRARY_PATH", "")
+        env_ready["LD_LIBRARY_PATH"] = f"{LLAMA_SERVER_DIR}:{prev_ld}" if prev_ld else str(LLAMA_SERVER_DIR)
+        hp = subprocess.run([str(local_bin), "--help"], env=env_ready, capture_output=True, text=True, timeout=15)
+        h_txt = f"{hp.stdout}\n{hp.stderr}"
+        _LLAMA_SERVER_CACHE.update({"bin": local_bin, "env": env_ready, "help": h_txt})
+        return local_bin, env_ready, h_txt
+
+
+def _pick_free_local_port() -> int:
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+# [PENANDA FUNGSI: GEMMA4_03_WORKER_DAN_POOL_5_AKTIF_40_QUEUE]
+class Gemma4WorkerSlot:
+    def __init__(
+        self,
+        slot_id: int,
+        variant: str,
+        use_mmproj: bool,
+        use_mtp: bool,
+        threads: int,
+        n_ctx: int,
+        draft_n_max: int = DEFAULT_GEMMA4_DRAFT_N_MAX,
+    ) -> None:
+        import httpx
+
+        self.slot_id = slot_id
+        self.variant = _normalize_gemma4_variant(variant)
+        self.use_mmproj = bool(use_mmproj)
+        self.use_mtp = bool(use_mtp)
+        self.threads = threads
+        self.n_ctx = n_ctx
+        self.draft_n_max = max(1, min(8, int(draft_n_max)))
+        self.in_use = True
+        self.last_used = time.time()
+        self.kv_cache_type = "q8_0"
+        self.flash_attn = True
+        self.proc: Optional[subprocess.Popen[str]] = None
+
+        model_path = _ensure_gemma4_file(self.variant, "model", force=False)
+        mmproj_path = _ensure_gemma4_file(self.variant, "mmproj", force=False) if self.use_mmproj else None
+        mtp_path = _ensure_gemma4_file(self.variant, "mtp", force=False) if self.use_mtp else None
+
+        srv_bin, srv_env, help_txt = _ensure_llama_server_bin()
+        if ("-ctk" not in help_txt and "--cache-type-k" not in help_txt) or (
+            "-ctv" not in help_txt and "--cache-type-v" not in help_txt
+        ):
+            raise RuntimeError("llama-server tidak menyokong KV cache q8_0 (-ctk / -ctv). Dibatalkan bagi elak fallback F16.")
+        if self.use_mtp and "--spec-type" not in help_txt:
+            raise RuntimeError("Versi llama-server terlalu lama — tiada sokongan --spec-type draft-mtp untuk Gemma 4 E2B.")
+
+        self.port = _pick_free_local_port()
+        self.base_url = f"http://127.0.0.1:{self.port}"
+        cmd: List[str] = [
+            str(srv_bin),
+            "-m", str(model_path),
+            "--host", "127.0.0.1",
+            "--port", str(self.port),
+            "-c", str(self.n_ctx),
+            "-t", str(self.threads),
+            "-tb", str(self.threads),
+            "-ctk", "q8_0",
+            "-ctv", "q8_0",
+            "-fa", "on",
+            "--no-mmap",
+        ]
+        if mmproj_path is not None:
+            cmd.extend(["--mmproj", str(mmproj_path)])
+        if mtp_path is not None:
+            cmd.extend([
+                "--model-draft", str(mtp_path),
+                "--spec-type", "draft-mtp",
+                "--spec-draft-n-max", str(self.draft_n_max),
+            ])
+
+        print(
+            f"[GEMMA4 SLOT {self.slot_id}] Mula llama-server (variant={self.variant}, "
+            f"mmproj={self.use_mmproj}, mtp={self.use_mtp}, ctx={self.n_ctx}, kv=q8_0, port={self.port})",
+            flush=True,
+        )
+        self.proc = subprocess.Popen(
+            cmd,
+            env=srv_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+
+        ready = False
+        deadline = time.time() + 180.0
+        while time.time() < deadline:
+            if self.proc.poll() is not None:
+                tail = (self.proc.stdout.read() if self.proc.stdout else "")[-1200:]
+                raise RuntimeError(f"llama-server Gemma 4 gagal bermula (rc={self.proc.returncode}): {tail}")
+            try:
+                r = httpx.get(f"{self.base_url}/health", timeout=2.0)
+                if r.status_code == 200:
+                    ready = True
+                    break
+            except Exception:
+                pass
+            time.sleep(0.5)
+
+        if not ready:
+            self.close()
+            raise RuntimeError(f"llama-server Gemma 4 timeout menunggu /health di port {self.port}.")
+
+    def matches(self, variant: str, use_mmproj: bool, use_mtp: bool, n_ctx: int) -> bool:
+        return (
+            self.variant == variant
+            and self.use_mmproj == bool(use_mmproj)
+            and self.use_mtp == bool(use_mtp)
+            and self.n_ctx == n_ctx
+        )
+
+    def close(self) -> None:
+        p = self.proc
+        self.proc = None
+        if p is not None and p.poll() is None:
+            try:
+                p.terminate()
+                p.wait(timeout=5.0)
+            except Exception:
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+        _force_linux_malloc_trim()
+
+
+class Gemma4PoolManager:
+    def __init__(
+        self,
+        max_concurrent: int = MAX_GEMMA4_CONCURRENT,
+        max_queue: int = GEMMA4_MAX_QUEUE,
+    ) -> None:
+        self.max_concurrent = max_concurrent
+        self.max_queue = max_queue
+        self._sem = threading.BoundedSemaphore(max_concurrent)
+        self._lock = threading.Lock()
+        self._workers: List[Gemma4WorkerSlot] = []
+        self._active_calls = 0
+        self._queued_waiting = 0
+        self._total_unloads = 0
+        self._next_slot_id = 1
+        self._last_idle_ts = time.time()
+
+    def _optimal_threads(self, active_now: int) -> int:
+        total_vcpus = get_container_cpu_stats()["total_usable_vcpus"]
+        return max(2, min(16, total_vcpus // max(1, active_now)))
+
+    def _evict_idle_locked(self, only_if_needed: bool = False) -> int:
+        idle = [w for w in self._workers if not w.in_use]
+        if not idle:
+            return 0
+        idle.sort(key=lambda x: x.last_used)
+        targets = [idle[0]] if only_if_needed else idle
+        for w in targets:
+            self._workers.remove(w)
+            w.close()
+        self._total_unloads += 1
+        _force_linux_malloc_trim()
+        return len(targets)
+
+    def acquire_worker(
+        self,
+        variant: str,
+        use_mmproj: bool,
+        use_mtp: bool,
+        n_ctx: int,
+        draft_n_max: int = DEFAULT_GEMMA4_DRAFT_N_MAX,
+    ) -> Gemma4WorkerSlot:
+        norm_var = _normalize_gemma4_variant(variant)
+        with self._lock:
+            if self._queued_waiting >= self.max_queue:
+                raise RuntimeError(
+                    f"Barisan menunggu Gemma 4 penuh ({self._queued_waiting}/{self.max_queue}). Cuba sebentar lagi."
+                )
+            self._queued_waiting += 1
+
+        self._sem.acquire()
+        try:
+            with self._lock:
+                self._queued_waiting = max(0, self._queued_waiting - 1)
+                self._active_calls += 1
+                active_now = self._active_calls
+
+                for w in self._workers:
+                    if not w.in_use and w.matches(norm_var, use_mmproj, use_mtp, n_ctx):
+                        if w.proc is not None and w.proc.poll() is None:
+                            w.in_use = True
+                            w.last_used = time.time()
+                            return w
+                        self._workers.remove(w)
+                        w.close()
+
+                while len(self._workers) >= self.max_concurrent:
+                    if self._evict_idle_locked(only_if_needed=True) == 0:
+                        break
+
+                slot_id = self._next_slot_id
+                self._next_slot_id += 1
+                threads = self._optimal_threads(active_now)
+
+            req_ram = GEMMA4_ESTIMATED_RAM_GB.get(norm_var, 4.2)
+            if use_mmproj:
+                req_ram += 1.0
+            if use_mtp:
+                req_ram += 0.3
+            if "POOL_MANAGER" in globals():
+                POOL_MANAGER.ensure_safe_ram_before_load(
+                    required_ram_gb=req_ram,
+                    task_label=f"GEMMA4:{norm_var}",
+                )
+
+            new_worker = Gemma4WorkerSlot(
+                slot_id=slot_id,
+                variant=norm_var,
+                use_mmproj=use_mmproj,
+                use_mtp=use_mtp,
+                threads=threads,
+                n_ctx=n_ctx,
+                draft_n_max=draft_n_max,
+            )
+            with self._lock:
+                self._workers.append(new_worker)
+            return new_worker
+        except Exception:
+            with self._lock:
+                self._active_calls = max(0, self._active_calls - 1)
+                if self._active_calls == 0:
+                    self._last_idle_ts = time.time()
+            self._sem.release()
+            raise
+
+    def release_worker(self, worker: Optional[Gemma4WorkerSlot]) -> None:
+        with self._lock:
+            if worker is not None:
+                worker.in_use = False
+                worker.last_used = time.time()
+            self._active_calls = max(0, self._active_calls - 1)
+            if self._active_calls == 0:
+                self._last_idle_ts = time.time()
+        self._sem.release()
+
+    def unload_idle_or_all(self, force: bool = False) -> Dict[str, Any]:
+        with self._lock:
+            if self._active_calls > 0 and not force:
+                return self.snapshot_locked()
+            evicted = self._evict_idle_locked(only_if_needed=False)
+            if evicted > 0:
+                print(f"[GEMMA4 UNLOAD] {evicted} worker Gemma 4 dinyahmuat dari RAM.", flush=True)
+            return self.snapshot_locked()
+
+    def watchdog_tick(self) -> None:
+        with self._lock:
+            if self._active_calls == 0 and self._workers:
+                if (time.time() - self._last_idle_ts) >= GEMMA4_IDLE_UNLOAD_SECONDS:
+                    evicted = self._evict_idle_locked(only_if_needed=False)
+                    if evicted > 0:
+                        print(
+                            f"[GEMMA4 WATCHDOG] Melahu >{GEMMA4_IDLE_UNLOAD_SECONDS}s (2 jam) — "
+                            f"{evicted} worker dinyahmuat.",
+                            flush=True,
+                        )
+
+    def snapshot_locked(self) -> Dict[str, Any]:
+        return {
+            "max_concurrent": self.max_concurrent,
+            "max_queue": self.max_queue,
+            "idle_unload_seconds": GEMMA4_IDLE_UNLOAD_SECONDS,
+            "active_calls": self._active_calls,
+            "queued_waiting": self._queued_waiting,
+            "workers_in_ram": [
+                {
+                    "slot_id": w.slot_id,
+                    "variant": w.variant,
+                    "use_mmproj": w.use_mmproj,
+                    "use_mtp": w.use_mtp,
+                    "n_ctx": w.n_ctx,
+                    "kv_cache_type": w.kv_cache_type,
+                    "flash_attn": w.flash_attn,
+                    "in_use": w.in_use,
+                    "port": w.port,
+                }
+                for w in self._workers
+            ],
+            "total_unloads": self._total_unloads,
+        }
+
+    def snapshot(self) -> Dict[str, Any]:
+        with self._lock:
+            return self.snapshot_locked()
+
+
+GEMMA4_POOL_MANAGER = Gemma4PoolManager()
+
+
+# [PENANDA FUNGSI: GEMMA4_04_INFERENS_4_MOD_BEBAS]
+def run_gemma4_inference(payload_json: str) -> Dict[str, Any]:
+    """Inferens bebas Gemma 4 E2B (qat / qat_mobile) dalam 4 mod: model, +mmproj, +mtp, +mmproj+mtp."""
+    import httpx
+
+    t_wait = time.perf_counter()
+    worker: Optional[Gemma4WorkerSlot] = None
+    try:
+        req = json.loads(payload_json) if isinstance(payload_json, str) else payload_json
+        variant = _normalize_gemma4_variant(str(req.get("variant") or req.get("model") or "qat"))
+        use_mmproj = bool(req.get("use_mmproj", False))
+        use_mtp = bool(req.get("use_mtp", False))
+
+        image_raw = str(req.get("image_b64") or req.get("image_url") or req.get("image") or "").strip()
+        if image_raw and "use_mmproj" not in req:
+            use_mmproj = True
+
+        prompt = str(req.get("prompt") or req.get("user_prompt") or "").strip()
+        messages = req.get("messages")
+        if not prompt and not messages:
+            raise ValueError("Parameter `prompt` atau `messages` diperlukan.")
+
+        system_prompt = str(req.get("system_prompt") or "").strip()
+        temperature = float(req.get("temperature", DEFAULT_GEMMA4_TEMP))
+        top_p = float(req.get("top_p", DEFAULT_GEMMA4_TOP_P))
+        top_k = int(req.get("top_k", DEFAULT_GEMMA4_TOP_K))
+        n_ctx = max(2048, min(131072, int(req.get("n_ctx", DEFAULT_GEMMA4_N_CTX))))
+        max_tokens = max(64, min(n_ctx - 512, int(req.get("max_tokens", DEFAULT_GEMMA4_MAX_TOKENS))))
+        draft_n_max = int(req.get("draft_n_max", DEFAULT_GEMMA4_DRAFT_N_MAX))
+        enable_thinking = req.get("enable_thinking", None)
+        json_mode = bool(req.get("json_mode", False))
+
+        worker = GEMMA4_POOL_MANAGER.acquire_worker(
+            variant=variant,
+            use_mmproj=use_mmproj,
+            use_mtp=use_mtp,
+            n_ctx=n_ctx,
+            draft_n_max=draft_n_max,
+        )
+        queue_wait_sec = round(time.perf_counter() - t_wait, 3)
+
+        if isinstance(messages, list) and messages:
+            chat_msgs = messages
+        else:
+            if image_raw:
+                data_uri = _normalize_image_to_data_uri(image_raw)
+                # Ikut README Gemma 4: letak imej SEBELUM teks
+                user_content: Any = [
+                    {"type": "image_url", "image_url": {"url": data_uri}},
+                    {"type": "text", "text": prompt},
+                ]
+            else:
+                user_content = prompt
+            chat_msgs = []
+            if system_prompt:
+                sys_txt = system_prompt
+                if enable_thinking is True and not sys_txt.startswith("<|think|>"):
+                    sys_txt = f"<|think|>\n{sys_txt}"
+                chat_msgs.append({"role": "system", "content": sys_txt})
+            elif enable_thinking is True:
+                chat_msgs.append({"role": "system", "content": "<|think|>"})
+            chat_msgs.append({"role": "user", "content": user_content})
+
+        body: Dict[str, Any] = {
+            "messages": chat_msgs,
+            "temperature": temperature,
+            "top_p": top_p,
+            "top_k": top_k,
+            "max_tokens": max_tokens,
+            "stream": False,
+        }
+        if json_mode:
+            body["response_format"] = {"type": "json_object"}
+        if req.get("repeat_penalty") is not None:
+            body["repeat_penalty"] = float(req["repeat_penalty"])
+
+        t_inf = time.perf_counter()
+        resp = httpx.post(f"{worker.base_url}/v1/chat/completions", json=body, timeout=300.0)
+        infer_sec = round(time.perf_counter() - t_inf, 3)
+        if resp.status_code != 200:
+            raise RuntimeError(f"llama-server HTTP {resp.status_code}: {resp.text[-600:]}")
+        data = resp.json()
+        content = (data["choices"][0]["message"]["content"] or "").strip()
+
+        mode_parts = ["MODEL"]
+        if worker.use_mmproj:
+            mode_parts.append("MMPROJ")
+        if worker.use_mtp:
+            mode_parts.append("MTP")
+
+        return {
+            "ok": True,
+            "mode": "+".join(mode_parts),
+            "variant": worker.variant,
+            "model": GEMMA4_VARIANTS[worker.variant]["model"],
+            "text": content,
+            "usage": data.get("usage", {}),
+            "timings": data.get("timings", {}),
+            "metrics": {
+                "slot_id": worker.slot_id,
+                "threads_allocated": worker.threads,
+                "n_ctx": worker.n_ctx,
+                "max_tokens": max_tokens,
+                "kv_cache_type": worker.kv_cache_type,
+                "flash_attn": worker.flash_attn,
+                "use_mmproj": worker.use_mmproj,
+                "use_mtp": worker.use_mtp,
+                "draft_n_max": worker.draft_n_max if worker.use_mtp else 0,
+                "temperature": temperature,
+                "top_p": top_p,
+                "top_k": top_k,
+                "queue_wait_sec": queue_wait_sec,
+                "infer_sec": infer_sec,
+                "gemma4_pool": GEMMA4_POOL_MANAGER.snapshot(),
+            },
+        }
+    except Exception as exc:
+        return {"ok": False, "mode": "GEMMA4", "error": str(exc)}
+    finally:
+        GEMMA4_POOL_MANAGER.release_worker(worker)
+
+
+# ==============================================================================
 # 1. TELEMETRI PERKAKASAN KONTENA (16 vCPU + ~98 GB RAM — TANPA ZEROGPU)
 # ==============================================================================
 def get_container_ram_stats() -> Dict[str, float]:
@@ -1088,6 +1773,17 @@ class ConcurrentModelPoolManager:
                 if not counted_wait:
                     self._ram_guard_waits += 1
                     counted_wait = True
+
+            # Cuba nyahmuat pekerja melahu pada pool lain (di luar lock utama)
+            if "CODER_POOL_MANAGER" in globals():
+                CODER_POOL_MANAGER.unload_idle_or_all(force=False)
+            if "GEMMA4_POOL_MANAGER" in globals():
+                GEMMA4_POOL_MANAGER.unload_idle_or_all(force=False)
+            if "_unload_idle_onnx_sessions" in globals():
+                _unload_idle_onnx_sessions(force=False)
+            ram = get_container_ram_stats()
+            if ram["ram_free_gb"] >= needed_free_gb:
+                return ram
 
             if (time.perf_counter() - t_start) >= max_wait_sec:
                 raise RuntimeError(
@@ -2265,6 +2961,7 @@ def gpu_probe_slot() -> Dict[str, Any]:
 def force_unload_ram() -> Dict[str, Any]:
     POOL_MANAGER.unload_idle_or_all(force=False)
     CODER_POOL_MANAGER.unload_idle_or_all(force=False)
+    GEMMA4_POOL_MANAGER.unload_idle_or_all(force=False)
     _unload_idle_onnx_sessions(force=False)
     return get_health_status()
 
@@ -2282,6 +2979,7 @@ def get_health_status() -> Dict[str, Any]:
         "cpu_guard": get_container_cpu_stats(),
         "concurrency_and_ram": POOL_MANAGER.snapshot(),
         "coder_engine": _scan_coder_cache_status(),
+        "gemma4_engine": _scan_gemma4_cache_status(),
         "checked_at_utc": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -2289,10 +2987,16 @@ def get_health_status() -> Dict[str, Any]:
 def _background_supervisor() -> None:
     hydrate_disk_cache(force=False)
     hydrate_coder_cache(force=False)
+    hydrate_gemma4_cache(force=False)
+    try:
+        _ensure_llama_server_bin()
+    except Exception as exc:
+        print(f"[RALAT LLAMA-SERVER PRELOAD] {exc}", flush=True)
     while True:
         time.sleep(15)
         POOL_MANAGER.watchdog_tick()
         CODER_POOL_MANAGER.watchdog_tick()
+        GEMMA4_POOL_MANAGER.watchdog_tick()
 
 
 threading.Thread(target=_background_supervisor, daemon=True).start()
@@ -2352,7 +3056,14 @@ with gr.Blocks(title="Mini-Engine Primary — Qwen3.5-4B + FLUX.2-klein-4B-Q8_0 
     coder_btn.click(fn=run_coder_inference, inputs=api_in, outputs=api_out, api_name="coder_chat")
     embed_btn.click(fn=run_embed_inference, inputs=api_in, outputs=api_out, api_name="embed_text")
 
-demo.queue(default_concurrency_limit=MAX_TOTAL_WORKERS, max_size=256)
+    with gr.Row():
+        gemma4_health_btn = gr.Button("Segerak Cache Gemma 4 E2B", variant="secondary")
+        gemma4_chat_btn = gr.Button("Gemma 4 E2B (4 Mod / MTP)", variant="secondary")
+
+    gemma4_health_btn.click(fn=hydrate_gemma4_cache, outputs=api_out, api_name="gemma4_health")
+    gemma4_chat_btn.click(fn=run_gemma4_inference, inputs=api_in, outputs=api_out, api_name="gemma4_chat")
+
+demo.queue(default_concurrency_limit=MAX_TOTAL_WORKERS + MAX_GEMMA4_CONCURRENT, max_size=256)
 
 # [PENANDA FUNGSI: MOUNT_COHERE_PROXY_FASTAPI]
 demo.launch(server_name="0.0.0.0", server_port=7860, prevent_thread_lock=True, ssr_mode=False)
