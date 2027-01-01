@@ -32,6 +32,15 @@
 #      p=5 avg 15.66/agg 49.53 (q=11.96s). Tetapan produksi: MAX_GEMMA4_CONCURRENT=3, queue=40.
 # [12] CADANGAN     : MODEL PRODUKSI UTAMA (BM bersih, 100% OCR PASS, tiada looping).
 #      Had token disyorkan: no_thinking >= 1024 | thinking >= 2500-5000 (lalai ujian: 3072).
+#
+# UJIAN PENGESAHAN TUNING (gemma4_tuning_check_20270101_194237.json, max_concurrent=3):
+# [13] TUNGGAL (QAT): chat_rasmi G4_OFFICIAL (mtp=off) 67.89 tok/s (out=123, 4.24s, 18.35 GB) |
+#      koding_python G4_KODING_LAJU (mtp=on, acc 56.4%) 82.10 tok/s (out=909, 15.04s, 20.02 GB) |
+#      koding_web G4_KODING_LAJU (mtp=on, acc 56.2%) 89.68 tok/s (out=1564, 18.35s, 20.04 GB).
+# [14] PARALLEL 3/5 : (G4_SOAL_JAWAB, max=1024, RAM 23.42-23.44 GB, semua 8/8 OK)
+#      p=3: wall 15.13s | out=787 | avg 31.31 tok/s | agg 52.02 tok/s |
+#      p=5: wall 23.25s | out=1277 | avg 23.07 tok/s | agg 54.92 tok/s
+#      (p5_#4 26.27 tok/s & p5_#5 28.76 tok/s masuk terus selepas slot #2 & #1 bebas).
 # ==============================================================================
 
 from __future__ import annotations
