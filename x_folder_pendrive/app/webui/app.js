@@ -567,7 +567,7 @@ async function openWorkspaceFilePreview(relPath) {
     $("previewFileTitle").textContent = data.rel_path;
     const kb = (data.size_bytes / 1024).toFixed(1);
     $("previewFileMeta").textContent = `${kb} KB` + (data.truncated ? " (Dipaparkan 256KB pertama)" : "");
-    $("previewRawBox").textContent = data.content;
+    renderCodeMirror6Preview($("previewRawBox"), data.content || "", data.rel_path || data.name || "", data.size_bytes || 0);
 
     const btnHtml = $("btnTabHtml");
     const btnRaw = $("btnTabRaw");
@@ -609,6 +609,190 @@ async function openWorkspaceFilePreview(relPath) {
   }
 }
 
+/** @type {Set<string>} */
+const wsExpandedDirs = new Set();
+/** @type {any[]} */
+let wsLastTreeItems = [];
+/** @type {string | null} */
+let wsLastRootPath = null;
+/** @type {string | null} */
+let wsSelectedRelPath = null;
+
+/**
+ * @param {string} wsPath
+ * @param {string} relPath
+ * @returns {string}
+ */
+function joinFullWorkspacePath(wsPath, relPath) {
+  const base = String(wsPath || "").replace(/[\\/]+$/, "");
+  const isWin = /^[a-zA-Z]:/.test(base) || base.includes("\\");
+  const cleanRel = String(relPath || "").replace(/^[\\/]+/, "");
+  if (!cleanRel) return base;
+  return isWin
+    ? `${base}\\${cleanRel.replace(/\//g, "\\")}`
+    : `${base}/${cleanRel.replace(/\\/g, "/")}`;
+}
+
+/**
+ * @param {string} text
+ * @param {string} toastMsg
+ */
+async function copyTextWithToast(text, toastMsg) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    if (typeof showVscodeToast === "function") showVscodeToast(toastMsg);
+  } catch (_) {
+    if (typeof showVscodeToast === "function") showVscodeToast("Gagal menyalin ke papan keratan.");
+  }
+}
+
+/**
+ * @param {string} name
+ * @param {string} type
+ * @returns {{label: string, cls: string}}
+ */
+function getTreeFileIcon(name, type) {
+  if (type === "dir") return { label: "▸", cls: "ico-dir" };
+  const low = String(name || "").toLowerCase();
+  if (low.endsWith(".html") || low.endsWith(".htm")) return { label: "<>", cls: "ico-html" };
+  if (low.endsWith(".css")) return { label: "#", cls: "ico-css" };
+  if (low.endsWith(".js") || low.endsWith(".mjs")) return { label: "JS", cls: "ico-js" };
+  if (low.endsWith(".py")) return { label: "PY", cls: "ico-py" };
+  if (low.endsWith(".json")) return { label: "{}", cls: "ico-json" };
+  if (low.endsWith(".md") || low.endsWith(".txt")) return { label: "MD", cls: "ico-md" };
+  if (/\.(png|jpg|jpeg|webp|gif|svg)$/.test(low)) return { label: "IMG", cls: "ico-img" };
+  return { label: "·", cls: "ico-file" };
+}
+
+/**
+ * @param {string} relPath
+ * @param {string} type
+ */
+function addItemToChatPrompt(relPath, type) {
+  const cur = $("promptInput").value;
+  const refTag = `@${relPath} `;
+  $("promptInput").value = cur
+    ? `${cur} ${refTag}`
+    : (type === "dir" ? `Sila semak folder ${refTag}` : `Sila semak fail ${refTag}`);
+  $("promptInput").focus();
+}
+
+/** @param {string} relDir */
+function openFolderInTerminal(relDir) {
+  const modal = document.getElementById("userTerminalModal");
+  const inp = /** @type {HTMLInputElement | null} */ (document.getElementById("userTerminalInput"));
+  const sel = /** @type {HTMLSelectElement | null} */ (document.getElementById("termShellSelect"));
+  if (!modal) return;
+  modal.classList.remove("hidden");
+  if (typeof /** @type {any} */ (window).__syncTermShellUI === "function") {
+    /** @type {any} */ (window).__syncTermShellUI();
+  }
+  if (inp) {
+    if (relDir) {
+      const isBash = sel && sel.value === "bash";
+      inp.value = isBash ? `cd "${relDir}" && ls -la` : `cd "${relDir}" && ls`;
+    }
+    inp.focus();
+  }
+}
+
+function hideWsContextMenu() {
+  const menu = document.getElementById("wsContextMenu");
+  if (menu) menu.classList.add("hidden");
+}
+
+/**
+ * @param {number} x
+ * @param {number} y
+ * @param {any} item
+ * @param {string} wsPath
+ */
+function showWsContextMenu(x, y, item, wsPath) {
+  const menu = document.getElementById("wsContextMenu");
+  if (!menu) return;
+  const fullPath = joinFullWorkspacePath(wsPath, item.rel_path);
+  const relDir = item.type === "dir"
+    ? item.rel_path
+    : (item.rel_path.includes("/") ? item.rel_path.slice(0, item.rel_path.lastIndexOf("/")) : "");
+
+  /** @type {Array<{sep?: boolean, label?: string, kbd?: string, action?: () => void}>} */
+  const actions = [];
+  if (item.type === "dir") {
+    const isOpen = wsExpandedDirs.has(item.rel_path);
+    actions.push({
+      label: isOpen ? "Tutup Folder" : "Buka Folder",
+      action: () => {
+        if (isOpen) wsExpandedDirs.delete(item.rel_path);
+        else wsExpandedDirs.add(item.rel_path);
+        renderWorkspaceTree(wsLastTreeItems, wsLastRootPath);
+      },
+    });
+  } else {
+    actions.push({
+      label: "Pratonton Fail",
+      action: () => openWorkspaceFilePreview(item.rel_path),
+    });
+  }
+  actions.push({
+    label: item.type === "dir" ? "Rujuk Folder di Chat (@)" : "Rujuk Fail di Chat (@)",
+    action: () => addItemToChatPrompt(item.rel_path, item.type),
+  });
+  actions.push({
+    label: "Buka di Terminal",
+    action: () => openFolderInTerminal(relDir),
+  });
+  actions.push({ sep: true });
+  actions.push({
+    label: "Copy Path",
+    kbd: "Shift+Alt+C",
+    action: () => copyTextWithToast(fullPath, `Disalin: ${fullPath}`),
+  });
+  actions.push({
+    label: "Copy Relative Path",
+    kbd: "Relatif",
+    action: () => copyTextWithToast(item.rel_path, `Disalin relatif: ${item.rel_path}`),
+  });
+
+  menu.innerHTML = "";
+  actions.forEach((act) => {
+    if (act.sep) {
+      const sep = document.createElement("div");
+      sep.className = "ws-ctx-sep";
+      menu.appendChild(sep);
+      return;
+    }
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ws-ctx-item";
+    btn.innerHTML = `<span>${escapeHtml(act.label || "")}</span>${act.kbd ? `<span class="ws-ctx-kbd">${escapeHtml(act.kbd)}</span>` : ""}`;
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      hideWsContextMenu();
+      if (act.action) act.action();
+    });
+    menu.appendChild(btn);
+  });
+
+  menu.classList.remove("hidden");
+  const mw = menu.offsetWidth || 220;
+  const mh = menu.offsetHeight || 180;
+  const left = Math.min(x, window.innerWidth - mw - 8);
+  const top = Math.min(y, window.innerHeight - mh - 8);
+  menu.style.left = `${Math.max(8, left)}px`;
+  menu.style.top = `${Math.max(8, top)}px`;
+}
+
 /**
  * @param {any[]} treeItems
  * @param {string | null} wsPath
@@ -617,53 +801,143 @@ function renderWorkspaceTree(treeItems, wsPath) {
   const box = $("wsTreeList");
   const st = $("wsTreeStatus");
   box.innerHTML = "";
+
+  if (wsPath !== wsLastRootPath) {
+    wsExpandedDirs.clear();
+    wsSelectedRelPath = null;
+    const fReset = /** @type {HTMLInputElement | null} */ (document.getElementById("wsTreeFilter"));
+    if (fReset && fReset.value) fReset.value = "";
+  }
+  wsLastTreeItems = Array.isArray(treeItems) ? treeItems : [];
+  wsLastRootPath = wsPath || null;
+
   if (!wsPath) {
     st.textContent = "Tiada folder dibuka (Pendrive dikunci).";
     return;
   }
-  st.textContent = `Aktif: ${wsPath} (${treeItems.length} item)`;
-  treeItems.forEach((item) => {
+
+  const filterEl = /** @type {HTMLInputElement | null} */ (document.getElementById("wsTreeFilter"));
+  const filterQ = filterEl ? filterEl.value.trim().toLowerCase() : "";
+
+  /** @param {string} rel */
+  const isVisibleInTree = (rel) => {
+    if (filterQ) return true;
+    const parts = rel.split("/");
+    if (parts.length <= 1) return true;
+    let acc = "";
+    for (let i = 0; i < parts.length - 1; i++) {
+      acc = acc ? `${acc}/${parts[i]}` : parts[i];
+      if (!wsExpandedDirs.has(acc)) return false;
+    }
+    return true;
+  };
+
+  const filtered = wsLastTreeItems.filter((item) => {
+    if (filterQ) {
+      return String(item.rel_path || "").toLowerCase().includes(filterQ)
+        || String(item.name || "").toLowerCase().includes(filterQ);
+    }
+    return isVisibleInTree(String(item.rel_path || ""));
+  });
+
+  st.textContent = filterQ
+    ? `Tapis: ${filtered.length} / ${wsLastTreeItems.length} item`
+    : `Aktif: ${wsPath} (${wsLastTreeItems.length} item)`;
+
+  filtered.forEach((item) => {
     const div = document.createElement("div");
-    div.className = `tree-item ${item.type}`;
-    const indent = "&nbsp;".repeat(Math.max(0, (item.depth - 1) * 3));
-    const icon = item.type === "dir" ? "[DIR]" : "";
+    const isDir = item.type === "dir";
+    const isOpen = isDir && (Boolean(filterQ) || wsExpandedDirs.has(item.rel_path));
+    div.className = `tree-item ${item.type}` + (wsSelectedRelPath === item.rel_path ? " is-selected" : "");
+    const depthPx = Math.max(0, (Number(item.depth || 1) - 1) * 14);
+    const ico = getTreeFileIcon(item.name, item.type);
     const size = item.type === "file" ? `${item.size_kb}KB` : "";
 
     div.innerHTML = `
-      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${indent}${icon} ${escapeHtml(item.name)}</span>
-      <span style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
-        <span class="muted">${size}</span>
-        <button type="button" class="tree-ref-btn" title="Masukkan @${escapeHtml(item.rel_path)} ke dalam kotak arahan">@</button>
+      <span class="tree-main" style="padding-left:${depthPx}px;">
+        <span class="tree-chev">${isDir ? (isOpen ? "▾" : "▸") : ""}</span>
+        <span class="tree-ico ${ico.cls}">${isDir ? (isOpen ? "📂" : "📁") : escapeHtml(ico.label)}</span>
+        <span class="tree-name">${escapeHtml(item.name)}</span>
+      </span>
+      <span class="tree-actions">
+        <span class="tree-size">${size}</span>
+        <button type="button" class="tree-ref-btn" title="Rujuk @${escapeHtml(item.rel_path)} di prompt">@</button>
+        <button type="button" class="tree-more-btn" title="Menu tindakan (Klik kanan)">&#8943;</button>
       </span>
     `;
-    div.title = item.type === "file"
-      ? "Klik untuk pratonton kandungan fail (atau klik @ untuk rujuk di prompt)"
-      : "Klik @ untuk rujuk folder ini di prompt";
+    div.title = isDir
+      ? `${item.rel_path} — Klik untuk buka/tutup · Klik kanan untuk Copy Path / Terminal`
+      : `${item.rel_path} — Klik untuk pratonton · Klik kanan untuk Copy Path / @Chat`;
 
     const refBtn = div.querySelector(".tree-ref-btn");
     if (refBtn) {
       refBtn.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        const cur = $("promptInput").value;
-        const refTag = `@${item.rel_path} `;
-        $("promptInput").value = cur ? `${cur} ${refTag}` : `Sila semak fail ${refTag}`;
-        $("promptInput").focus();
+        addItemToChatPrompt(item.rel_path, item.type);
       });
     }
 
+    const moreBtn = div.querySelector(".tree-more-btn");
+    if (moreBtn) {
+      moreBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        wsSelectedRelPath = item.rel_path;
+        const rect = moreBtn.getBoundingClientRect();
+        showWsContextMenu(rect.left - 140, rect.bottom + 4, item, wsPath);
+      });
+    }
+
+    div.addEventListener("contextmenu", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      wsSelectedRelPath = item.rel_path;
+      showWsContextMenu(ev.clientX, ev.clientY, item, wsPath);
+    });
+
     div.addEventListener("click", () => {
-      if (item.type === "file") {
-        openWorkspaceFilePreview(item.rel_path);
+      wsSelectedRelPath = item.rel_path;
+      if (isDir) {
+        if (wsExpandedDirs.has(item.rel_path)) wsExpandedDirs.delete(item.rel_path);
+        else wsExpandedDirs.add(item.rel_path);
+        renderWorkspaceTree(wsLastTreeItems, wsLastRootPath);
       } else {
-        const cur = $("promptInput").value;
-        const refTag = `@${item.rel_path} `;
-        $("promptInput").value = cur ? `${cur} ${refTag}` : `Sila semak folder ${refTag}`;
-        $("promptInput").focus();
+        openWorkspaceFilePreview(item.rel_path);
+        renderWorkspaceTree(wsLastTreeItems, wsLastRootPath);
       }
     });
     box.appendChild(div);
   });
 }
+
+(function initWsTreeControls() {
+  function bind() {
+    const filterEl = /** @type {HTMLInputElement | null} */ (document.getElementById("wsTreeFilter"));
+    const btnExp = document.getElementById("btnExpandAllDirs");
+    const btnCol = document.getElementById("btnCollapseAllDirs");
+    if (filterEl) {
+      filterEl.value = "";
+      filterEl.addEventListener("input", () => {
+        if (wsLastRootPath) renderWorkspaceTree(wsLastTreeItems, wsLastRootPath);
+      });
+    }
+    if (btnExp) {
+      btnExp.addEventListener("click", () => {
+        wsLastTreeItems.forEach((it) => { if (it.type === "dir") wsExpandedDirs.add(it.rel_path); });
+        if (wsLastRootPath) renderWorkspaceTree(wsLastTreeItems, wsLastRootPath);
+      });
+    }
+    if (btnCol) {
+      btnCol.addEventListener("click", () => {
+        wsExpandedDirs.clear();
+        if (wsLastRootPath) renderWorkspaceTree(wsLastTreeItems, wsLastRootPath);
+      });
+    }
+    document.addEventListener("click", () => hideWsContextMenu());
+    window.addEventListener("scroll", () => hideWsContextMenu(), true);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bind);
+  else bind();
+})();
 
 /** @param {string} rawPath */
 async function selectWorkspacePath(rawPath) {
@@ -1153,10 +1427,11 @@ function appendMessage(role, text, meta = "", thought = "", imgList = [], extraO
   }
   html += `<div class="msg-body">${role === "assistant" && !extraOpts.isPlaceholder ? formatMessageWithCodeCopy(text) : escapeHtml(text)}</div>`;
 
-  if (extraOpts.showSwitchToAct && typeof /** @type {any} */ (window).__capturePlanTodos === "function") {
+  const hasPlanTodoList = /(?:^|\n)\s*[-*]\s*\[[ xX]\]\s+/.test(text || "");
+  if (extraOpts.showSwitchToAct && hasPlanTodoList && typeof /** @type {any} */ (window).__capturePlanTodos === "function") {
     try { /** @type {any} */ (window).__capturePlanTodos(text || ""); } catch (_) {}
   }
-  if (extraOpts.showSwitchToAct) {
+  if (extraOpts.showSwitchToAct && hasPlanTodoList) {
     html += `
       <div class="plan-switch-bar">
         <span class="muted">Pelan selesai. Setuju untuk laksana perubahan fail?</span>
@@ -2801,11 +3076,35 @@ document.addEventListener("DOMContentLoaded", async () => {
     out.scrollTop = out.scrollHeight;
   }
 
+  /** @returns {"pwsh" | "bash"} */
+  function getActiveTermShell() {
+    const sel = /** @type {HTMLSelectElement | null} */ (document.getElementById("termShellSelect"));
+    return sel && sel.value === "bash" ? "bash" : "pwsh";
+  }
+
+  function syncShellPromptUI() {
+    const sh = getActiveTermShell();
+    const promptEl = document.getElementById("termPromptSymbol");
+    const inp = /** @type {HTMLInputElement | null} */ (document.getElementById("userTerminalInput"));
+    if (promptEl) {
+      promptEl.textContent = sh === "bash" ? "$" : "PS>";
+      promptEl.style.color = sh === "bash" ? "#4ec9b0" : "#4fc1ff";
+    }
+    if (inp) {
+      inp.placeholder = sh === "bash"
+        ? "Contoh: ls -la  |  pwd  |  python --version  |  grep -rn foo ."
+        : "Contoh: ls  |  python --version  |  node --check script.js";
+    }
+  }
+
   function clearNewTerminal() {
     const out = document.getElementById("userTerminalOut");
     const badge = document.getElementById("termShellBadge");
-    if (out) out.textContent = "Sesi New Terminal (PowerShell 7) dimulakan. Maks 2000 baris.";
-    if (badge) badge.textContent = "Siap · Maks 2000 baris";
+    const sh = getActiveTermShell();
+    const label = sh === "bash" ? "Bash (sh/bash)" : "PowerShell 7 (pwsh)";
+    if (out) out.textContent = `Sesi New Terminal (${label}) dimulakan. Maks 2000 baris.`;
+    if (badge) badge.textContent = `${sh} · Siap · Maks 2000 baris`;
+    syncShellPromptUI();
     const inp = /** @type {HTMLInputElement | null} */ (document.getElementById("userTerminalInput"));
     if (inp) inp.focus();
   }
@@ -2814,25 +3113,31 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (running) return;
     const inp = /** @type {HTMLInputElement | null} */ (document.getElementById("userTerminalInput"));
     const badge = document.getElementById("termShellBadge");
-    const wsEl = /** @type {HTMLInputElement | HTMLSelectElement | null} */ (
-      document.getElementById("workspacePathInput") || document.getElementById("workspaceSelect")
-    );
+    const wsInputEl = /** @type {HTMLInputElement | null} */ (document.getElementById("wsPathInput"));
+    const wsHistEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("wsHistorySelect"));
     const cmd = inp ? inp.value.trim() : "";
     if (!cmd) return;
-    const ws = wsEl ? wsEl.value.trim() : "";
+    const ws = String(
+      (wsInputEl ? wsInputEl.value.trim() : "") ||
+      (typeof state !== "undefined" && state.activeWorkspace) ||
+      (typeof wsLastRootPath !== "undefined" && wsLastRootPath) ||
+      (wsHistEl ? wsHistEl.value.trim() : "") ||
+      ""
+    ).trim();
+    const sh = getActiveTermShell();
 
     history.push(cmd);
     histIdx = history.length;
     if (inp) inp.value = "";
-    appendTerm(`\nPS> ${cmd}`);
+    appendTerm(`\n${sh === "bash" ? "$" : "PS>"} ${cmd}`);
     running = true;
-    if (badge) badge.textContent = "Menjalankan...";
+    if (badge) badge.textContent = `Menjalankan (${sh})...`;
 
     try {
       const res = await fetch("/api/terminal/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workspace_path: ws, command: cmd, timeout_sec: 45 }),
+        body: JSON.stringify({ workspace_path: ws, command: cmd, shell: sh, timeout_sec: 45 }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -2861,9 +3166,21 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (btnOpen && modal) {
       btnOpen.addEventListener("click", () => {
         modal.classList.remove("hidden");
+        syncShellPromptUI();
         if (inp) inp.focus();
       });
     }
+    const shellSel = /** @type {HTMLSelectElement | null} */ (document.getElementById("termShellSelect"));
+    if (shellSel) {
+      shellSel.addEventListener("change", () => {
+        syncShellPromptUI();
+        const sh = getActiveTermShell();
+        appendTerm(`\n[SHELL DITUKAR KE: ${sh === "bash" ? "Bash (sh/bash)" : "PowerShell 7 (pwsh)"}]`);
+        if (inp) inp.focus();
+      });
+    }
+    /** @type {any} */ (window).__syncTermShellUI = syncShellPromptUI;
+    syncShellPromptUI();
     if (btnClose && modal) {
       btnClose.addEventListener("click", () => modal.classList.add("hidden"));
     }
@@ -2931,3 +3248,340 @@ document.addEventListener("DOMContentLoaded", async () => {
     bind();
   }
 })();
+
+
+// === SESI 1: KAD PANEL KIRI COLLAPSIBLE, TOAST & PINTASAN VS CODE ===
+/** @param {string} msg */
+function showVscodeToast(msg) {
+  const el = document.getElementById("vscodeToast");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  clearTimeout(/** @type {any} */ (window).__vscodeToastTimer);
+  /** @type {any} */ (window).__vscodeToastTimer = setTimeout(() => {
+    el.classList.add("hidden");
+  }, 1900);
+}
+
+(function initVscodeLayoutAndShortcuts() {
+  const STORE_KEY = "ai_pocket_collapsed_cards_v1";
+
+  function loadCollapsedMap() {
+    try {
+      return JSON.parse(localStorage.getItem(STORE_KEY) || "{}") || {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /** @param {Record<string, boolean>} map */
+  function saveCollapsedMap(map) {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function bind() {
+    const saved = loadCollapsedMap();
+    document.querySelectorAll(".collapsible-card").forEach((card) => {
+      const cid = card.getAttribute("data-card-id") || "";
+      if (cid && saved[cid]) card.classList.add("is-collapsed");
+      const title = card.querySelector(".card-toggle-title");
+      if (!title) return;
+      title.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const collapsed = card.classList.toggle("is-collapsed");
+        if (cid) {
+          const cur = loadCollapsedMap();
+          cur[cid] = collapsed;
+          saveCollapsedMap(cur);
+        }
+      });
+    });
+
+    document.addEventListener("keydown", (ev) => {
+      // Ctrl+B: Sorok / Buka Panel Kiri (gaya VS Code)
+      if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "b") {
+        const tag = (document.activeElement && document.activeElement.tagName || "").toLowerCase();
+        if (tag !== "input" && tag !== "textarea") {
+          ev.preventDefault();
+          const btnL = document.getElementById("btnToggleLeftPane");
+          if (btnL) btnL.click();
+        }
+      }
+      // Ctrl+` : Buka / Tutup Terminal (gaya VS Code)
+      if ((ev.ctrlKey || ev.metaKey) && ev.key === "`") {
+        ev.preventDefault();
+        const modal = document.getElementById("userTerminalModal");
+        if (modal) {
+          const willOpen = modal.classList.contains("hidden");
+          modal.classList.toggle("hidden");
+          if (willOpen) {
+            if (typeof /** @type {any} */ (window).__syncTermShellUI === "function") {
+              /** @type {any} */ (window).__syncTermShellUI();
+            }
+            const inp = document.getElementById("userTerminalInput");
+            if (inp) inp.focus();
+          }
+        }
+      }
+      // Escape: Tutup modal atau menu konteks terbuka
+      if (ev.key === "Escape") {
+        const ctxMenu = document.getElementById("wsContextMenu");
+        if (ctxMenu && !ctxMenu.classList.contains("hidden")) {
+          ctxMenu.classList.add("hidden");
+          return;
+        }
+        ["userTerminalModal", "filePreviewModal", "stagingModal", "folderModal", "docsModal", "diagModal", "customPromptModal", "mcpModal"].forEach((mid) => {
+          const m = document.getElementById(mid);
+          if (m && !m.classList.contains("hidden")) m.classList.add("hidden");
+        });
+      }
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bind);
+  } else {
+    bind();
+  }
+})();
+
+// === SESI 3: ENJIN PAPARAN KOD GAYA CODEMIRROR 6 (100% OFFLINE) ===
+/** @param {string} fileName */
+function detectCm6Lang(fileName) {
+  const low = String(fileName || "").toLowerCase();
+  if (low.endsWith(".py")) return { id: "python", label: "Python" };
+  if (low.endsWith(".js") || low.endsWith(".mjs") || low.endsWith(".cjs") || low.endsWith(".ts")) return { id: "js", label: "JavaScript" };
+  if (low.endsWith(".html") || low.endsWith(".htm") || low.endsWith(".svg") || low.endsWith(".xml")) return { id: "html", label: "HTML" };
+  if (low.endsWith(".css")) return { id: "css", label: "CSS" };
+  if (low.endsWith(".json")) return { id: "json", label: "JSON" };
+  if (low.endsWith(".sh") || low.endsWith(".bash") || low.endsWith(".ps1") || low.endsWith(".bat")) return { id: "shell", label: "Shell / Script" };
+  if (low.endsWith(".md")) return { id: "md", label: "Markdown" };
+  return { id: "plain", label: "Plain Text" };
+}
+
+/**
+ * @param {string} lineText
+ * @param {string} langId
+ * @returns {string}
+ */
+function highlightCm6Line(lineText, langId) {
+  const esc = escapeHtml(lineText);
+  if (!esc || langId === "plain") return esc || " ";
+
+  if (langId === "json") {
+    return esc.replace(
+      /(&quot;(?:\\.|[^&]|&(?!quot;))*?&quot;)(\s*:)?|\b(true|false|null)\b|\b(-?\d+(?:\.\d+)?)\b/g,
+      (m, strTok, colon, boolTok, numTok) => {
+        if (strTok && colon) return `<span class="tok-prop">${strTok}</span>${colon}`;
+        if (strTok) return `<span class="tok-str">${strTok}</span>`;
+        if (boolTok) return `<span class="tok-kw">${boolTok}</span>`;
+        if (numTok) return `<span class="tok-num">${numTok}</span>`;
+        return m;
+      }
+    );
+  }
+
+  if (langId === "html") {
+    return esc.replace(
+      /(&lt;!--.*?--&gt;)|(&lt;\/?[a-zA-Z0-9_-]+)|(\/?&gt;)|(\s[a-zA-Z0-9_:-]+)(=)(&quot;[^"]*?&quot;|&#39;[^']*?&#39;)/g,
+      (m, cmt, tagOpen, tagClose, attr, eq, val) => {
+        if (cmt) return `<span class="tok-cmt">${cmt}</span>`;
+        if (tagOpen) return `<span class="tok-tag">${tagOpen}</span>`;
+        if (tagClose) return `<span class="tok-tag">${tagClose}</span>`;
+        if (attr) return `<span class="tok-attr">${attr}</span>${eq}<span class="tok-str">${val}</span>`;
+        return m;
+      }
+    );
+  }
+
+  if (langId === "css") {
+    return esc.replace(
+      /(\/\*.*?\*\/)|([a-zA-Z-]+)(\s*:)|(\b\d+(?:\.\d+)?(?:px|rem|em|%|vh|vw|s|ms)?\b)|(#[0-9a-fA-F]{3,8}\b)/g,
+      (m, cmt, prop, colon, num, hex) => {
+        if (cmt) return `<span class="tok-cmt">${cmt}</span>`;
+        if (prop) return `<span class="tok-prop">${prop}</span>${colon}`;
+        if (num) return `<span class="tok-num">${num}</span>`;
+        if (hex) return `<span class="tok-str">${hex}</span>`;
+        return m;
+      }
+    );
+  }
+
+  if (langId === "python") {
+    return esc.replace(
+      /(#.*$)|(&quot;(?:\\.|[^&]|&(?!quot;))*?&quot;|&#39;(?:\\.|[^&]|&(?!#39;))*?&#39;)|\b(def|class|return|import|from|as|if|elif|else|for|while|try|except|finally|with|async|await|yield|pass|break|continue|True|False|None|and|or|not|in|is|raise|assert|lambda)\b|\b(\d+(?:\.\d+)?)\b/g,
+      (m, cmt, strTok, kw, num) => {
+        if (cmt) return `<span class="tok-cmt">${cmt}</span>`;
+        if (strTok) return `<span class="tok-str">${strTok}</span>`;
+        if (kw) return `<span class="tok-kw">${kw}</span>`;
+        if (num) return `<span class="tok-num">${num}</span>`;
+        return m;
+      }
+    );
+  }
+
+  if (langId === "js") {
+    return esc.replace(
+      /(\/\/.*$)|(&quot;(?:\\.|[^&]|&(?!quot;))*?&quot;|&#39;(?:\\.|[^&]|&(?!#39;))*?&#39;|`[^`]*`)|\b(const|let|var|function|async|await|return|if|else|for|while|switch|case|break|continue|try|catch|finally|throw|new|class|extends|import|export|default|true|false|null|undefined|typeof)\b|\b(\d+(?:\.\d+)?)\b/g,
+      (m, cmt, strTok, kw, num) => {
+        if (cmt) return `<span class="tok-cmt">${cmt}</span>`;
+        if (strTok) return `<span class="tok-str">${strTok}</span>`;
+        if (kw) return `<span class="tok-kw">${kw}</span>`;
+        if (num) return `<span class="tok-num">${num}</span>`;
+        return m;
+      }
+    );
+  }
+
+  if (langId === "shell") {
+    return esc.replace(
+      /(#.*$)|(&quot;[^"]*?&quot;|&#39;[^']*?&#39;)|\b(if|then|else|fi|for|do|done|echo|cd|export|set|exit|function|return)\b/g,
+      (m, cmt, strTok, kw) => {
+        if (cmt) return `<span class="tok-cmt">${cmt}</span>`;
+        if (strTok) return `<span class="tok-str">${strTok}</span>`;
+        if (kw) return `<span class="tok-kw">${kw}</span>`;
+        return m;
+      }
+    );
+  }
+
+  if (langId === "md") {
+    if (/^\s*#{1,6}\s/.test(lineText)) return `<span class="tok-fn">${esc}</span>`;
+    return esc.replace(/(`[^`]+`)/g, '<span class="tok-str">$1</span>');
+  }
+
+  return esc;
+}
+
+/**
+ * @param {HTMLElement} container
+ * @param {string} content
+ * @param {string} fileName
+ * @param {number} sizeBytes
+ */
+function renderCodeMirror6Preview(container, content, fileName, sizeBytes) {
+  if (!container) return;
+  const lang = detectCm6Lang(fileName);
+  const rawLines = String(content || "").replace(/\r\n/g, "\n").split("\n");
+  const totalLines = rawLines.length;
+  const kb = (Number(sizeBytes || 0) / 1024).toFixed(1);
+
+  container.innerHTML = `
+    <div class="cm6-toolbar">
+      <div class="cm6-find-wrap">
+        <input type="text" class="cm6-find-input" placeholder="Cari dalam fail... (Enter = seterusnya)" />
+        <span class="cm6-find-count">0 / 0</span>
+        <button type="button" class="btn-mini cm6-prev-btn" title="Padanan sebelumnya">&uarr;</button>
+        <button type="button" class="btn-mini cm6-next-btn" title="Padanan seterusnya">&darr;</button>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button type="button" class="btn-mini cm6-wrap-btn" title="Tukar balutan baris (Word Wrap)">Wrap: OFF</button>
+      </div>
+    </div>
+    <div class="cm6-scroller">
+      <div class="cm6-lines"></div>
+    </div>
+    <div class="cm6-statusbar">
+      <div class="cm6-status-group">
+        <span class="cm6-st-ln">Ln 1</span>
+        <span>${totalLines} baris</span>
+        <span>${kb} KB</span>
+      </div>
+      <div class="cm6-status-group">
+        <span>UTF-8</span>
+        <span>${escapeHtml(lang.label)}</span>
+      </div>
+    </div>
+  `;
+
+  const linesBox = container.querySelector(".cm6-lines");
+  const stLn = container.querySelector(".cm6-st-ln");
+  const findInp = /** @type {HTMLInputElement | null} */ (container.querySelector(".cm6-find-input"));
+  const findCnt = container.querySelector(".cm6-find-count");
+  const prevBtn = container.querySelector(".cm6-prev-btn");
+  const nextBtn = container.querySelector(".cm6-next-btn");
+  const wrapBtn = container.querySelector(".cm6-wrap-btn");
+  if (!linesBox) return;
+
+  const frag = document.createDocumentFragment();
+  /** @type {HTMLElement[]} */
+  const rowEls = [];
+  rawLines.forEach((ln, idx) => {
+    const row = document.createElement("div");
+    row.className = idx === 0 ? "cm6-line is-active" : "cm6-line";
+    row.dataset.line = String(idx + 1);
+    const gutter = document.createElement("span");
+    gutter.className = "cm6-gutter";
+    gutter.textContent = String(idx + 1);
+    const code = document.createElement("span");
+    code.className = "cm6-code";
+    code.innerHTML = highlightCm6Line(ln, lang.id);
+    row.appendChild(gutter);
+    row.appendChild(code);
+    row.addEventListener("click", () => {
+      rowEls.forEach((r) => r.classList.remove("is-active"));
+      row.classList.add("is-active");
+      if (stLn) stLn.textContent = `Ln ${idx + 1}`;
+    });
+    rowEls.push(row);
+    frag.appendChild(row);
+  });
+  linesBox.appendChild(frag);
+
+  /** @type {number[]} */
+  let hitIndices = [];
+  let curHitPos = -1;
+
+  /** @param {number} pos */
+  function focusHit(pos) {
+    rowEls.forEach((r) => r.classList.remove("is-find-cur"));
+    if (!hitIndices.length) {
+      if (findCnt) findCnt.textContent = "0 / 0";
+      return;
+    }
+    curHitPos = (pos + hitIndices.length) % hitIndices.length;
+    const rowIdx = hitIndices[curHitPos];
+    const row = rowEls[rowIdx];
+    if (row) {
+      row.classList.add("is-find-cur");
+      row.scrollIntoView({ block: "center", behavior: "smooth" });
+      if (stLn) stLn.textContent = `Ln ${rowIdx + 1}`;
+    }
+    if (findCnt) findCnt.textContent = `${curHitPos + 1} / ${hitIndices.length}`;
+  }
+
+  function runFind() {
+    const q = findInp ? findInp.value.trim().toLowerCase() : "";
+    hitIndices = [];
+    curHitPos = -1;
+    rowEls.forEach((r, i) => {
+      r.classList.remove("is-find-hit", "is-find-cur");
+      if (q && rawLines[i].toLowerCase().includes(q)) {
+        r.classList.add("is-find-hit");
+        hitIndices.push(i);
+      }
+    });
+    if (hitIndices.length) focusHit(0);
+    else if (findCnt) findCnt.textContent = "0 / 0";
+  }
+
+  if (findInp) {
+    findInp.addEventListener("input", runFind);
+    findInp.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        if (hitIndices.length) focusHit(ev.shiftKey ? curHitPos - 1 : curHitPos + 1);
+      }
+    });
+  }
+  if (prevBtn) prevBtn.addEventListener("click", () => { if (hitIndices.length) focusHit(curHitPos - 1); });
+  if (nextBtn) nextBtn.addEventListener("click", () => { if (hitIndices.length) focusHit(curHitPos + 1); });
+  if (wrapBtn) {
+    wrapBtn.addEventListener("click", () => {
+      const wrapped = container.classList.toggle("is-wrap");
+      wrapBtn.textContent = wrapped ? "Wrap: ON" : "Wrap: OFF";
+    });
+  }
+}

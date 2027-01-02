@@ -1,16 +1,16 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 :root {
-  --bg: #0b0f17;
-  --panel: #131a26;
-  --card: #192232;
-  --border: #28354d;
-  --text: #e6edf7;
-  --muted: #8fa3bf;
-  --accent: #3b82f6;
-  --accent-hover: #2563eb;
-  --ok: #10b981;
+  --bg: #141619;
+  --panel: #1b1e23;
+  --card: #22262d;
+  --border: #2f3540;
+  --text: #e5e9f0;
+  --muted: #93a1b5;
+  --accent: #3794ff;
+  --accent-hover: #1f7ae0;
+  --ok: #22c55e;
   --warn: #f59e0b;
-  --danger: #ef4444;
+  --danger: #f14c4c;
 }
 body {
   background: var(--bg);
@@ -25,8 +25,8 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 7px 12px;
-  background: var(--panel);
+  padding: 5px 10px;
+  background: #181a1f;
   border-bottom: 1px solid var(--border);
   gap: 8px;
 }
@@ -75,16 +75,16 @@ body {
 .workspace {
   flex: 1;
   display: grid;
-  grid-template-columns: 258px 1fr 245px;
-  gap: 8px;
-  padding: 7px;
+  grid-template-columns: 296px minmax(0, 1fr) 276px;
+  gap: 6px;
+  padding: 6px;
   overflow: hidden;
 }
-.workspace.hide-left { grid-template-columns: 1fr 245px; }
+.workspace.hide-left { grid-template-columns: minmax(0, 1fr) 276px; }
 .workspace.hide-left .sidebar-left { display: none; }
-.workspace.hide-right { grid-template-columns: 258px 1fr; }
+.workspace.hide-right { grid-template-columns: 296px minmax(0, 1fr); }
 .workspace.hide-right .sidebar-right { display: none; }
-.workspace.hide-left.hide-right { grid-template-columns: 1fr; }
+.workspace.hide-left.hide-right { grid-template-columns: minmax(0, 1fr); }
 .sidebar-left, .sidebar-right {
   display: flex;
   flex-direction: column;
@@ -126,7 +126,9 @@ select, input[type="number"], textarea {
   font-size: 11.5px;
 }
 input[type="range"] { width: 100%; accent-color: var(--accent); height: 14px; }
-.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; align-items: end; }
+.grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 7px; align-items: end; }
+.grid-2 > div { min-width: 0; }
+.grid-2 select, .grid-2 input { min-width: 0; max-width: 100%; }
 .checks { display: flex; flex-direction: column; gap: 2px; padding-bottom: 1px; }
 .chk { display: flex; align-items: center; gap: 5px; color: var(--text); font-size: 10.5px; margin: 2px 0; cursor: pointer; }
 .thinking-toggle { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--border); }
@@ -1224,4 +1226,349 @@ button {
 .todo-box::-webkit-scrollbar-thumb:hover, .term-console::-webkit-scrollbar-thumb:hover,
 .live-tools-box::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.5);
+}
+
+/* === SESI 1: KEMASAN GAYA VS CODE DARK+ & KAD COLLAPSIBLE === */
+.collapsible-card > .card-toggle-title,
+.collapsible-card .card-toggle-title {
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.collapsible-card .card-toggle-title:hover {
+  color: #7cc4ff;
+}
+.collapsible-card .card-chev {
+  display: inline-block;
+  width: 11px;
+  font-size: 11px;
+  transition: transform 0.14s ease;
+}
+.collapsible-card.is-collapsed .card-chev {
+  transform: rotate(-90deg);
+}
+.collapsible-card.is-collapsed > :not(:first-child) {
+  display: none !important;
+}
+.collapsible-card.is-collapsed {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.collapsible-card.is-collapsed h2 {
+  margin-bottom: 0;
+}
+.vscode-toast {
+  position: fixed;
+  right: 16px;
+  bottom: 34px;
+  z-index: 3200;
+  background: #252526;
+  color: #e5e9f0;
+  border: 1px solid var(--accent);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  padding: 7px 12px;
+  font-size: 11.5px;
+  font-weight: 500;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+/* === SESI 2: POKOK FAIL GAYA VS CODE & MENU KLIK KANAN === */
+.ws-tree-filter {
+  width: 100%;
+  margin: 4px 0 3px;
+  padding: 4px 7px;
+  font-size: 11px;
+  background: #141619 !important;
+  color: var(--text) !important;
+  -webkit-text-fill-color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+.ws-tree-filter:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 40px #141619 inset !important;
+  -webkit-text-fill-color: var(--text) !important;
+}
+.ws-tree-filter:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.tree-list {
+  gap: 1px !important;
+}
+.tree-item {
+  padding: 3px 5px;
+  border-radius: 4px;
+  background: transparent;
+  border: 1px solid transparent;
+  font-size: 11.5px;
+  line-height: 1.35;
+  user-select: none;
+}
+.tree-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: transparent;
+}
+.tree-item.is-selected {
+  background: rgba(55, 148, 255, 0.22);
+  border-color: rgba(55, 148, 255, 0.45);
+}
+.tree-main {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.tree-chev {
+  width: 12px;
+  flex-shrink: 0;
+  text-align: center;
+  color: #8b949e;
+  font-size: 11px;
+  transition: transform 0.12s ease;
+}
+.tree-ico {
+  font-size: 10px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  flex-shrink: 0;
+  min-width: 16px;
+  text-align: center;
+}
+.tree-ico.ico-dir { color: #e2b96f; }
+.tree-ico.ico-html { color: #e37933; }
+.tree-ico.ico-css { color: #4fc1ff; }
+.tree-ico.ico-js { color: #f1e05a; }
+.tree-ico.ico-py { color: #519aba; }
+.tree-ico.ico-json { color: #cbcb41; }
+.tree-ico.ico-md { color: #7ee787; }
+.tree-ico.ico-img { color: #c586c0; }
+.tree-ico.ico-file { color: #93a1b5; }
+.tree-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree-item.dir .tree-name {
+  color: #dce4ee;
+  font-weight: 500;
+}
+.tree-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.tree-size {
+  font-size: 9.5px;
+  color: var(--muted);
+}
+.tree-more-btn {
+  opacity: 0;
+  background: transparent;
+  color: #93a1b5;
+  border: 1px solid transparent;
+  padding: 0 4px;
+  font-size: 11px;
+  border-radius: 3px;
+}
+.tree-item:hover .tree-more-btn,
+.tree-item.is-selected .tree-more-btn {
+  opacity: 1;
+}
+.tree-more-btn:hover {
+  background: #2f3540;
+  color: #fff;
+}
+.ws-ctx-menu {
+  position: fixed;
+  z-index: 3100;
+  min-width: 215px;
+  background: #252526;
+  border: 1px solid #454545;
+  border-radius: 6px;
+  padding: 4px 0;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  font-size: 12px;
+  color: #cccccc;
+}
+.ws-ctx-item {
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  color: #cccccc;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 400;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.ws-ctx-item:hover {
+  background: #04395e;
+  color: #ffffff;
+}
+.ws-ctx-kbd {
+  font-size: 10px;
+  color: #858585;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.ws-ctx-item:hover .ws-ctx-kbd {
+  color: #cde7ff;
+}
+.ws-ctx-sep {
+  height: 1px;
+  background: #3c3c3c;
+  margin: 4px 0;
+}
+
+/* === SESI 3: PAPARAN KOD GAYA CODEMIRROR 6 (ONE DARK, 100% OFFLINE) === */
+.cm6-editor-shell {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 360px;
+  max-height: 70vh;
+  background: #1e2127;
+  border: 1px solid #303642;
+  border-radius: 7px;
+  overflow: hidden;
+  font-family: 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.cm6-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  background: #252931;
+  border-bottom: 1px solid #303642;
+  flex-wrap: wrap;
+}
+.cm6-find-wrap {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 180px;
+  max-width: 380px;
+}
+.cm6-find-input {
+  flex: 1;
+  background: #16181d;
+  color: #e5e9f0;
+  border: 1px solid #38404f;
+  border-radius: 4px;
+  padding: 3px 7px;
+  font-size: 11px;
+  font-family: inherit;
+}
+.cm6-find-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.cm6-find-count {
+  font-size: 10.5px;
+  color: #93a1b5;
+  min-width: 52px;
+  text-align: center;
+}
+.cm6-scroller {
+  flex: 1 1 auto;
+  overflow: auto;
+  background: #1e2127;
+  font-size: 12px;
+  line-height: 1.52;
+  padding: 4px 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.32) transparent;
+}
+.cm6-lines {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+}
+.cm6-line {
+  display: table-row;
+}
+.cm6-line:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+.cm6-line.is-active {
+  background: rgba(55, 148, 255, 0.14);
+}
+.cm6-line.is-find-hit {
+  background: rgba(234, 179, 8, 0.14);
+}
+.cm6-line.is-find-cur {
+  background: rgba(234, 179, 8, 0.28);
+}
+.cm6-gutter {
+  display: table-cell;
+  width: 1%;
+  min-width: 46px;
+  padding: 0 10px 0 8px;
+  text-align: right;
+  color: #5c6370;
+  background: #1b1e24;
+  border-right: 1px solid #2b303b;
+  user-select: none;
+  vertical-align: top;
+  font-size: 11px;
+}
+.cm6-line.is-active .cm6-gutter {
+  color: #abb2bf;
+  font-weight: 700;
+}
+.cm6-code {
+  display: table-cell;
+  padding: 0 12px;
+  color: #abb2bf;
+  white-space: pre;
+  tab-size: 2;
+}
+.cm6-editor-shell.is-wrap .cm6-code {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.cm6-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 10px;
+  background: #007acc;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.cm6-status-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+/* Token warna sintaks One Dark (CM6) */
+.tok-cmt { color: #7f848e; font-style: italic; }
+.tok-str { color: #98c379; }
+.tok-num { color: #d19a66; }
+.tok-kw { color: #c678dd; font-weight: 500; }
+.tok-fn { color: #61afef; }
+.tok-tag { color: #e06c75; }
+.tok-attr { color: #d19a66; }
+.tok-prop { color: #56b6c2; }
+.cm6-mark {
+  background: #eab308;
+  color: #111827;
+  border-radius: 2px;
+  padding: 0 1px;
 }

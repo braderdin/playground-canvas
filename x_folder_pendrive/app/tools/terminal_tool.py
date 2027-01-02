@@ -14,7 +14,9 @@ def _build_portable_env() -> Dict[str, str]:
     if os.name == "nt":
         py_win = PENDRIVE_ROOT / "runtime" / "python_win"
         pwsh_win = PENDRIVE_ROOT / "runtime" / "pwsh_win"
-        extra = [str(p) for p in (py_win, py_win / "Scripts", pwsh_win) if p.exists()]
+        bash_win = PENDRIVE_ROOT / "runtime" / "bash_win"
+        busybox_win = PENDRIVE_ROOT / "runtime" / "busybox_win"
+        extra = [str(d) for d in (py_win, py_win / "Scripts", pwsh_win, bash_win / "cmd", bash_win, busybox_win) if d.exists()]
         env["PATH"] = ";".join(extra + [env.get("PATH", "")])
         env["PYTHONUTF8"] = "1"
         env["NO_COLOR"] = "1"
@@ -41,14 +43,49 @@ def _ensure_read_only_command(cmd_str: str) -> None:
         )
 
 
-def _resolve_shell_args(cmd_str: str) -> tuple[List[str] | str, bool, str]:
-    # Pada Windows guna PowerShell 7 Portable (pwsh.exe) atau PowerShell 5.1 (elak cmd.exe); pada Linux guna bash/sh
+def _find_windows_bash() -> tuple[List[str], str] | None:
+    # Pengesanan GNU Bash 100% mudah alih daripada pendrive sahaja (tiada kebergantungan host Windows)
+    for rel in (
+        ("bash_win", "bin", "bash.exe"),
+        ("bash_win", "bash.exe"),
+        ("bash_win", "usr", "bin", "bash.exe"),
+    ):
+        cand = PENDRIVE_ROOT / "runtime" / Path(*rel)
+        if cand.exists():
+            return [str(cand), "-c"], "pendrive-bash"
+    for rel in (("bash_win", "busybox.exe"), ("busybox_win", "busybox.exe")):
+        local_bb = PENDRIVE_ROOT / "runtime" / rel[0] / rel[1]
+        if local_bb.exists():
+            return [str(local_bb), "sh", "-c"], "pendrive-busybox-sh"
+    return None
+
+
+def _resolve_shell_args(cmd_str: str, shell_pref: str = "auto") -> tuple[List[str] | str, bool, str]:
+    # Kekalkan lalai asal: Windows = PowerShell 7 Portable (pwsh.exe), Linux = bash/sh
+    pref = (shell_pref or "auto").strip().lower()
+    if pref == "bash":
+        if os.name == "nt":
+            found = _find_windows_bash()
+            if not found:
+                raise FileNotFoundError(
+                    "Bash mudah alih tidak ditemui dalam pendrive. Letakkan busybox.exe (~600 KB) di runtime/bash_win/busybox.exe, atau guna PowerShell 7."
+                )
+            prefix, label = found
+            return [*prefix, cmd_str], False, label
+        bash_bin = shutil.which("bash") or "/bin/sh"
+        return [bash_bin, "-c", cmd_str], False, Path(bash_bin).name
+
     if os.name == "nt":
         local_pwsh = PENDRIVE_ROOT / "runtime" / "pwsh_win" / "pwsh.exe"
         sys_pwsh = shutil.which("pwsh")
         ps_bin = str(local_pwsh) if local_pwsh.exists() else (sys_pwsh or "powershell.exe")
         wrapped = f"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; {cmd_str}"
         return [ps_bin, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", wrapped], False, Path(ps_bin).name
+
+    if pref == "pwsh":
+        sys_pwsh = shutil.which("pwsh")
+        if sys_pwsh:
+            return [sys_pwsh, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", cmd_str], False, "pwsh"
 
     bash_bin = shutil.which("bash") or "/bin/sh"
     return [bash_bin, "-c", cmd_str], False, Path(bash_bin).name
@@ -64,7 +101,7 @@ def _trim_tail_lines(text: str, max_lines: int = 2000, max_chars: int = 120000) 
     return clean
 
 
-def tool_run_terminal(workspace: Path, command: str, timeout_sec: int = 25, read_only: bool = False, max_lines: int = 2000) -> Dict[str, Any]:
+def tool_run_terminal(workspace: Path, command: str, timeout_sec: int = 25, read_only: bool = False, max_lines: int = 2000, shell_pref: str = "auto") -> Dict[str, Any]:
     # Menjalankan arahan terminal di dalam folder workspace menggunakan Python mudah alih & PowerShell 7/Bash
     ws = validate_workspace_dir(str(workspace))
     cmd_str = (command or "").strip()
@@ -84,7 +121,10 @@ def tool_run_terminal(workspace: Path, command: str, timeout_sec: int = 25, read
 
     t_out = max(3, min(60, int(timeout_sec)))
     env = _build_portable_env()
-    exec_args, use_shell, shell_used = _resolve_shell_args(cmd_str)
+    exec_args, use_shell, shell_used = _resolve_shell_args(cmd_str, shell_pref=shell_pref)
+    if os.name == "nt" and shell_used in ("pendrive-bash", "pendrive-busybox-sh"):
+        env["CHERE_INVOKING"] = "1"
+        env["MSYS_NO_PATHCONV"] = "1"
 
     proc = subprocess.run(
         exec_args,

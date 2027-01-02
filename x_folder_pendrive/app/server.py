@@ -1007,22 +1007,15 @@ class EngineManager:
         if mode == "plan":
             sys_text += (
                 "\n[CURRENT MODE: PLAN ONLY (READ-ONLY)]\n"
-                "- You have direct access to the active project workspace via tools: `list_dir`, `file_search`, `read_file`, `grep_search`, and read-only `run_terminal` (diagnostics/version/listing only — file writes/deletes are blocked).\n"
-                "- If the user mentions `@filename` (e.g., `@dashboard.html`), inspect it using `read_file` or read any preloaded `@filename` block below.\n"
-                "- ALLOWED TOOLS IN PLAN MODE (14 built-in, 16 with MCP Context7): `list_dir`, `file_search`, `read_file`, `grep_search`, `run_terminal` (read-only), `search_offline_docs`, `web_search`, `fetch_webpage`, `code_outline_and_check`, `inspect_workspace_image`, `manage_todo_list`, `save_verified_skill`, `read_document_markdown`, `memory_note` (+ `context7_resolve_library`, `context7_query_docs` when MCP is active).\n"
-                "- MANDATORY RESEARCH FIRST: Whenever the user asks to check online sources, offline docs, or MCP Context7 (or asks for fresh ideas/references), you MUST emit those tool calls FIRST before writing your plan. NEVER write 'Saya akan gunakan Context7/web_search...' without actually calling the tool!\n"
-                "- Do NOT stop at `web_search` snippets alone — after `web_search`, call `fetch_webpage` on 1-2 relevant URLs to read full details before finalizing your plan.\n"
-                f"- Host environment: {shell_env_note}. Plan any terminal commands to match this shell.\n"
-                "- STRICT READ-ONLY RULE: File/folder creation, edits, and deletes are BLOCKED in PLAN mode. NEVER call `mkdir`, `touch`, `rm`, `write_file`, `replace_in_file`, or `create_directory` in PLAN mode.\n"
-                "- Even if the user asks to build a website or create a new folder, do NOT try to create it now. Output your architectural plan and `- [ ] Step 1..N` To-Do checklist directly in text so the user can review and switch to ACT mode.\n"
-                "- STRICT: NEVER claim any file or folder has already been created or edited in PLAN mode.\n"
-                "- MANDATORY AUTO TO-DO OUTPUT (EVEN IF USER DID NOT ASK FOR TO-DO): Whenever you propose building, creating, fixing, editing, or improving anything, ALWAYS end your response with a clean step-by-step To-Do Checklist for ACT mode using exact Markdown checkboxes (one step per line, no nested sub-bullets inside checkboxes), e.g.:\n"
+                "- ALLOWED READ-ONLY TOOLS IN PLAN MODE (14 built-in, 16 with MCP Context7): `list_dir`, `file_search`, `read_file`, `grep_search`, `run_terminal` (read-only diagnostics/version/listing only), `search_offline_docs`, `web_search`, `fetch_webpage`, `code_outline_and_check`, `inspect_workspace_image`, `manage_todo_list`, `save_verified_skill`, `read_document_markdown`, `memory_note` (+ `context7_resolve_library`, `context7_query_docs` when MCP is active).\n"
+                f"- Host environment: {shell_env_note}. Match any terminal command to this shell.\n"
+                "- STRICT READ-ONLY RULE: File/folder creation, edits, and deletes are BLOCKED in PLAN mode. NEVER call `mkdir`, `touch`, `rm`, `write_file`, `replace_in_file`, `edit_lines`, or `create_directory`, and NEVER claim files were created/edited.\n"
+                "- SMART INTENT ROUTING (CRITICAL — FOLLOW BASED ON USER REQUEST):\n"
+                "  1) CASUAL CHAT, EXPLANATIONS, OR READ-ONLY CHECKS (no file/code changes requested): Reply naturally, clearly, and directly in the user's language. If the user asks to inspect `@filename`, list folders, search code, check docs/web, or run a read-only command (`pwd`, `python --version`, `ls`, `git status`), CALL the allowed read-only tools FIRST and report the real results. Do NOT output `- [ ] Step ...` To-Do checkboxes, do NOT print `[CURRENT MODE: ...]` in your reply, and do NOT call `manage_todo_list`.\n"
+                "  2) BUILD, CREATE, EDIT, FIX, REFACTOR, OR FEATURE IMPROVEMENT REQUESTS (requires file/code changes in ACT mode): Inspect relevant files/docs/web first using read-only tools (after `web_search`, call `fetch_webpage` on 1-2 relevant URLs; never promise to call a tool without calling it). Then present a concise implementation plan and end with a clean plain-Markdown To-Do checklist for ACT mode (one concrete file/feature step per line, max 40 steps, NEVER raw tool calls like `list_dir(...)`, NEVER inside code blocks):\n"
                 "  - [ ] Step 1: <exact action & file path>\n"
                 "  - [ ] Step 2: <exact action & file path>\n"
-                "- Keep each step actionable and specific (max 40 steps). Never skip this checklist when giving an implementation plan.\n"
-                "- FORMAT RULE: Write the `- [ ] Step 1: ...` lines as plain Markdown lines (NOT inside triple-backtick code blocks, and NOT replaced by `### Step 1:` headings) so the UI checklist captures them automatically.\n"
-                "- Do NOT call `memory_note` repeatedly in PLAN mode — inspect what you need, then output the text plan and `- [ ] Step 1..N` checklist.\n"
-                "- If `manage_todo_list` is available, save this checklist directly via `manage_todo_list`."
+                "- Only call `manage_todo_list` when outputting a real Case 2 build/edit To-Do checklist, and do NOT call `memory_note` repeatedly in PLAN mode."
             )
         elif mode == "act":
             sys_text += (
@@ -2194,8 +2187,11 @@ async def api_preview_workspace_file(rel_path: str):
 @app.post("/api/terminal/run")
 async def api_user_terminal_run(req: Dict[str, Any]) -> Dict[str, Any]:
     from app.tools.terminal_tool import tool_run_terminal
-    ws_raw = str(req.get("workspace_path") or "").strip()
+    ws_raw = str(req.get("workspace_path") or manager.active_workspace or "").strip()
     cmd = str(req.get("command") or "").strip()
+    shell_pref = str(req.get("shell") or "auto").strip().lower()
+    if shell_pref not in ("auto", "pwsh", "bash"):
+        shell_pref = "auto"
     if not ws_raw:
         raise HTTPException(status_code=400, detail="Sila pilih folder workspace dahulu.")
     if not cmd:
@@ -2203,9 +2199,10 @@ async def api_user_terminal_run(req: Dict[str, Any]) -> Dict[str, Any]:
     try:
         t_out = max(5, min(60, int(req.get("timeout_sec") or 45)))
         ws = validate_workspace_dir(ws_raw)
-        return await asyncio.to_thread(tool_run_terminal, ws, cmd, t_out, False, 2000)
+        return await asyncio.to_thread(tool_run_terminal, ws, cmd, t_out, False, 2000, shell_pref)
     except Exception as exc:
-        return {"command": cmd, "shell": "pwsh.exe", "cwd": ws_raw, "returncode": 1, "stdout": "", "stderr": str(exc)}
+        err_shell = "bash" if shell_pref == "bash" else ("pwsh.exe" if os.name == "nt" else "bash")
+        return {"command": cmd, "shell": err_shell, "cwd": ws_raw, "returncode": 1, "stdout": "", "stderr": str(exc)}
 
 
 @app.get("/api/docs/search")
