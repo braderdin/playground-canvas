@@ -1176,7 +1176,9 @@ async function refreshStatus() {
     dot.className = "dot " + (data.engine_status === "ready" ? "ready" : data.engine_status === "starting" ? "starting" : "");
 
     if (data.active_model) {
-      $("activeModelTitle").textContent = `${data.active_model.name} (${data.active_model.size_gb} GB)`;
+      $("activeModelTitle").textContent = data.active_model.is_cloud_hybrid
+        ? `⚡ ${data.active_model.name} (Cloud Hybrid • 0 MB VRAM)`
+        : `${data.active_model.name} (${data.active_model.size_gb} GB)`;
     } else {
       $("activeModelTitle").textContent = "Tiada model aktif";
     }
@@ -1222,7 +1224,9 @@ async function refreshStatus() {
 
       const sel = $("modelSelect");
       sel.innerHTML = "";
-      data.models.forEach((/** @type {any} */ m) => {
+      const localModels = data.models.filter((/** @type {any} */ m) => !m.is_cloud_hybrid);
+      const cloudModel = data.models.find((/** @type {any} */ m) => m.is_cloud_hybrid);
+      localModels.forEach((/** @type {any} */ m) => {
         const opt = document.createElement("option");
         opt.value = m.id;
         opt.title = `${m.name} (${m.size_gb} GB)`;
@@ -1230,9 +1234,30 @@ async function refreshStatus() {
         sel.appendChild(opt);
       });
 
+      // Kemas kini lencana lesen PocketCore-X1 & cadangan pintar PC spek rendah
+      const pcBadge = $("pcLicenseBadge");
+      if (pcBadge && cloudModel && cloudModel.model_server) {
+        const ms = cloudModel.model_server;
+        const okUsb = ms.license_state === "USB_LICENSE_VERIFIED";
+        pcBadge.textContent = okUsb
+          ? `🔑 Lesen USB Sah (${ms.license_id_short || "OK"})`
+          : `🔑 Mod Ujian (${ms.license_id_short || "DEV"})`;
+      }
+      const lowHint = $("lowSpecCloudHint");
+      if (lowHint && cloudModel) {
+        const isLowSpec = (!hw.has_gpu) || Number(hw.total_ram_gb || 16) <= 9.0;
+        lowHint.classList.toggle("hidden", !isLowSpec);
+        lowHint.addEventListener("click", () => switchEngineTab("cloud"));
+      }
+      if ($("tabEngineOffline")) $("tabEngineOffline").addEventListener("click", () => switchEngineTab("offline"));
+      if ($("tabEngineCloud")) $("tabEngineCloud").addEventListener("click", () => switchEngineTab("cloud"));
+      if ($("btnLoadPocketCore")) $("btnLoadPocketCore").addEventListener("click", activatePocketCoreX1);
+      if ($("btnStopPocketCore")) $("btnStopPocketCore").addEventListener("click", stopModel);
+      if (!cloudModel && $("tabEngineCloud")) $("tabEngineCloud").classList.add("hidden");
+
       sel.addEventListener("change", () => applySelectedModelProfile(sel.value));
-      if (data.models.length > 0) {
-        applySelectedModelProfile(data.models[0].id);
+      if (localModels.length > 0) {
+        applySelectedModelProfile(localModels[0].id);
       }
 
       $("promptTemplateSelect").addEventListener("change", () => {
@@ -1609,6 +1634,57 @@ async function loadSelectedModel() {
 async function stopModel() {
   await fetch("/api/model/stop", { method: "POST" });
   refreshStatus();
+}
+
+/** @param {"offline"|"cloud"} tabName */
+function switchEngineTab(tabName) {
+  const isCloud = tabName === "cloud";
+  if ($("tabEngineOffline")) $("tabEngineOffline").classList.toggle("active", !isCloud);
+  if ($("tabEngineCloud")) $("tabEngineCloud").classList.toggle("active", isCloud);
+  if ($("offlineModelPane")) $("offlineModelPane").classList.toggle("hidden", isCloud);
+  if ($("cloudModelPane")) $("cloudModelPane").classList.toggle("hidden", !isCloud);
+  if (isCloud) {
+    applySelectedModelProfile("PocketCore-X1");
+  } else if ($("modelSelect") && $("modelSelect").value) {
+    applySelectedModelProfile($("modelSelect").value);
+  }
+}
+
+async function activatePocketCoreX1() {
+  const btn = $("btnLoadPocketCore");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Menyambung PocketCore-X1...";
+  }
+  try {
+    const cloudMode = $("pcCloudModeSelect") ? $("pcCloudModeSelect").value : "model";
+    const res = await fetch("/api/model/load", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model_id: "PocketCore-X1",
+        ctx_size: 32768,
+        use_vision: true,
+        use_mtp: true,
+        cloud_mode: cloudMode,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Gagal mengaktifkan PocketCore-X1");
+    appendMessage(
+      "assistant",
+      "Model siap sedia: ⚡ PocketCore-X1",
+      `Cloud Hybrid • 0 MB VRAM • Mod=${cloudMode.toUpperCase()} • Lesen USB Disahkan`
+    );
+  } catch (/** @type {any} */ err) {
+    alert("Ralat PocketCore-X1: " + (err.message || String(err)));
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "⚡ Aktifkan PocketCore-X1";
+    }
+    refreshStatus();
+  }
 }
 
 async function resetContext() {

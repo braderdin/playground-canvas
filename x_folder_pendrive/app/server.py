@@ -522,6 +522,32 @@ def discover_models() -> List[Dict[str, Any]]:
                 "model_presets": load_model_presets(gguf.stem),
             }
         )
+
+    # Entri maya Cloud-Hybrid PocketCore-X1 (dipaparkan di Tab Khas, bukan dropdown GGUF)
+    pc_driver = get_model_server("PocketCore-X1")
+    if getattr(pc_driver, "is_cloud_hybrid", False):
+        found.append(
+            {
+                "id": "PocketCore-X1",
+                "name": "PocketCore-X1",
+                "filename": "PocketCore-X1 (Cloud-Hybrid)",
+                "path": "cloud://pocketcore-x1",
+                "size_gb": 0.0,
+                "is_locked": False,
+                "is_cloud_hybrid": True,
+                "has_vision": True,
+                "mmproj_path": None,
+                "has_mtp": True,
+                "has_builtin_mtp": True,
+                "mtp_type": "cloud",
+                "mtp_path": None,
+                "is_gemma4": False,
+                "model_server": pc_driver.get_ui_capabilities(),
+                "saved_profile": saved_profiles.get("PocketCore-X1"),
+                "prompt_templates": load_model_prompt_templates("PocketCore-X1"),
+                "model_presets": load_model_presets("PocketCore-X1"),
+            }
+        )
     return found
 
 
@@ -644,6 +670,27 @@ class EngineManager:
         self.stop_llama()
         self.engine_status = "starting"
         self.engine_error = ""
+
+        if target.get("is_cloud_hybrid"):
+            model_driver = get_model_server(str(target.get("name", "")))
+            try:
+                cloud_health = await model_driver.check_cloud_health()
+            except Exception as exc:
+                self.engine_status = "error"
+                self.engine_error = str(exc)
+                raise HTTPException(status_code=503, detail=str(exc))
+            self.active_model = target
+            self.engine_status = "ready"
+            self.last_safety_caps = []
+            self.runtime_cfg["ctx_size"] = int(self.runtime_cfg.get("ctx_size", 32768) or 32768)
+            return {
+                "ok": True,
+                "model": target,
+                "effective_ngl": "CLOUD (0 MB VRAM)",
+                "safety_caps": [],
+                "fallback_cpu": False,
+                "cloud_health": cloud_health,
+            }
 
         bin_path, env = self._get_llama_binary()
         target_mp = target.get("model_presets") or {}
@@ -1365,114 +1412,144 @@ class EngineManager:
                 live_tc_note = ""
                 last_tc_progress_len = 0
 
-                async with client.stream("POST", f"{LLAMA_BASE_URL}/v1/chat/completions", json=payload) as resp:
-                    if resp.status_code != 200:
-                        err_body = (await resp.aread()).decode("utf-8", errors="ignore")
-                        if "Failed to parse tool call arguments as JSON" in err_body and json_recovery_count < max_json_recovery and step_idx < max_steps:
-                            json_recovery_count += 1
-                            completed_thoughts.append(f"[AUTO-RECOVERY {json_recovery_count}/{max_json_recovery}] JSON tool call terpotong/rosak — meminta model menulis semula fail lebih ringkas.")
-                            messages.append({
-                                "role": "user",
-                                "content": "Your previous tool call JSON was truncated or malformed (too long or unescaped quotes). Write a cleaner, shorter file (under 6,000 chars, compact inline SVG) and continue completing the remaining To-Do steps.",
-                            })
-                            continue
-                        raise RuntimeError(f"Ralat llama-server ({resp.status_code}): {err_body[:500]}")
+                if getattr(model_driver, "is_cloud_hybrid", False):
+                    cloud_mode = str(self.runtime_cfg.get("cloud_mode", "model") or "model")
+                    cloud_res = await model_driver.run_cloud_chat(
+                        messages=_norm_messages,
+                        params={
+                            "temperature": float(p.get("temperature", 0.4)),
+                            "top_p": float(p.get("top_p", 0.9)),
+                            "top_k": int(p.get("top_k", 40)),
+                            "max_tokens": _eff_max_tokens,
+                        },
+                        thinking_on=step_thinking_on,
+                        tools_schema=tools_schema,
+                        cloud_mode=cloud_mode,
+                    )
+                    raw_reply = str(cloud_res.get("text") or "")
+                    reasoning_buf = str(cloud_res.get("reasoning_content") or "")
+                    c_usage = cloud_res.get("usage") or {}
+                    if c_usage.get("total_tokens"):
+                        task.ctx_used_tokens = int(c_usage["total_tokens"])
+                        self.last_ctx_used = task.ctx_used_tokens
+                    c_timings = cloud_res.get("timings") or {}
+                    if c_timings.get("predicted_per_second"):
+                        last_tps = float(c_timings["predicted_per_second"])
+                    live_step_thought, live_step_ans = model_driver.extract_live_stream_parts(raw_reply, reasoning_buf, thinking_on=thinking_on)
+                    prefix_thought = "\n---\n".join(completed_thoughts)
+                    task.thought = f"{prefix_thought}\n---\n{live_step_thought}".strip(" -\n") if prefix_thought and live_step_thought else (live_step_thought or prefix_thought)
+                    live_clean_ans = re.sub(r"<tool_call>.*?(?:</tool_call>|$)", "", live_step_ans or "", flags=re.DOTALL).strip()
+                    if live_clean_ans:
+                        task.answer = live_clean_ans
+                else:
+                  async with client.stream("POST", f"{LLAMA_BASE_URL}/v1/chat/completions", json=payload) as resp:
+                      if resp.status_code != 200:
+                          err_body = (await resp.aread()).decode("utf-8", errors="ignore")
+                          if "Failed to parse tool call arguments as JSON" in err_body and json_recovery_count < max_json_recovery and step_idx < max_steps:
+                              json_recovery_count += 1
+                              completed_thoughts.append(f"[AUTO-RECOVERY {json_recovery_count}/{max_json_recovery}] JSON tool call terpotong/rosak — meminta model menulis semula fail lebih ringkas.")
+                              messages.append({
+                                  "role": "user",
+                                  "content": "Your previous tool call JSON was truncated or malformed (too long or unescaped quotes). Write a cleaner, shorter file (under 6,000 chars, compact inline SVG) and continue completing the remaining To-Do steps.",
+                              })
+                              continue
+                          raise RuntimeError(f"Ralat llama-server ({resp.status_code}): {err_body[:500]}")
 
-                    async for line in resp.aiter_lines():
-                        if task.cancel_requested:
-                            break
-                        if not line or not line.startswith("data: "):
-                            continue
-                        chunk_str = line[6:].strip()
-                        if chunk_str == "[DONE]":
-                            break
-                        try:
-                            chunk = json.loads(chunk_str)
-                        except Exception:
-                            continue
+                      async for line in resp.aiter_lines():
+                          if task.cancel_requested:
+                              break
+                          if not line or not line.startswith("data: "):
+                              continue
+                          chunk_str = line[6:].strip()
+                          if chunk_str == "[DONE]":
+                              break
+                          try:
+                              chunk = json.loads(chunk_str)
+                          except Exception:
+                              continue
 
-                        if isinstance(chunk, dict) and chunk.get("error"):
-                            _sse_err = chunk.get("error")
-                            _sse_msg = str(_sse_err.get("message") if isinstance(_sse_err, dict) else _sse_err)
-                            if "parse tool call" in _sse_msg.lower() or "json" in _sse_msg.lower():
-                                stream_aborted_reason = "sse_tool_json_error"
-                                stream_aborted_detail = _sse_msg[:180]
-                                break
-                            raise RuntimeError(f"Ralat strim llama-server: {_sse_msg[:500]}")
+                          if isinstance(chunk, dict) and chunk.get("error"):
+                              _sse_err = chunk.get("error")
+                              _sse_msg = str(_sse_err.get("message") if isinstance(_sse_err, dict) else _sse_err)
+                              if "parse tool call" in _sse_msg.lower() or "json" in _sse_msg.lower():
+                                  stream_aborted_reason = "sse_tool_json_error"
+                                  stream_aborted_detail = _sse_msg[:180]
+                                  break
+                              raise RuntimeError(f"Ralat strim llama-server: {_sse_msg[:500]}")
 
-                        usage = chunk.get("usage") or {}
-                        if usage.get("total_tokens"):
-                            task.ctx_used_tokens = int(usage["total_tokens"])
-                            self.last_ctx_used = task.ctx_used_tokens
+                          usage = chunk.get("usage") or {}
+                          if usage.get("total_tokens"):
+                              task.ctx_used_tokens = int(usage["total_tokens"])
+                              self.last_ctx_used = task.ctx_used_tokens
 
-                        timings = chunk.get("timings") or {}
-                        if timings.get("predicted_per_second"):
-                            last_tps = float(timings["predicted_per_second"])
-                        if timings.get("prompt_n") is not None and timings.get("predicted_n") is not None:
-                            tok_sum = int(timings["prompt_n"]) + int(timings["predicted_n"])
-                            if tok_sum > 0:
-                                task.ctx_used_tokens = tok_sum
-                                self.last_ctx_used = tok_sum
+                          timings = chunk.get("timings") or {}
+                          if timings.get("predicted_per_second"):
+                              last_tps = float(timings["predicted_per_second"])
+                          if timings.get("prompt_n") is not None and timings.get("predicted_n") is not None:
+                              tok_sum = int(timings["prompt_n"]) + int(timings["predicted_n"])
+                              if tok_sum > 0:
+                                  task.ctx_used_tokens = tok_sum
+                                  self.last_ctx_used = tok_sum
 
-                        choices = chunk.get("choices") or []
-                        if not choices:
-                            continue
-                        delta = choices[0].get("delta") or {}
+                          choices = chunk.get("choices") or []
+                          if not choices:
+                              continue
+                          delta = choices[0].get("delta") or {}
 
-                        if delta.get("reasoning_content"):
-                            reasoning_buf += delta["reasoning_content"]
-                            streamed_tokens += 1
-                        if delta.get("content"):
-                            raw_reply += delta["content"]
-                            streamed_tokens += 1
-                            _tc_open = raw_reply.rfind("<tool_call>")
-                            _tc_close = raw_reply.rfind("</tool_call>")
-                            if _tc_open != -1 and _tc_open > _tc_close:
-                                _raw_tc_len = len(raw_reply) - _tc_open
-                                if _raw_tc_len > model_driver.raw_tool_call_char_limit:
-                                    stream_aborted_reason = "runaway_tool_json"
-                                    stream_aborted_detail = f"<tool_call> mentah ({_raw_tc_len} aksara)"
-                                    break
-                                if _raw_tc_len - last_tc_progress_len >= 512:
-                                    last_tc_progress_len = _raw_tc_len
-                                    live_tc_note = f"[Menjana hujah alat (<tool_call>) — {_raw_tc_len:,} aksara...]"
+                          if delta.get("reasoning_content"):
+                              reasoning_buf += delta["reasoning_content"]
+                              streamed_tokens += 1
+                          if delta.get("content"):
+                              raw_reply += delta["content"]
+                              streamed_tokens += 1
+                              _tc_open = raw_reply.rfind("<tool_call>")
+                              _tc_close = raw_reply.rfind("</tool_call>")
+                              if _tc_open != -1 and _tc_open > _tc_close:
+                                  _raw_tc_len = len(raw_reply) - _tc_open
+                                  if _raw_tc_len > model_driver.raw_tool_call_char_limit:
+                                      stream_aborted_reason = "runaway_tool_json"
+                                      stream_aborted_detail = f"<tool_call> mentah ({_raw_tc_len} aksara)"
+                                      break
+                                  if _raw_tc_len - last_tc_progress_len >= 512:
+                                      last_tc_progress_len = _raw_tc_len
+                                      live_tc_note = f"[Menjana hujah alat (<tool_call>) — {_raw_tc_len:,} aksara...]"
 
-                        for tc in delta.get("tool_calls") or []:
-                            c_idx = int(tc.get("index", 0))
-                            if c_idx not in native_calls_map:
-                                native_calls_map[c_idx] = {
-                                    "id": tc.get("id") or f"call_{step_idx}_{c_idx}",
-                                    "type": "function",
-                                    "function": {"name": "", "arguments": ""},
-                                }
-                            if tc.get("id"):
-                                native_calls_map[c_idx]["id"] = tc["id"]
-                            fn_delta = tc.get("function") or {}
-                            if fn_delta.get("name"):
-                                native_calls_map[c_idx]["function"]["name"] += fn_delta["name"]
-                            if fn_delta.get("arguments"):
-                                native_calls_map[c_idx]["function"]["arguments"] += fn_delta["arguments"]
-                                _fn_name = native_calls_map[c_idx]["function"]["name"] or "tool"
-                                _arg_len = len(native_calls_map[c_idx]["function"]["arguments"])
-                                if _arg_len > model_driver.native_tool_arg_char_limit:
-                                    stream_aborted_reason = "runaway_tool_json"
-                                    stream_aborted_detail = f"{_fn_name} ({_arg_len:,} aksara)"
-                                    break
-                                if _arg_len - last_tc_progress_len >= 512:
-                                    last_tc_progress_len = _arg_len
-                                    live_tc_note = f"[Menjana hujah alat: {_fn_name} — {_arg_len:,} aksara...]"
-                        if stream_aborted_reason:
-                            break
+                          for tc in delta.get("tool_calls") or []:
+                              c_idx = int(tc.get("index", 0))
+                              if c_idx not in native_calls_map:
+                                  native_calls_map[c_idx] = {
+                                      "id": tc.get("id") or f"call_{step_idx}_{c_idx}",
+                                      "type": "function",
+                                      "function": {"name": "", "arguments": ""},
+                                  }
+                              if tc.get("id"):
+                                  native_calls_map[c_idx]["id"] = tc["id"]
+                              fn_delta = tc.get("function") or {}
+                              if fn_delta.get("name"):
+                                  native_calls_map[c_idx]["function"]["name"] += fn_delta["name"]
+                              if fn_delta.get("arguments"):
+                                  native_calls_map[c_idx]["function"]["arguments"] += fn_delta["arguments"]
+                                  _fn_name = native_calls_map[c_idx]["function"]["name"] or "tool"
+                                  _arg_len = len(native_calls_map[c_idx]["function"]["arguments"])
+                                  if _arg_len > model_driver.native_tool_arg_char_limit:
+                                      stream_aborted_reason = "runaway_tool_json"
+                                      stream_aborted_detail = f"{_fn_name} ({_arg_len:,} aksara)"
+                                      break
+                                  if _arg_len - last_tc_progress_len >= 512:
+                                      last_tc_progress_len = _arg_len
+                                      live_tc_note = f"[Menjana hujah alat: {_fn_name} — {_arg_len:,} aksara...]"
+                          if stream_aborted_reason:
+                              break
 
-                        # Kemas kini paparan thinking secara langsung semasa penstriman berjalan (terasing ikut model)
-                        live_step_thought, live_step_ans = model_driver.extract_live_stream_parts(raw_reply, reasoning_buf, thinking_on=thinking_on)
-                        if live_tc_note:
-                            live_step_thought = f"{live_step_thought}\n{live_tc_note}".strip() if live_step_thought else live_tc_note
-                        prefix_thought = "\n---\n".join(completed_thoughts)
-                        task.thought = f"{prefix_thought}\n---\n{live_step_thought}".strip(" -\n") if prefix_thought and live_step_thought else (live_step_thought or prefix_thought)
-                        live_clean_ans = re.sub(r"<tool_call>.*?(?:</tool_call>|$)", "", live_step_ans or "", flags=re.DOTALL).strip()
-                        if live_clean_ans:
-                            task.answer = live_clean_ans
+                          # Kemas kini paparan thinking secara langsung semasa penstriman berjalan (terasing ikut model)
+                          live_step_thought, live_step_ans = model_driver.extract_live_stream_parts(raw_reply, reasoning_buf, thinking_on=thinking_on)
+                          if live_tc_note:
+                              live_step_thought = f"{live_step_thought}\n{live_tc_note}".strip() if live_step_thought else live_tc_note
+                          prefix_thought = "\n---\n".join(completed_thoughts)
+                          task.thought = f"{prefix_thought}\n---\n{live_step_thought}".strip(" -\n") if prefix_thought and live_step_thought else (live_step_thought or prefix_thought)
+                          live_clean_ans = re.sub(r"<tool_call>.*?(?:</tool_call>|$)", "", live_step_ans or "", flags=re.DOTALL).strip()
+                          if live_clean_ans:
+                              task.answer = live_clean_ans
 
                 if stream_aborted_reason:
                     if json_recovery_count < max_json_recovery and step_idx < max_steps:
@@ -1922,6 +1999,7 @@ class LoadModelReq(BaseModel):
     use_mtp: Optional[bool] = None
     use_vision: Optional[bool] = None
     kv_cache_type: Optional[str] = None
+    cloud_mode: Optional[str] = None
 
 
 class SaveModelConfigReq(BaseModel):

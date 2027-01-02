@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI Pocket Lab — Portable Offline Engine</title>
-  <link rel="stylesheet" href="/static/style.css?v=20270102c" />
+  <link rel="stylesheet" href="/static/style.css?v=20270102d" />
 </head>
 <body>
   <header class="topbar">
@@ -48,6 +48,15 @@
     <aside class="sidebar-left">
       <section class="card card-compact collapsible-card" data-card-id="model_hw">
         <h2 class="card-toggle-title" title="Klik untuk lipat / buka seksyen ini"><span class="card-chev">▾</span> 1. Model & Perkakasan</h2>
+        <div class="engine-mode-tabs" id="engineModeTabs">
+          <button type="button" id="tabEngineOffline" class="engine-tab active" data-engine-tab="offline">💾 USB Offline</button>
+          <button type="button" id="tabEngineCloud" class="engine-tab engine-tab-cloud" data-engine-tab="cloud">⚡ PocketCore-X1</button>
+        </div>
+
+        <div id="offlineModelPane">
+        <div id="lowSpecCloudHint" class="pc-low-spec-hint hidden" title="Klik untuk bertukar ke enjin awan-hibrid 0 MB VRAM">
+          ⚡ PC spek rendah dikesan — cuba tab <strong>PocketCore-X1</strong> (0 MB VRAM)
+        </div>
         <label>Pilih Model GGUF</label>
         <select id="modelSelect"></select>
 
@@ -127,6 +136,28 @@
         <div class="btn-row">
           <button id="btnLoadModel" class="btn-primary">Muatkan Model</button>
           <button id="btnStopModel" class="btn-danger">Henti</button>
+        </div>
+        </div>
+
+        <div id="cloudModelPane" class="hidden">
+          <div class="pc-hero-card">
+            <div class="pc-hero-head">
+              <span class="pc-hero-title">⚡ PocketCore-X1</span>
+              <span class="pc-badge">0 MB VRAM</span>
+            </div>
+            <p class="pc-hero-desc">Enjin Cloud-Hybrid rasmi AI Pocket Lab untuk komputer lama &amp; tugas pantas tanpa membebankan RAM/GPU tempatan.</p>
+            <div class="pc-lic-row" id="pcLicenseBadge">🔑 Lesen USB: Menyemak...</div>
+            <label for="pcCloudModeSelect" style="margin-top:6px;">Mod Prestasi Awan</label>
+            <select id="pcCloudModeSelect">
+              <option value="model" selected>Seimbang (QAT • Pantas &amp; Tepat)</option>
+              <option value="mtp">Turbo (MTP Speculative)</option>
+              <option value="full">VLM Penglihatan Penuh (mmproj + MTP)</option>
+            </select>
+            <div class="btn-row" style="margin-top:8px;">
+              <button type="button" id="btnLoadPocketCore" class="btn-primary btn-pc-activate">⚡ Aktifkan PocketCore-X1</button>
+              <button type="button" id="btnStopPocketCore" class="btn-danger">Henti</button>
+            </div>
+          </div>
         </div>
       </section>
 

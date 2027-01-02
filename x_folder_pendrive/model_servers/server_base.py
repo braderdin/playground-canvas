@@ -18,6 +18,7 @@ class BaseModelServer:
     model_family: str = "generic"
     think_style: str = "none"  # none | gemma4 | qwen35
     prepend_think_token: bool = False
+    is_cloud_hybrid: bool = False
 
     # Kawalan pintu gelung (opt-in per model sahaja)
     enable_research_gate: bool = False
@@ -227,6 +228,21 @@ class BaseModelServer:
                 reason=err_txt[:160],
             )
 
+    # --- Cangkuk 7: Enjin Awan-Hibrid (Lalai: Tidak Aktif untuk GGUF Lokal) ---
+    async def check_cloud_health(self) -> Dict[str, Any]:
+        raise NotImplementedError(f"{self.driver_name} bukan pemacu cloud-hybrid.")
+
+    async def run_cloud_chat(
+        self,
+        *,
+        messages: List[Dict[str, Any]],
+        params: Dict[str, Any],
+        thinking_on: bool,
+        tools_schema: Optional[List[Dict[str, Any]]] = None,
+        cloud_mode: str = "model",
+    ) -> Dict[str, Any]:
+        raise NotImplementedError(f"{self.driver_name} bukan pemacu cloud-hybrid.")
+
     # --- Manifes Keupayaan UI untuk Frontend ---
     def get_ui_capabilities(self) -> Dict[str, Any]:
         return {
@@ -235,4 +251,5 @@ class BaseModelServer:
             "think_style": self.think_style,
             "research_gate": self.enable_research_gate,
             "ui_plugin": self.ui_plugin or None,
+            "is_cloud_hybrid": self.is_cloud_hybrid,
         }
