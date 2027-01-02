@@ -13,6 +13,35 @@ class ModelServer(BaseModelServer):
     native_tool_arg_char_limit: int = 16000
     enable_research_gate: bool = False
 
+    def format_system_prompt(self, sys_text: str, mode: str, thinking_on: bool) -> str:
+        base = super().format_system_prompt(sys_text, mode, thinking_on)
+        if mode == "plan":
+            base += (
+                "\n[QWEN3.5-2B PLAN DISCIPLINE]: "
+                "Do NOT call `memory_note` or `mkdir`/write commands in PLAN mode. "
+                "When the user asks for a build plan or To-Do checklist (e.g., 8-15 steps), "
+                "keep your checklist concise within the requested step count using exact plain-Markdown `- [ ] Step 1: ...` lines."
+            )
+        return base
+
+    def augment_tool_error(
+        self,
+        mode: str,
+        active_tool_names: List[str],
+        tool_name: str,
+        tool_res: Dict[str, Any],
+        consecutive_count: int,
+        fail_streak: int,
+    ) -> None:
+        super().augment_tool_error(mode, active_tool_names, tool_name, tool_res, consecutive_count, fail_streak)
+        if mode == "plan" and tool_name == "memory_note" and fail_streak >= 2:
+            tool_res["MODE_AND_TOOLS_GUIDANCE"] = self.build_mode_tool_guidance(
+                mode=mode,
+                active_tool_names=active_tool_names,
+                bad_tool=tool_name,
+                reason="memory_note is unnecessary in PLAN mode and failed repeatedly",
+            )
+
     def evaluate_empty_answer_recovery(
         self,
         mode: str,

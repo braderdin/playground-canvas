@@ -180,6 +180,53 @@ class BaseModelServer:
             and ACT_PENDING_TODO_RE.search(parsed_text or "")
         )
 
+    # --- Cangkuk 6: Peringatan Mod Aktif & Senarai Alat Sah Bila Salah Guna Alat ---
+    def build_mode_tool_guidance(
+        self,
+        mode: str,
+        active_tool_names: List[str],
+        bad_tool: str,
+        reason: str,
+    ) -> str:
+        m_up = (mode or "ask").upper()
+        if m_up == "ASK":
+            mode_desc = "ASK MODE (CHAT & Q&A ONLY — 0 WORKSPACE TOOLS)"
+            next_act = "Answer directly in prose without calling any workspace tools."
+        elif m_up == "PLAN":
+            mode_desc = "PLAN MODE (STRICT READ-ONLY — NO FILE/FOLDER CREATION OR EDITS)"
+            next_act = (
+                "Stop retrying blocked or failing tools immediately and output your complete plan "
+                "ending with plain Markdown `- [ ] Step 1: ...` checkboxes so the user can switch to ACT mode."
+            )
+        else:
+            mode_desc = "ACT MODE (AUTONOMOUS FULL READ/WRITE/EXECUTE)"
+            next_act = "Inspect the error, switch to a valid tool from the active list below, and complete the task."
+        tools_str = ", ".join(active_tool_names) if active_tool_names else "NONE (0 tools)"
+        return (
+            f"[MODE & ACTIVE TOOLS CORRECTION] You are currently in {mode_desc}. "
+            f"Tool `{bad_tool}` failed/was rejected: {reason}. "
+            f"AVAILABLE TOOLS IN {m_up} MODE ({len(active_tool_names)}): {tools_str}. "
+            f"{next_act}"
+        )
+
+    def augment_tool_error(
+        self,
+        mode: str,
+        active_tool_names: List[str],
+        tool_name: str,
+        tool_res: Dict[str, Any],
+        consecutive_count: int,
+        fail_streak: int,
+    ) -> None:
+        err_txt = str(tool_res.get("error", "") or "")
+        if "BLOCKED IN PLAN MODE" in err_txt or "ACT-only tool" in err_txt:
+            tool_res["MODE_AND_TOOLS_GUIDANCE"] = self.build_mode_tool_guidance(
+                mode=mode,
+                active_tool_names=active_tool_names,
+                bad_tool=tool_name,
+                reason=err_txt[:160],
+            )
+
     # --- Manifes Keupayaan UI untuk Frontend ---
     def get_ui_capabilities(self) -> Dict[str, Any]:
         return {

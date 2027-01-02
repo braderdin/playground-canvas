@@ -1662,14 +1662,19 @@ class EngineManager:
                     else:
                         perm = check_permission(mode, t_name, task.auto_approve)
 
+                        _active_tool_names = [
+                            str(_ts.get("function", {}).get("name", ""))
+                            for _ts in tools_schema
+                            if isinstance(_ts, dict) and isinstance(_ts.get("function"), dict) and _ts["function"].get("name")
+                        ]
                         if perm == "deny":
                             tool_res = {
                                 "error": f"BLOCKED: '{t_name}' is an ACT-only tool and is NOT allowed in {mode.upper()} mode.",
-                                "PLAN_MODE_CONFIRMATION": (
-                                    f"SYSTEM CONFIRMATION: You are STILL in {mode.upper()} MODE (READ-ONLY). "
-                                    f"The tool `{t_name}` is ONLY available in ACT mode and cannot execute here. "
-                                    "DO NOT retry write/edit/create tools or pretend the file was created. "
-                                    "Immediately output your complete architectural plan ending with plain Markdown `- [ ] Step 1: ...` To-Do checkboxes so the user can review and switch to ACT mode."
+                                "MODE_AND_TOOLS_GUIDANCE": model_driver.build_mode_tool_guidance(
+                                    mode=mode,
+                                    active_tool_names=_active_tool_names,
+                                    bad_tool=t_name,
+                                    reason=f"`{t_name}` is an ACT-only tool and is NOT allowed in {mode.upper()} mode",
                                 ),
                             }
                             todo_entry["status"] = "error"
@@ -1782,6 +1787,15 @@ class EngineManager:
                                     "Command or tool failed. Inspect the error/stderr and source file first, "
                                     "fix the root cause, then re-run to verify. Do NOT claim success yet."
                                 )
+                        if isinstance(tool_res, dict) and has_exec_failure:
+                            model_driver.augment_tool_error(
+                                mode=mode,
+                                active_tool_names=_active_tool_names,
+                                tool_name=t_name,
+                                tool_res=tool_res,
+                                consecutive_count=consecutive_count,
+                                fail_streak=fail_streak,
+                            )
                         if isinstance(tool_res, dict) and (consecutive_count >= 3 or fail_streak >= 3):
                             tool_res["MANDATORY_STRATEGY_SWITCH"] = (
                                 f"SYSTEM INTERVENTION (Attempt {max(consecutive_count, fail_streak)}): "
