@@ -142,6 +142,30 @@ class ModelServer(BaseModelServer):
         )
         return caps
 
+    def build_cloud_stream_request(
+        self,
+        *,
+        payload: Dict[str, Any],
+        cloud_mode: str = "model",
+    ) -> Tuple[str, bytes, Dict[str, str]]:
+        secret = _get_app_secret()
+        if not secret:
+            raise RuntimeError("Kunci dalaman PocketCore-X1 belum dipasang.")
+        lic_id, _ = derive_pocketcore_lic_id()
+
+        stream_body = dict(payload)
+        stream_body["variant"] = "qat"
+        stream_body["cloud_mode"] = cloud_mode if cloud_mode in ("model", "mtp", "mmproj", "full") else "model"
+        stream_body["n_ctx"] = 32768
+        stream_body["stream"] = True
+        stream_body["stream_options"] = {"include_usage": True}
+
+        body_bytes = json.dumps(stream_body, ensure_ascii=False).encode("utf-8")
+        stream_path = "/v1/stream/chat"
+        headers = _sign_headers(secret, lic_id, stream_path, body_bytes)
+        headers["Content-Type"] = "application/json"
+        return f"{WORKER_BASE_URL}{stream_path}", body_bytes, headers
+
     async def check_cloud_health(self) -> Dict[str, Any]:
         secret = _get_app_secret()
         if not secret:

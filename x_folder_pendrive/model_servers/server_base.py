@@ -229,6 +229,14 @@ class BaseModelServer:
             )
 
     # --- Cangkuk 7: Enjin Awan-Hibrid (Lalai: Tidak Aktif untuk GGUF Lokal) ---
+    def build_cloud_stream_request(
+        self,
+        *,
+        payload: Dict[str, Any],
+        cloud_mode: str = "model",
+    ) -> Tuple[str, bytes, Dict[str, str]]:
+        raise NotImplementedError(f"{self.driver_name} bukan pemacu cloud-hybrid.")
+
     async def check_cloud_health(self) -> Dict[str, Any]:
         raise NotImplementedError(f"{self.driver_name} bukan pemacu cloud-hybrid.")
 

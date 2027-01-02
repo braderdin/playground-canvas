@@ -3141,4 +3141,31 @@ except Exception as _opr_err:
     import traceback
     print(f"[ERROR] opr_proxy mount gagal: {_opr_err}")
     traceback.print_exc()
+# [PENANDA FUNGSI: MOUNT_POCKETCORE_PROXY_FASTAPI]
+try:
+    from pocketcore_proxy import build_pocketcore_router
+
+    _pc_router = build_pocketcore_router(
+        pool_manager=GEMMA4_POOL_MANAGER,
+        normalize_variant_fn=_normalize_gemma4_variant,
+    )
+    _pc_routes = list(_pc_router.routes)
+    _pc_targets = []
+    for _attr in ("app", "server_app"):
+        _obj = getattr(demo, _attr, None)
+        if _obj is not None and hasattr(_obj, "router") and _obj not in _pc_targets:
+            _pc_targets.append(_obj)
+    for _t in _pc_targets:
+        _existing_ids = {id(x) for x in _t.router.routes}
+        _pc_to_prepend = [r for r in _pc_routes if id(r) not in _existing_ids]
+        _t.router.routes[0:0] = _pc_to_prepend
+        print(
+            f"[OK] pocketcore_proxy mounted pada {type(_t).__name__}: "
+            f"{[getattr(r, 'path', str(r)) for r in _pc_to_prepend]}"
+        )
+except Exception as _pc_err:
+    import traceback
+    print(f"[ERROR] pocketcore_proxy mount gagal: {_pc_err}")
+    traceback.print_exc()
+
 demo.block_thread()
