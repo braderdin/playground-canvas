@@ -1585,13 +1585,57 @@ class EngineManager:
                                 elif _lt == "context7_query_docs":
                                     _c7_queried = True
 
+                            _prompt_low = (task.prompt or "").lower()
+                            _wants_online = bool(
+                                re.search(
+                                    r"\b(cari\s+online|search\s+online|carian\s+online|carian\s+web|online|internet|web\s*search|terkini|terbaharu|latest|free\s*tier|freetier)\b",
+                                    _prompt_low,
+                                )
+                            ) and not bool(re.search(r"\b(offline|luar\s+talian)\b", _prompt_low))
+                            _multi_topic = bool(
+                                re.search(r"\b(dan\s+juga|serta\s+pasal|dan\s+pasal|bandingkan|vs\.?|and\s+also)\b", _prompt_low)
+                            )
+
+                            # Gerbang 1: Pengguna minta carian online tetapi model belum panggil web_search/fetch/context7 langsung
+                            if _wants_online and not _ws_groups and not _had_empty_ws and not _fetched_urls and not _c7_queried and _rg_count < 2:
+                                if parsed_text:
+                                    messages.append({"role": "assistant", "content": parsed_text})
+                                messages.append({
+                                    "role": "user",
+                                    "content": (
+                                        f"[RESEARCH GATE {_rg_count + 1}/4] STOP: You answered from memory WITHOUT calling `web_search` or `fetch_webpage`! "
+                                        "Never claim you verified online when 0 web tools were called. "
+                                        "Call `web_search` RIGHT NOW with short English queries (emit ONE separate `web_search` call per distinct service/topic asked by the user), "
+                                        "then read the returned official pages with `fetch_webpage` before writing your final answer."
+                                    ),
+                                })
+                                continue
+
+                            # Gerbang 2: Pengguna tanya 2+ topik tetapi model baru cari 1 topik sahaja
+                            if _wants_online and _multi_topic and len(_ws_groups) == 1 and _rg_count < 2:
+                                _only_q = str(_ws_groups[0]["query"])
+                                _rem_first = [_u for _u in _ws_groups[0]["urls"] if _u not in _fetched_urls][:2]
+                                _extra_u = ("\nYou can also fetch these pages in parallel:\n" + "\n".join(f"- {_u}" for _u in _rem_first)) if _rem_first else ""
+                                if parsed_text:
+                                    messages.append({"role": "assistant", "content": parsed_text})
+                                messages.append({
+                                    "role": "user",
+                                    "content": (
+                                        f"[RESEARCH GATE {_rg_count + 1}/4] The user asked about MULTIPLE topics, but you only ran `web_search` for ONE topic (`{_only_q}`). "
+                                        "Do NOT answer the other topic(s) from memory! "
+                                        f"Call `web_search` RIGHT NOW for the remaining unsearched topic(s) from the user's prompt.{_extra_u}"
+                                    ),
+                                })
+                                continue
+
+                            # Gerbang 3: Wajib baca halaman penuh ikut topik (round-robin, tiada duplikasi label)
                             _per_topic_min = 3 if len(_ws_groups) == 1 else 2
                             _total_target = min(max(5, len(_ws_groups) * 2), len(_all_ws_urls))
                             _uncovered_topics: List[str] = []
+                            _seen_uncov_q: set[str] = set()
                             _prioritized_picks: List[str] = []
                             _seen_picks: set[str] = set()
 
-                            # Utamakan topik yang belum mencapai minimum fetch (susunan round-robin supaya tiada topik tertinggal)
                             for _rank_i in range(4):
                                 for _grp in _ws_groups:
                                     _g_urls: List[str] = _grp["urls"]
@@ -1599,7 +1643,8 @@ class EngineManager:
                                     _g_fetched = sum(1 for _u in _g_urls if _u in _fetched_urls)
                                     _g_need = min(_per_topic_min, len(_g_urls))
                                     if _g_fetched < _g_need:
-                                        if _g_q not in _uncovered_topics:
+                                        if _g_q not in _seen_uncov_q:
+                                            _seen_uncov_q.add(_g_q)
                                             _uncovered_topics.append(f"{_g_q} ({_g_fetched}/{_g_need})")
                                         _g_rem = [_u for _u in _g_urls if _u not in _fetched_urls and _u not in _seen_picks]
                                         if _rank_i < len(_g_rem):
@@ -1607,7 +1652,6 @@ class EngineManager:
                                             _seen_picks.add(_u_pick)
                                             _prioritized_picks.append(f"- [{_g_q}] {_u_pick}")
 
-                            # Tambah baki URL jika jumlah keseluruhan halaman dibaca masih di bawah sasaran
                             if len(_fetched_urls) < _total_target:
                                 for _grp in _ws_groups:
                                     _g_q = str(_grp["query"])
