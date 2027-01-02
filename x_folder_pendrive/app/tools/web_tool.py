@@ -208,7 +208,9 @@ def search_offline_docs(query: str, max_chars: int = MAX_STEP_CHARS, offset: int
             "results": [],
         }
 
-    tokens = re.findall(r"[a-zA-Z0-9_]{2,}", query or "")
+    # Pecahkan pada garis bawah (_) & tapis kata kunci FTS5 agar serasi dengan detail!=full
+    raw_tokens = re.findall(r"[a-zA-Z0-9]{2,}", query or "")
+    tokens = [t for t in raw_tokens if t.upper() not in ("AND", "OR", "NOT", "NEAR")]
     if not tokens:
         return {"status": "offline_empty_query", "query": query, "results": []}
 

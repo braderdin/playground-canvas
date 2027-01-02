@@ -1,3 +1,5 @@
+from typing import Any, Dict, List, Optional
+
 from model_servers.server_base import BaseModelServer
 
 
@@ -10,3 +12,40 @@ class ModelServer(BaseModelServer):
     raw_tool_call_char_limit: int = 18000
     native_tool_arg_char_limit: int = 16000
     enable_research_gate: bool = False
+
+    def evaluate_empty_answer_recovery(
+        self,
+        mode: str,
+        task: Any,
+        messages: List[Dict[str, Any]],
+        parsed_text: str,
+        unresolved_failure: Optional[Dict[str, str]],
+        step_idx: int,
+        max_steps: int,
+    ) -> Optional[Dict[str, Any]]:
+        # Jika Qwen3.5-2B habis berfikir selepas memanggil alat tetapi tidak menulis jawapan kelihatan,
+        # minta 1 pusingan rumusan terus dengan thinking=OFF supaya jawapan tidak kosong.
+        if mode not in ("plan", "act") or unresolved_failure or step_idx >= max_steps:
+            return None
+        if (parsed_text or "").strip():
+            return None
+        if not (getattr(task, "tool_logs", None) or []):
+            return None
+        already_recovered = any(
+            isinstance(m, dict)
+            and m.get("role") == "user"
+            and str(m.get("content", "")).startswith("[EMPTY ANSWER RECOVERY]")
+            for m in messages
+        )
+        if already_recovered:
+            return None
+        return {
+            "status_text": "⏳ Menyusun jawapan akhir...",
+            "force_disable_thinking": True,
+            "prompt": (
+                "[EMPTY ANSWER RECOVERY] You already gathered the tool results and finished thinking, "
+                "but you did NOT output a visible final answer to the user. "
+                "Write your complete, well-structured final answer directly to the user NOW in the user's exact language "
+                "based on the verified tool results above. Do NOT call any more tools."
+            ),
+        }

@@ -1188,6 +1188,7 @@ class EngineManager:
         max_auto_continue = 3
         failure_recovery_count = 0
         max_failure_recovery = 2
+        force_disable_thinking_next_step = False
         if mode != "ask":
             try:
                 from app.tools.skill_memory import format_skill_hints
@@ -1346,8 +1347,10 @@ class EngineManager:
                     "stream": True,
                     "stream_options": {"include_usage": True},
                 }
+                step_thinking_on = False if force_disable_thinking_next_step else thinking_on
+                force_disable_thinking_next_step = False
                 if supports_thinking:
-                    payload["chat_template_kwargs"] = {"enable_thinking": thinking_on}
+                    payload["chat_template_kwargs"] = {"enable_thinking": step_thinking_on}
                 if tools_schema:
                     payload["tools"] = tools_schema
 
@@ -1586,6 +1589,22 @@ class EngineManager:
                                 "(read_file / list_dir), fix the root issue, and verify using a tool."
                             )
                         messages.append({"role": "user", "content": rec_msg})
+                        continue
+                    _ea_action = model_driver.evaluate_empty_answer_recovery(
+                        mode=mode,
+                        task=task,
+                        messages=messages,
+                        parsed_text=parsed_text,
+                        unresolved_failure=unresolved_failure,
+                        step_idx=step_idx,
+                        max_steps=max_steps,
+                    )
+                    if _ea_action:
+                        if _ea_action.get("status_text"):
+                            task.answer = str(_ea_action["status_text"])
+                        if _ea_action.get("force_disable_thinking"):
+                            force_disable_thinking_next_step = True
+                        messages.append({"role": "user", "content": str(_ea_action["prompt"])})
                         continue
                     clean_answer = parsed_text
                     break

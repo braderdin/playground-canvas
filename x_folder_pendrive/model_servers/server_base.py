@@ -146,6 +146,19 @@ class BaseModelServer:
     ) -> Optional[Dict[str, str]]:
         return None
 
+    # --- Cangkuk 4b: Pemulihan Jawapan Kosong Selepas Tool (Lalai: TIDAK AKTIF) ---
+    def evaluate_empty_answer_recovery(
+        self,
+        mode: str,
+        task: Any,
+        messages: List[Dict[str, Any]],
+        parsed_text: str,
+        unresolved_failure: Optional[Dict[str, str]],
+        step_idx: int,
+        max_steps: int,
+    ) -> Optional[Dict[str, Any]]:
+        return None
+
     # --- Cangkuk 5: Auto-Continue Mod ACT ---
     def should_auto_continue_act(
         self,
