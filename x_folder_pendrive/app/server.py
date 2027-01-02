@@ -34,6 +34,7 @@ from app.tools.registry import (
 )
 from app.tools.web_tool import search_offline_docs
 from tool_parsers import dispatch_model_tool_parser
+from model_servers import get_model_server
 from app.tools.sandbox import (
     build_workspace_tree,
     is_protected_pendrive_path,
@@ -514,7 +515,8 @@ def discover_models() -> List[Dict[str, Any]]:
                 "has_builtin_mtp": (mtp_path is None) and ("-mtp" in name_low),
                 "mtp_type": "external" if mtp_path is not None else ("builtin" if "-mtp" in name_low else "none"),
                 "mtp_path": str(mtp_path) if mtp_path else None,
-                "is_gemma4": "gemma-4" in name_low or "gemma4" in name_low,
+                "is_gemma4": get_model_server(gguf.stem).model_family == "gemma4",
+                "model_server": get_model_server(gguf.stem).get_ui_capabilities(),
                 "saved_profile": saved_profiles.get(rel_id),
                 "prompt_templates": load_model_prompt_templates(gguf.stem),
                 "model_presets": load_model_presets(gguf.stem),
@@ -655,15 +657,8 @@ class EngineManager:
         vram_mb = int(self.hw.get("vram_mb", 0) or 0)
         size_gb = float(target.get("size_gb", 2.5))
         weight_mb = size_gb * 1024.0
-        t_name_low = str(target.get("name", "")).lower()
-        if "qwen3.5-4b" in t_name_low:
-            est_layers = 32
-        elif "qwen3.5-0.8b" in t_name_low:
-            est_layers = 24
-        elif size_gb >= 3.8:
-            est_layers = 28
-        else:
-            est_layers = 36
+        model_driver = get_model_server(str(target.get("name", "")))
+        est_layers = model_driver.get_est_layers(size_gb)
 
         # Pemilihan KV Cache pintar universal (merentas PC lama & baharu)
         kv_req = str(self.runtime_cfg.get("kv_cache_type", "auto") or "auto").lower().strip()
@@ -682,9 +677,7 @@ class EngineManager:
         kv_mult = 0.25 if eff_kv_type == "q4_0" else (0.50 if eff_kv_type == "q8_0" else 1.0)
         kv_est_mb = (eff_ctx / 1024.0) * kv_f16_per_1k * kv_mult
 
-        vulkan_overhead_mb = 350.0 if size_gb >= 2.5 else 200.0
-        if "qwen3.5-4b" in t_name_low:
-            vulkan_overhead_mb += 150.0
+        vulkan_overhead_mb = model_driver.get_vulkan_overhead_mb(size_gb)
 
         _is_builtin_mtp = bool(target.get("has_builtin_mtp"))
         _mtp_req = bool(self.runtime_cfg.get("use_mtp"))
@@ -993,7 +986,7 @@ class EngineManager:
             raise RuntimeError("Tiada model aktif. Sila muatkan model dahulu.")
 
         p = {**self.llm_params, **task.params}
-        is_gemma4 = self.active_model.get("is_gemma4", False)
+        model_driver = get_model_server(str(self.active_model.get("name", "")))
         thinking_on = bool(p.get("thinking_mode", True))
         mode = (task.agent_mode or "ask").lower()
 
@@ -1028,7 +1021,7 @@ class EngineManager:
                 "- MODE LOCK CONFIRMATION: You are currently locked in PLAN MODE (read-only). You are NOT in ACT mode, even if the user explicitly asks to create, write, build, edit, fix, refactor, or run a new file. Write/create/edit tools (`write_file`, `replace_in_file`, `edit_lines`, `create_directory`, `move_or_delete_file`, `run_python_eval`) DO NOT EXIST in PLAN mode and are strictly blocked.\n"
                 "- ALLOWED READ-ONLY TOOLS IN PLAN MODE (14 built-in, 16 with MCP Context7): `list_dir`, `file_search`, `read_file`, `grep_search`, `run_terminal` (read-only diagnostics/version/listing only — file writes/deletes are blocked), `search_offline_docs`, `web_search`, `fetch_webpage`, `code_outline_and_check`, `inspect_workspace_image`, `manage_todo_list`, `save_verified_skill`, `read_document_markdown`, `memory_note` (+ `context7_resolve_library`, `context7_query_docs` when MCP is active).\n"
                 "- If the user mentions `@filename` (e.g., `@dashboard.html`), inspect it using `read_file` or read any preloaded `@filename` block below.\n"
-                "- MANDATORY DEEP RESEARCH FIRST (ONLINE vs OFFLINE vs MCP): Distinguish sources clearly — `search_offline_docs` queries local `docs_offline/docs_index.sqlite`, `context7_resolve_library`/`context7_query_docs` queries online library docs via MCP Context7, and `web_search` + `fetch_webpage` searches the live internet. Whenever the user asks for online/web research, fresh ideas, comparisons, or up-to-date references, you MUST perform thorough online verification FIRST: perform 5 to 10 total `web_search` + `fetch_webpage` checks (1-3 focused `web_search` queries covering EVERY distinct topic asked, followed by `fetch_webpage` on at least 2 to 3 distinct relevant URLs PER topic — minimum 5 full pages read in total) so every single question and detail is thoroughly verified BEFORE presenting your answer or plan. NEVER stop at search snippets alone, and NEVER write 'I will check...' without actually emitting the tool calls.\n"
+                f"{model_driver.get_plan_research_directive()}\n"
                 f"- Active Agent Terminal Shell: {shell_env_note}. Match every `run_terminal` command to this exact shell.\n"
                 "- STRICT ANTI-HALLUCINATION & READ-ONLY RULE: NEVER call `mkdir`, `touch`, `rm`, `write_file`, `replace_in_file`, `edit_lines`, or `create_directory` in PLAN mode. NEVER try to execute or search repeatedly for a brand-new file that does not exist yet (e.g., `python new_script.py`). NEVER claim any file or folder has already been created or edited in PLAN mode.\n"
                 "- SMART INTENT ROUTING (CHOOSE EXACTLY ONE PATH BASED ON THE USER'S REQUEST):\n"
@@ -1061,8 +1054,7 @@ class EngineManager:
                 "- If the user wants to inspect files, plan a build, or edit code, tell them to switch to PLAN or ACT mode."
             )
 
-        if is_gemma4 and thinking_on and not sys_text.startswith("<|think|>"):
-            sys_text = f"<|think|>\n{sys_text}"
+        sys_text = model_driver.format_system_prompt(sys_text, mode, thinking_on)
 
         messages: List[Dict[str, Any]] = [{"role": "system", "content": sys_text}]
         # Had sejarah perbualan dinamik mengikut saiz ctx semasa (output mentah tool kekal tidak disalin)
@@ -1434,7 +1426,7 @@ class EngineManager:
                             _tc_close = raw_reply.rfind("</tool_call>")
                             if _tc_open != -1 and _tc_open > _tc_close:
                                 _raw_tc_len = len(raw_reply) - _tc_open
-                                if _raw_tc_len > 18000:
+                                if _raw_tc_len > model_driver.raw_tool_call_char_limit:
                                     stream_aborted_reason = "runaway_tool_json"
                                     stream_aborted_detail = f"<tool_call> mentah ({_raw_tc_len} aksara)"
                                     break
@@ -1459,7 +1451,7 @@ class EngineManager:
                                 native_calls_map[c_idx]["function"]["arguments"] += fn_delta["arguments"]
                                 _fn_name = native_calls_map[c_idx]["function"]["name"] or "tool"
                                 _arg_len = len(native_calls_map[c_idx]["function"]["arguments"])
-                                if _arg_len > 16000:
+                                if _arg_len > model_driver.native_tool_arg_char_limit:
                                     stream_aborted_reason = "runaway_tool_json"
                                     stream_aborted_detail = f"{_fn_name} ({_arg_len:,} aksara)"
                                     break
@@ -1470,11 +1462,7 @@ class EngineManager:
                             break
 
                         # Kemas kini paparan thinking secara langsung semasa penstriman berjalan (terasing ikut model)
-                        is_qwen35 = "qwen3.5" in (self.active_model.get("name", "").lower()) or "qwen3_5" in (self.active_model.get("name", "").lower())
-                        if is_qwen35:
-                            live_step_thought, live_step_ans = self._extract_qwen35_live_stream_parts(raw_reply, reasoning_buf, thinking_on=thinking_on)
-                        else:
-                            live_step_thought, live_step_ans = self._extract_live_stream_parts(raw_reply, reasoning_buf)
+                        live_step_thought, live_step_ans = model_driver.extract_live_stream_parts(raw_reply, reasoning_buf, thinking_on=thinking_on)
                         if live_tc_note:
                             live_step_thought = f"{live_step_thought}\n{live_tc_note}".strip() if live_step_thought else live_tc_note
                         prefix_thought = "\n---\n".join(completed_thoughts)
@@ -1510,11 +1498,10 @@ class EngineManager:
                 if last_tps <= 0 and streamed_tokens > 0:
                     last_tps = round(streamed_tokens / step_elapsed, 2)
 
-                is_qwen35 = "qwen3.5" in (self.active_model.get("name", "").lower()) or "qwen3_5" in (self.active_model.get("name", "").lower())
-                thought, parsed_text = (
-                    self._parse_qwen35_output(raw_reply, thinking_on=thinking_on, has_reasoning_buf=bool(reasoning_buf.strip()))
-                    if is_qwen35
-                    else self._parse_gemma4_output(raw_reply)
+                thought, parsed_text = model_driver.parse_final_output(
+                    raw_reply,
+                    thinking_on=thinking_on,
+                    has_reasoning_buf=bool(reasoning_buf.strip()),
                 )
                 if reasoning_buf.strip():
                     thought = f"{reasoning_buf.strip()}\n{thought}".strip() if thought else reasoning_buf.strip()
@@ -1536,178 +1523,30 @@ class EngineManager:
                     break
 
                 if not parsed_calls or mode == "ask":
-                    if mode in ("plan", "act") and not unresolved_failure and step_idx < max_steps:
-                        _rg_count = sum(
-                            1 for _m in messages
-                            if isinstance(_m, dict)
-                            and _m.get("role") == "user"
-                            and str(_m.get("content", "")).startswith("[RESEARCH GATE")
-                        )
-                        if _rg_count < 2:
-                            _ws_groups: List[Dict[str, Any]] = []
-                            _all_ws_urls: List[str] = []
-                            _fetched_urls: set[str] = set()
-                            _fetch_ok_calls = 0
-                            _had_empty_ws = False
-                            _c7_resolved = False
-                            _c7_queried = False
-                            for _lg in task.tool_logs:
-                                if not isinstance(_lg, dict):
-                                    continue
-                                _lt = _lg.get("tool")
-                                _raw_lr = _lg.get("result")
-                                _lr: Dict[str, Any] = _raw_lr if isinstance(_raw_lr, dict) else {}
-                                _raw_la = _lg.get("args")
-                                _la: Dict[str, Any] = _raw_la if isinstance(_raw_la, dict) else {}
-                                if _lt == "web_search":
-                                    if _lr.get("status") == "online":
-                                        _grp_q = str(_la.get("query") or _lr.get("query") or "web").strip()
-                                        _grp_urls: List[str] = []
-                                        _res_list = _lr.get("results")
-                                        if isinstance(_res_list, list):
-                                            for _it in _res_list:
-                                                if isinstance(_it, dict):
-                                                    _u = str(_it.get("url") or "").strip()
-                                                    if _u.startswith(("http://", "https://")):
-                                                        if _u not in _grp_urls:
-                                                            _grp_urls.append(_u)
-                                                        if _u not in _all_ws_urls:
-                                                            _all_ws_urls.append(_u)
-                                        if _grp_urls:
-                                            _ws_groups.append({"query": _grp_q, "urls": _grp_urls})
-                                    elif _lr.get("status") == "online_no_results":
-                                        _had_empty_ws = True
-                                elif _lt == "fetch_webpage":
-                                    _fu = str(_la.get("url") or _lr.get("url") or "").strip()
-                                    if _fu:
-                                        _fetched_urls.add(_fu)
-                                    if _lr.get("status") == "ok":
-                                        _fetch_ok_calls += 1
-                                elif _lt == "context7_resolve_library" and _lr.get("status") == "ok":
-                                    _c7_resolved = True
-                                elif _lt == "context7_query_docs":
-                                    _c7_queried = True
-
-                            _prompt_low = (task.prompt or "").lower()
-                            _wants_online = bool(
-                                re.search(
-                                    r"\b(cari\s+online|search\s+online|carian\s+online|carian\s+web|online|internet|web\s*search|terkini|terbaharu|latest|free\s*tier|freetier)\b",
-                                    _prompt_low,
-                                )
-                            ) and not bool(re.search(r"\b(offline|luar\s+talian)\b", _prompt_low))
-                            _multi_topic = bool(
-                                re.search(r"\b(dan\s+juga|serta\s+pasal|dan\s+pasal|bandingkan|vs\.?|and\s+also)\b", _prompt_low)
-                            )
-
-                            # Gerbang 1: Pengguna minta carian online tetapi model belum panggil web_search/fetch/context7 langsung
-                            if _wants_online and not _ws_groups and not _had_empty_ws and not _fetched_urls and not _c7_queried:
-                                task.answer = "⏳ Sedang menjalankan carian internet rasmi..."
-                                if parsed_text:
-                                    messages.append({"role": "assistant", "content": parsed_text})
-                                messages.append({
-                                    "role": "user",
-                                    "content": (
-                                        f"[RESEARCH GATE {_rg_count + 1}/2] STOP: You answered from memory WITHOUT calling `web_search` or `fetch_webpage`! "
-                                        "Never claim you verified online when 0 web tools were called. "
-                                        "Call `web_search` RIGHT NOW with short English queries (emit ONE separate `web_search` call per distinct service/topic asked by the user), "
-                                        "then read the returned official pages with `fetch_webpage` before writing your final answer."
-                                    ),
-                                })
-                                continue
-
-                            # Gerbang 2: Pengguna tanya 2+ topik tetapi model baru cari 1 topik sahaja
-                            if _wants_online and _multi_topic and len(_ws_groups) == 1 and _rg_count == 0:
-                                task.answer = "⏳ Sedang menyemak topik kedua secara online..."
-                                _only_q = str(_ws_groups[0]["query"])
-                                _rem_first = [_u for _u in _ws_groups[0]["urls"] if _u not in _fetched_urls][:2]
-                                _extra_u = ("\nYou can also fetch these pages in parallel:\n" + "\n".join(f"- {_u}" for _u in _rem_first)) if _rem_first else ""
-                                if parsed_text:
-                                    messages.append({"role": "assistant", "content": parsed_text})
-                                messages.append({
-                                    "role": "user",
-                                    "content": (
-                                        f"[RESEARCH GATE {_rg_count + 1}/2] The user asked about MULTIPLE topics, but you only ran `web_search` for ONE topic (`{_only_q}`). "
-                                        "Do NOT answer the other topic(s) from memory! "
-                                        f"Call `web_search` RIGHT NOW for the remaining unsearched topic(s) from the user's prompt.{_extra_u}"
-                                    ),
-                                })
-                                continue
-
-                            # Gerbang 3: Wajib baca sekurang-kurangnya 2 halaman per topik (kira juga bacaan offset penuh) dan tamat pantas bila cukup
-                            _per_topic_min = 2
-                            _total_target = min(max(2, len(_ws_groups) * 2), len(_all_ws_urls))
-                            _uncovered_topics: List[str] = []
-                            _seen_uncov_q: set[str] = set()
-                            _prioritized_picks: List[str] = []
-                            _seen_picks: set[str] = set()
-
-                            for _rank_i in range(3):
-                                for _grp in _ws_groups:
-                                    _g_urls: List[str] = _grp["urls"]
-                                    _g_q = str(_grp["query"])
-                                    _g_fetched = sum(1 for _u in _g_urls if _u in _fetched_urls)
-                                    # Jika 1 topik sahaja dan sudah buat >=2 panggilan fetch_webpage berjaya (cth. baca offset 0 + offset 3892), anggap cukup
-                                    if len(_ws_groups) == 1 and _fetch_ok_calls >= 2:
-                                        _g_fetched = max(_g_fetched, 2)
-                                    _g_need = min(_per_topic_min, len(_g_urls))
-                                    if _g_fetched < _g_need:
-                                        if _g_q not in _seen_uncov_q:
-                                            _seen_uncov_q.add(_g_q)
-                                            _uncovered_topics.append(f"{_g_q} ({_g_fetched}/{_g_need})")
-                                        _g_rem = [_u for _u in _g_urls if _u not in _fetched_urls and _u not in _seen_picks]
-                                        if _rank_i < len(_g_rem):
-                                            _u_pick = _g_rem[_rank_i]
-                                            _seen_picks.add(_u_pick)
-                                            _prioritized_picks.append(f"- [{_g_q}] {_u_pick}")
-
-                            _effective_fetched = max(len(_fetched_urls), _fetch_ok_calls) if len(_ws_groups) == 1 else len(_fetched_urls)
-                            if _prioritized_picks and (_uncovered_topics or _effective_fetched < _total_target):
-                                task.answer = "⏳ Sedang membaca halaman rujukan rasmi untuk melengkapkan jawapan..."
-                                _pick_list = "\n".join(_prioritized_picks[:4])
-                                _gap_note = f" Uncovered topic(s): {', '.join(_uncovered_topics)}." if _uncovered_topics else ""
-                                if parsed_text:
-                                    messages.append({"role": "assistant", "content": parsed_text})
-                                messages.append({
-                                    "role": "user",
-                                    "content": (
-                                        f"[RESEARCH GATE {_rg_count + 1}/2] Your online research is incomplete "
-                                        f"({_effective_fetched}/{_total_target} pages fetched).{_gap_note} "
-                                        "Call `fetch_webpage` on the prioritized URLs below RIGHT NOW (2-3 in parallel), then write your final complete answer:\n"
-                                        f"{_pick_list}"
-                                    ),
-                                })
-                                continue
-                            if not _ws_groups and _had_empty_ws and _rg_count == 0:
-                                task.answer = "⏳ Cuba semula carian internet dengan kata kunci lebih ringkas..."
-                                if parsed_text:
-                                    messages.append({"role": "assistant", "content": parsed_text})
-                                messages.append({
-                                    "role": "user",
-                                    "content": (
-                                        f"[RESEARCH GATE {_rg_count + 1}/2] Your previous `web_search` returned 0 results because the query was too long or specific. "
-                                        "Retry `web_search` RIGHT NOW using shorter, simpler 3 to 4 word keywords, then fetch the returned pages with `fetch_webpage`."
-                                    ),
-                                })
-                                continue
-                            if _c7_resolved and not _c7_queried:
-                                task.answer = "⏳ Sedang mengambil dokumentasi penuh melalui MCP Context7..."
-                                if parsed_text:
-                                    messages.append({"role": "assistant", "content": parsed_text})
-                                messages.append({
-                                    "role": "user",
-                                    "content": (
-                                        f"[RESEARCH GATE {_rg_count + 1}/2] You called `context7_resolve_library` and obtained a library ID, "
-                                        "but you have NOT called `context7_query_docs` yet. "
-                                        "Call `context7_query_docs` with the resolved `library_id` (e.g., `/org/project`) and a specific query RIGHT NOW before answering."
-                                    ),
-                                })
-                                continue
-                    if (
-                        mode == "act"
-                        and not unresolved_failure
-                        and auto_continue_count < max_auto_continue
-                        and step_idx < max_steps
-                        and re.search(r"(?m)^\s*(?:[-*+]|\d+[.)])?\s*\[\s*\]\s+", parsed_text or "")
+                    _rg_action = model_driver.evaluate_research_gate(
+                        mode=mode,
+                        task=task,
+                        messages=messages,
+                        parsed_text=parsed_text,
+                        unresolved_failure=unresolved_failure,
+                        step_idx=step_idx,
+                        max_steps=max_steps,
+                    )
+                    if _rg_action:
+                        if _rg_action.get("status_text"):
+                            task.answer = _rg_action["status_text"]
+                        if parsed_text:
+                            messages.append({"role": "assistant", "content": parsed_text})
+                        messages.append({"role": "user", "content": _rg_action["prompt"]})
+                        continue
+                    if model_driver.should_auto_continue_act(
+                        mode=mode,
+                        parsed_text=parsed_text,
+                        unresolved_failure=unresolved_failure,
+                        auto_continue_count=auto_continue_count,
+                        max_auto_continue=max_auto_continue,
+                        step_idx=step_idx,
+                        max_steps=max_steps,
                     ):
                         auto_continue_count += 1
                         if parsed_text:
