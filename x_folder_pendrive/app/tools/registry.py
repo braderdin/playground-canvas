@@ -501,7 +501,7 @@ async def execute_single_tool(
     args: Dict[str, Any],
     workspace_path: Optional[str],
     ram_profile: Optional[Dict[str, Any]] = None,
-    read_only_terminal: bool = False,
+    read_only_terminal: bool = False, shell_pref: str = "auto",
 ) -> Dict[str, Any]:
     cat = TOOL_CATEGORY_MAP.get(tool_name)
     if not cat:
@@ -612,7 +612,7 @@ async def execute_single_tool(
     if tool_name == "replace_in_file":
         return tool_replace_in_file(ws, args.get("file_path", ""), args.get("old_text", ""), args.get("new_text", ""))
     if tool_name == "run_terminal":
-        return tool_run_terminal(ws, args.get("command", ""), int(args.get("timeout_sec", 25)), read_only=read_only_terminal)
+        return tool_run_terminal(ws, args.get("command", ""), int(args.get("timeout_sec", 25)), read_only=read_only_terminal, shell_pref=shell_pref)
     if tool_name == "code_outline_and_check":
         return tool_code_outline_and_check(ws, args.get("file_path", ""))
     if tool_name == "inspect_workspace_image":

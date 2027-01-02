@@ -1915,6 +1915,7 @@ async function sendPrompt() {
     system_prompt: $("systemPromptInput").value,
     images: imgsToSend.map(({ b64, mime, name, size_px }) => ({ b64, mime, name, size_px })),
     agent_mode: currentMode,
+    agent_shell: ($("agentShellSelect") ? $("agentShellSelect").value : "pwsh"),
     auto_approve: getAutoApproveFlags(),
     workspace_path: state.activeWorkspace,
     max_steps: Number($("maxStepsInput").value) || 15,
@@ -3282,6 +3283,17 @@ function showVscodeToast(msg) {
   }
 
   function bind() {
+    const agentShellEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("agentShellSelect"));
+    if (agentShellEl) {
+      try {
+        const savedShell = localStorage.getItem("ai_pocket_agent_shell_v1");
+        if (savedShell === "pwsh" || savedShell === "bash") agentShellEl.value = savedShell;
+      } catch (_) {}
+      agentShellEl.addEventListener("change", () => {
+        try { localStorage.setItem("ai_pocket_agent_shell_v1", agentShellEl.value); } catch (_) {}
+        showVscodeToast(`Shell ejen ditukar ke ${agentShellEl.value === "bash" ? "GNU Bash (Pendrive)" : "PowerShell 7 (Pendrive)"}`);
+      });
+    }
     const saved = loadCollapsedMap();
     document.querySelectorAll(".collapsible-card").forEach((card) => {
       const cid = card.getAttribute("data-card-id") || "";

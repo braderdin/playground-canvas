@@ -531,6 +531,7 @@ class QueueTask:
     system_prompt: str = "Anda ialah pembantu AI luar talian yang bijak, tepat, dan mesra."
     params: Dict[str, Any] = field(default_factory=dict)
     agent_mode: str = "ask"  # ask | plan | act
+    agent_shell: str = "pwsh"  # pwsh | bash
     auto_approve: Dict[str, bool] = field(default_factory=dict)
     workspace_path: Optional[str] = None
     max_steps: int = 15
@@ -996,26 +997,52 @@ class EngineManager:
         thinking_on = bool(p.get("thinking_mode", True))
         mode = (task.agent_mode or "ask").lower()
 
+        agent_shell = (task.agent_shell or "pwsh").strip().lower()
+        if agent_shell not in ("pwsh", "bash"):
+            agent_shell = "pwsh" if os.name == "nt" else "bash"
+
         if os.name == "nt":
-            has_pwsh7 = (ROOT_DIR / "runtime" / "pwsh_win" / "pwsh.exe").exists()
-            shell_label = "Windows PowerShell 7 (pwsh.exe)" if has_pwsh7 else "Windows PowerShell"
-            shell_env_note = f"{shell_label} + Portable Python (use PowerShell syntax & python; avoid bash-only commands like grep/sed/awk)"
+            if agent_shell == "bash":
+                shell_env_note = (
+                    "Windows Portable GNU Bash (`bash.exe` from pendrive) + Portable Python — "
+                    "ALWAYS write POSIX Bash syntax (e.g., `ls -la`, `pwd`, `grep`, `sed`, `awk`, `&&`, forward slashes); "
+                    "NEVER use PowerShell cmdlets like `Get-ChildItem`, `Select-String`, or `Set-Content`"
+                )
+            else:
+                has_pwsh7 = (ROOT_DIR / "runtime" / "pwsh_win" / "pwsh.exe").exists()
+                shell_label = "Windows PowerShell 7 (pwsh.exe from pendrive)" if has_pwsh7 else "Windows PowerShell"
+                shell_env_note = (
+                    f"{shell_label} + Portable Python — "
+                    "use PowerShell 7 syntax & `python`; avoid bash-only commands like `grep`/`sed`/`awk`"
+                )
         else:
-            shell_env_note = "Linux Bash + Portable Python (use standard bash & python3 commands)"
+            if agent_shell == "pwsh":
+                shell_env_note = "Linux PowerShell / Bash + Portable Python (match active shell syntax)"
+            else:
+                shell_env_note = "Linux GNU Bash + Portable Python (use standard bash & python3 commands)"
 
         sys_text = task.system_prompt.strip()
         if mode == "plan":
             sys_text += (
-                "\n[CURRENT MODE: PLAN ONLY (READ-ONLY)]\n"
-                "- ALLOWED READ-ONLY TOOLS IN PLAN MODE (14 built-in, 16 with MCP Context7): `list_dir`, `file_search`, `read_file`, `grep_search`, `run_terminal` (read-only diagnostics/version/listing only), `search_offline_docs`, `web_search`, `fetch_webpage`, `code_outline_and_check`, `inspect_workspace_image`, `manage_todo_list`, `save_verified_skill`, `read_document_markdown`, `memory_note` (+ `context7_resolve_library`, `context7_query_docs` when MCP is active).\n"
-                f"- Host environment: {shell_env_note}. Match any terminal command to this shell.\n"
-                "- STRICT READ-ONLY RULE: File/folder creation, edits, and deletes are BLOCKED in PLAN mode. NEVER call `mkdir`, `touch`, `rm`, `write_file`, `replace_in_file`, `edit_lines`, or `create_directory`, and NEVER claim files were created/edited.\n"
-                "- SMART INTENT ROUTING (CRITICAL — FOLLOW BASED ON USER REQUEST):\n"
-                "  1) CASUAL CHAT, EXPLANATIONS, OR READ-ONLY CHECKS (no file/code changes requested): Reply naturally, clearly, and directly in the user's language. If the user asks to inspect `@filename`, list folders, search code, check docs/web, or run a read-only command (`pwd`, `python --version`, `ls`, `git status`), CALL the allowed read-only tools FIRST and report the real results. Do NOT output `- [ ] Step ...` To-Do checkboxes, do NOT print `[CURRENT MODE: ...]` in your reply, and do NOT call `manage_todo_list`.\n"
-                "  2) BUILD, CREATE, EDIT, FIX, REFACTOR, OR FEATURE IMPROVEMENT REQUESTS (requires file/code changes in ACT mode): Inspect relevant files/docs/web first using read-only tools (after `web_search`, call `fetch_webpage` on 1-2 relevant URLs; never promise to call a tool without calling it). Then present a concise implementation plan and end with a clean plain-Markdown To-Do checklist for ACT mode (one concrete file/feature step per line, max 40 steps, NEVER raw tool calls like `list_dir(...)`, NEVER inside code blocks):\n"
-                "  - [ ] Step 1: <exact action & file path>\n"
-                "  - [ ] Step 2: <exact action & file path>\n"
-                "- Only call `manage_todo_list` when outputting a real Case 2 build/edit To-Do checklist, and do NOT call `memory_note` repeatedly in PLAN mode."
+                "\n[CURRENT MODE: PLAN ONLY (STRICT READ-ONLY — YOU ARE NOT IN ACT MODE)]\n"
+                "- MODE LOCK CONFIRMATION: You are currently locked in PLAN MODE (read-only). You are NOT in ACT mode, even if the user explicitly asks to create, write, build, edit, fix, refactor, or run a new file. Write/create/edit tools (`write_file`, `replace_in_file`, `edit_lines`, `create_directory`, `move_or_delete_file`, `run_python_eval`) DO NOT EXIST in PLAN mode and are strictly blocked.\n"
+                "- ALLOWED READ-ONLY TOOLS IN PLAN MODE (14 built-in, 16 with MCP Context7): `list_dir`, `file_search`, `read_file`, `grep_search`, `run_terminal` (read-only diagnostics/version/listing only — file writes/deletes are blocked), `search_offline_docs`, `web_search`, `fetch_webpage`, `code_outline_and_check`, `inspect_workspace_image`, `manage_todo_list`, `save_verified_skill`, `read_document_markdown`, `memory_note` (+ `context7_resolve_library`, `context7_query_docs` when MCP is active).\n"
+                "- If the user mentions `@filename` (e.g., `@dashboard.html`), inspect it using `read_file` or read any preloaded `@filename` block below.\n"
+                "- MANDATORY RESEARCH FIRST: Whenever the user asks to check online sources, offline docs, or MCP Context7 (or asks for fresh ideas/references), emit those read-only tool calls FIRST before writing your answer or plan. After `web_search`, call `fetch_webpage` on 1-2 relevant URLs to read full details. NEVER write 'I will check...' without actually calling the tool.\n"
+                f"- Active Agent Terminal Shell: {shell_env_note}. Match every `run_terminal` command to this exact shell.\n"
+                "- STRICT ANTI-HALLUCINATION & READ-ONLY RULE: NEVER call `mkdir`, `touch`, `rm`, `write_file`, `replace_in_file`, `edit_lines`, or `create_directory` in PLAN mode. NEVER try to execute or search repeatedly for a brand-new file that does not exist yet (e.g., `python new_script.py`). NEVER claim any file or folder has already been created or edited in PLAN mode.\n"
+                "- SMART INTENT ROUTING (CHOOSE EXACTLY ONE PATH BASED ON THE USER'S REQUEST):\n"
+                "  * PATH A — CASUAL CONVERSATION, CONCEPT EXPLANATIONS, OR PURE READ-ONLY INSPECTION (user is chatting casually, asking a general/technical question, or only asking to read/list/check existing files or run read-only diagnostics without asking to build/create/edit/fix any file):\n"
+                "    - Call the allowed read-only tools first if workspace/terminal/doc verification is needed, then reply naturally, clearly, and directly in the user's language.\n"
+                "    - Do NOT output `- [ ] Step ...` To-Do checkboxes, do NOT print `[CURRENT MODE: ...]` in your reply, and do NOT call `manage_todo_list`.\n"
+                "  * PATH B — BUILDING, CREATING, EDITING, FIXING BUGS, REFACTORING, OR IMPROVING FILES/FEATURES (user asks to create a new file/script/page, modify existing code, fix errors, or add new features):\n"
+                "    - Remember you are STILL in PLAN MODE (read-only). Do NOT attempt to create or run the new file now.\n"
+                "    - Inspect existing relevant workspace files/docs first using read-only tools if needed so your plan is grounded in real paths and code.\n"
+                "    - Present a clear, thorough architectural & implementation plan in prose, and ALWAYS end your response with a clean step-by-step To-Do Checklist for ACT mode using exact plain-Markdown checkboxes (one concrete file/feature action per line, no nested sub-bullets, max 40 steps, NEVER raw tool syntax like `list_dir(...)`, and NEVER inside triple-backtick code blocks), e.g.:\n"
+                "  - [ ] Step 1: <exact action & target file path>\n"
+                "  - [ ] Step 2: <exact action & target file path>\n"
+                "    - When outputting a PATH B implementation plan, also save that checklist via `manage_todo_list` if available so the user can review and switch to ACT mode for step-by-step execution.\n"
+                "- Do NOT call `memory_note` repeatedly in PLAN mode."
             )
         elif mode == "act":
             sys_text += (
@@ -1538,16 +1565,22 @@ class EngineManager:
                         failure_recovery_count += 1
                         if parsed_text:
                             messages.append({"role": "assistant", "content": parsed_text})
-                        messages.append({
-                            "role": "user",
-                            "content": (
+                        if mode == "plan":
+                            rec_msg = (
+                                f"[PLAN MODE CONFIRMATION {failure_recovery_count}/{max_failure_recovery}] "
+                                f"Tool `{unresolved_failure['tool']}` failed/was blocked ({unresolved_failure['summary']}). "
+                                "REMINDER: You are STILL in PLAN MODE (READ-ONLY). You CANNOT create, edit, or execute uncreated files in PLAN mode — write tools only exist in ACT mode. "
+                                "NEVER claim a file was created or edited. Stop retrying failed commands and immediately output your complete architectural plan ending with plain Markdown `- [ ] Step 1: ...` To-Do checkboxes so the user can switch to ACT mode."
+                            )
+                        else:
+                            rec_msg = (
                                 f"[RECOVERY REQUIRED {failure_recovery_count}/{max_failure_recovery}] "
                                 f"Tool `{unresolved_failure['tool']}` previously failed with: "
                                 f"{unresolved_failure['summary']}. "
                                 "Do NOT claim completion yet. Inspect the target file or error first "
                                 "(read_file / list_dir), fix the root issue, and verify using a tool."
-                            ),
-                        })
+                            )
+                        messages.append({"role": "user", "content": rec_msg})
                         continue
                     clean_answer = parsed_text
                     break
@@ -1582,13 +1615,21 @@ class EngineManager:
 
                     # Sekat jika 5 kali berturut-turut sama tanpa pembaikan
                     if consecutive_count >= 5:
-                        tool_res = {
-                            "error": "Loop limit reached: identical tool call repeated 5 times consecutively without resolving the issue.",
-                            "MANDATORY_ENGLISH_OVERRIDE": (
+                        if mode == "plan":
+                            loop_override = (
+                                f"CRITICAL STOP — PLAN MODE CONFIRMATION: You are STILL in PLAN MODE (READ-ONLY) and repeated `{t_name}` 5 times without progress. "
+                                "File creation/editing tools (`write_file`, `replace_in_file`, `edit_lines`, `create_directory`) are ONLY available in ACT mode. "
+                                "STOP calling tools immediately and output your complete architectural plan ending with plain Markdown `- [ ] Step 1: ...` To-Do checkboxes so the user can switch to ACT mode."
+                            )
+                        else:
+                            loop_override = (
                                 f"CRITICAL STOP: You repeated `{t_name}` 5 times with the exact same arguments and failed to progress. "
                                 "DO NOT call this tool again with the same inputs. Immediately change your strategy: "
                                 "use `read_file` to inspect the broken code, rewrite/fix it with `write_file`, or report the exact error honestly to the user."
-                            ),
+                            )
+                        tool_res = {
+                            "error": "Loop limit reached: identical tool call repeated 5 times consecutively without resolving the issue.",
+                            "MANDATORY_ENGLISH_OVERRIDE": loop_override,
                         }
                         todo_entry["status"] = "error"
                         if consecutive_count >= 7:
@@ -1599,10 +1640,12 @@ class EngineManager:
 
                         if perm == "deny":
                             tool_res = {
-                                "error": f"BLOCKED: '{t_name}' is not allowed in {mode.upper()} mode.",
-                                "MANDATORY_INSTRUCTION": (
-                                    f"STOP calling `{t_name}` in {mode.upper()} mode. "
-                                    "Output your complete text plan ending with a `- [ ] Step 1: ...` To-Do checklist now so the user can switch to ACT mode."
+                                "error": f"BLOCKED: '{t_name}' is an ACT-only tool and is NOT allowed in {mode.upper()} mode.",
+                                "PLAN_MODE_CONFIRMATION": (
+                                    f"SYSTEM CONFIRMATION: You are STILL in {mode.upper()} MODE (READ-ONLY). "
+                                    f"The tool `{t_name}` is ONLY available in ACT mode and cannot execute here. "
+                                    "DO NOT retry write/edit/create tools or pretend the file was created. "
+                                    "Immediately output your complete architectural plan ending with plain Markdown `- [ ] Step 1: ...` To-Do checkboxes so the user can review and switch to ACT mode."
                                 ),
                             }
                             todo_entry["status"] = "error"
@@ -1621,7 +1664,7 @@ class EngineManager:
                                 todo_entry["status"] = "error"
                             elif task.approval_granted:
                                 try:
-                                    tool_res = await execute_single_tool(t_name, t_args, task.workspace_path, active_ram_prof, read_only_terminal=(mode == "plan"))
+                                    tool_res = await execute_single_tool(t_name, t_args, task.workspace_path, active_ram_prof, read_only_terminal=(mode == "plan"), shell_pref=agent_shell)
                                     todo_entry["status"] = "error" if "error" in tool_res else "done"
                                 except Exception as te:
                                     tool_res = {"error": str(te)}
@@ -1631,7 +1674,7 @@ class EngineManager:
                                 todo_entry["status"] = "error"
                         else:
                             try:
-                                tool_res = await execute_single_tool(t_name, t_args, task.workspace_path, active_ram_prof, read_only_terminal=(mode == "plan"))
+                                tool_res = await execute_single_tool(t_name, t_args, task.workspace_path, active_ram_prof, read_only_terminal=(mode == "plan"), shell_pref=agent_shell)
                                 todo_entry["status"] = "error" if "error" in tool_res else "done"
                             except Exception as te:
                                 tool_res = {"error": str(te)}
@@ -1873,6 +1916,7 @@ class EnqueueChatReq(BaseModel):
     system_prompt: str = "Anda ialah pembantu AI luar talian yang bijak, tepat, dan mesra."
     images: List[ImageItemReq] = Field(default_factory=list, max_length=5)
     agent_mode: str = "ask"
+    agent_shell: str = "pwsh"
     auto_approve: Dict[str, bool] = Field(default_factory=dict)
     workspace_path: Optional[str] = None
     max_steps: int = Field(default=15, ge=1, le=40)
@@ -2088,6 +2132,7 @@ async def api_enqueue_chat(req: EnqueueChatReq):
         system_prompt=req.system_prompt,
         params=params,
         agent_mode=req.agent_mode,
+        agent_shell=req.agent_shell,
         auto_approve=req.auto_approve,
         workspace_path=ws_to_use,
         max_steps=req.max_steps,

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI Pocket Lab — Portable Offline Engine</title>
-  <link rel="stylesheet" href="/static/style.css?v=20270102b" />
+  <link rel="stylesheet" href="/static/style.css?v=20270102c" />
 </head>
 <body>
   <header class="topbar">
@@ -210,6 +210,14 @@
               <input type="range" id="maxToolsInput" min="1" max="40" step="1" value="15" />
             </div>
           </div>
+        </div>
+
+        <div style="margin-top:6px;">
+          <label for="agentShellSelect">Shell Default Ejen (run_terminal)</label>
+          <select id="agentShellSelect" title="Pilih terminal lalai untuk ejen AI (100% daripada pendrive)">
+            <option value="pwsh" selected>PowerShell 7 (pwsh — Pendrive)</option>
+            <option value="bash">GNU Bash (bash — Pendrive)</option>
+          </select>
         </div>
 
         <div id="autoApproveBox" class="approve-box hidden">
@@ -572,6 +580,6 @@
   <div id="wsContextMenu" class="ws-ctx-menu hidden" role="menu"></div>
   <div id="vscodeToast" class="vscode-toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=20270102b"></script>
+  <script src="/static/app.js?v=20270102c"></script>
 </body>
 </html>
