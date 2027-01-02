@@ -44,7 +44,7 @@ function updateCtxBadge(used, maxCtx) {
   const u = Number(used) || 0;
   const m = Math.max(1, Number(maxCtx) || 4096);
   const pct = Math.min(100, Math.round((u / m) * 100));
-  badge.textContent = `CTX: ${u} / ${m} (${pct}%)`;
+  badge.textContent = `CTX: ${u.toLocaleString("en-US")} / ${m.toLocaleString("en-US")} (${pct}%)`;
   badge.classList.remove("warn", "crit");
   if (pct >= 90) badge.classList.add("crit");
   else if (pct >= 75) badge.classList.add("warn");
@@ -1182,11 +1182,18 @@ async function refreshStatus() {
     dot.className = "dot " + (data.engine_status === "ready" ? "ready" : data.engine_status === "starting" ? "starting" : "");
 
     if (data.active_model) {
-      $("activeModelTitle").textContent = data.active_model.is_cloud_hybrid
-        ? `⚡ ${data.active_model.name} (Cloud Hybrid • 0 MB VRAM)`
-        : `${data.active_model.name} (${data.active_model.size_gb} GB)`;
+      const titleEl = $("activeModelTitle");
+      if (data.active_model.is_cloud_hybrid) {
+        titleEl.textContent = `⚡ ${data.active_model.name}`;
+        titleEl.title = `${data.active_model.name} • Cloud Hybrid • 0 MB VRAM`;
+      } else {
+        titleEl.textContent = data.active_model.name;
+        titleEl.title = `${data.active_model.name} (${data.active_model.size_gb} GB)`;
+      }
     } else {
-      $("activeModelTitle").textContent = "Tiada model aktif";
+      const titleEl = $("activeModelTitle");
+      titleEl.textContent = "Tiada model aktif";
+      titleEl.title = "";
     }
     updateCtxBadge(data.ctx_used || 0, data.ctx_max || Number($("ctxSelect").value) || 4096);
     const scBadge = $("safetyCapBadge");
