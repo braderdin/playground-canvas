@@ -134,22 +134,54 @@ def _clean_slice(text: str, offset: int = 0, max_chars: int = MAX_STEP_CHARS) ->
     return text[start:actual_end].rstrip(), actual_end < total_len, actual_end
 
 
+LOW_VALUE_DOMAINS = (
+    "pinterest.",
+    "etsy.",
+    "youtube.com",
+    "youtu.be",
+    "tiktok.com",
+    "instagram.com",
+    "facebook.com",
+    "x.com",
+    "twitter.com",
+)
+
+
 def _ddgs_search_sync(query: str, max_results: int) -> List[Dict[str, str]]:
     from ddgs import DDGS
 
-    with DDGS() as ddgs:
-        rows = list(ddgs.text(query, max_results=max_results))
-    out: List[Dict[str, str]] = []
-    for r in rows:
-        href = str(r.get("href") or r.get("url") or "").strip()
-        if not href:
+    fetch_n = max(10, int(max_results) * 2)
+    seen_urls = set()
+    primary_rows: List[Dict[str, str]] = []
+    secondary_rows: List[Dict[str, str]] = []
+
+    for backend in ("bing", "yahoo", "duckduckgo", "brave"):
+        try:
+            with DDGS() as ddgs:
+                rows = list(ddgs.text(query, max_results=fetch_n, backend=backend))
+        except Exception:
             continue
-        out.append({
-            "title": str(r.get("title") or "").strip(),
-            "url": href,
-            "snippet": str(r.get("body") or r.get("snippet") or "").strip(),
-        })
-    return out
+        for r in rows:
+            href = str(r.get("href") or r.get("url") or "").strip()
+            if not href.startswith(("http://", "https://")):
+                continue
+            if href in seen_urls:
+                continue
+            seen_urls.add(href)
+            item = {
+                "title": str(r.get("title") or "").strip(),
+                "url": href,
+                "snippet": str(r.get("body") or r.get("snippet") or "").strip(),
+            }
+            host = urlparse(href).netloc.lower()
+            if any(dom in host for dom in LOW_VALUE_DOMAINS):
+                secondary_rows.append(item)
+            else:
+                primary_rows.append(item)
+        if len(primary_rows) >= max_results:
+            break
+
+    return (primary_rows + secondary_rows)[:max_results]
 
 
 def _curl_cffi_get_sync(url: str, timeout_s: float = 14.0) -> Tuple[int, str, str, str]:
@@ -311,6 +343,10 @@ async def tool_web_search(query: str, max_results: int = 5, max_chars: int = MAX
                 "query": q,
                 "chars_returned": used,
                 "results": trimmed,
+                "next_step_hint": (
+                    "MANDATORY: Do NOT stop after web_search snippets alone. "
+                    "Call fetch_webpage on 3 to 5 of the https:// URLs above to read full page content before answering."
+                ),
             }
 
         is_live_query = bool(re.search(

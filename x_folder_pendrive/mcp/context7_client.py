@@ -100,6 +100,10 @@ async def tool_context7_resolve_library(library_name: str, query: str) -> Dict[s
         "source": "mcp_context7",
         "authenticated": res["authenticated"],
         **page,
+        "next_step_hint": (
+            "MANDATORY: Now call context7_query_docs using the best matching library_id (e.g. '/org/project') "
+            "and a focused technical query before answering the user."
+        ),
     }
 
 

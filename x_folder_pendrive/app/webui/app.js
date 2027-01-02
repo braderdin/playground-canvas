@@ -1079,11 +1079,7 @@ function downloadDiagnosticsReport() {
 }
 
 // 3. EKSPORT SESI KE FAIL MARKDOWN (.MD)
-function exportSessionMarkdown() {
-  if (state.sessionLog.length === 0) {
-    alert("Tiada sejarah perbualan dalam sesi ini untuk dieksport.");
-    return;
-  }
+function buildSessionMarkdown() {
   const lines = [
     "# AI Pocket Lab — Laporan Sesi Luar Talian",
     `- Tarikh Eksport: ${new Date().toLocaleString()}`,
@@ -1107,14 +1103,47 @@ function exportSessionMarkdown() {
     lines.push(entry.text);
     lines.push("\n---\n");
   });
+  return lines.join("\n");
+}
 
-  const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+function exportSessionMarkdown() {
+  if (state.sessionLog.length === 0) {
+    alert("Tiada sejarah perbualan dalam sesi ini untuk dieksport.");
+    return;
+  }
+  const blob = new Blob([buildSessionMarkdown()], { type: "text/markdown;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = `ai_pocket_session_${Date.now()}.md`;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+async function copySessionMarkdown() {
+  if (state.sessionLog.length === 0) {
+    alert("Tiada sejarah perbualan dalam sesi ini untuk disalin.");
+    return;
+  }
+  const md = buildSessionMarkdown();
+  try {
+    await navigator.clipboard.writeText(md);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = md;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+  }
+  const btn = $("btnCopyChat");
+  if (btn) {
+    const orig = btn.textContent;
+    btn.textContent = "Disalin!";
+    setTimeout(() => { btn.textContent = orig; }, 1600);
+  }
 }
 
 async function refreshStatus() {
@@ -2204,6 +2233,7 @@ $("btnCloseDiagModal").addEventListener("click", () => $("diagModal").classList.
 $("btnDownloadDiag").addEventListener("click", downloadDiagnosticsReport);
 
 // Acara Eksport Sesi & Quick Prompt Presets
+if ($("btnCopyChat")) $("btnCopyChat").addEventListener("click", copySessionMarkdown);
 $("btnExportMd").addEventListener("click", exportSessionMarkdown);
 document.querySelectorAll(".qp-btn").forEach((/** @type {any} */ btn) => {
   btn.addEventListener("click", () => {

@@ -593,6 +593,17 @@ async def execute_single_tool(
     if tool_name == "write_file":
         _rel_fp = str(args.get("file_path", "") or "")
         _new_cnt = args.get("content", "") or ""
+        if _rel_fp.lower().endswith((".html", ".htm")) and isinstance(_new_cnt, str):
+            _low_c = _new_cnt.lstrip().lower()
+            _has_html_tag = any(t in _low_c for t in ("<!doctype", "<html", "<head", "<body", "<div", "<main", "<section"))
+            _looks_css = _low_c.startswith(("/*", ":root", "body {", "body{", "@media", "@import", "* {"))
+            if _looks_css and not _has_html_tag:
+                return {
+                    "error": (
+                        f"BLOCKED: Refused to write CSS content into HTML file '{_rel_fp}'. "
+                        "Write CSS into a .css file (e.g., style.css) and keep valid HTML markup in the .html file."
+                    )
+                }
         _prev_bytes = 0
         try:
             _cand = (ws / _rel_fp).resolve()
@@ -608,6 +619,30 @@ async def execute_single_tool(
                     f"WARNING: {_rel_fp} shrank from {_prev_bytes} bytes to {_new_bytes} bytes (>70% smaller). "
                     "If you only wanted a partial edit, do NOT leave it truncated — write the full file content or use replace_in_file."
                 )
+        if isinstance(_wres, dict) and "error" not in _wres and _rel_fp.lower().endswith((".html", ".htm")) and isinstance(_new_cnt, str):
+            try:
+                _html_dir = (ws / _rel_fp).resolve().parent
+                _missing_refs: List[str] = []
+                for _m in re.finditer(r'(?:src|href)\s*=\s*["\']([^"\']+)["\']', _new_cnt, flags=re.IGNORECASE):
+                    _ref = _m.group(1).strip().split("?", 1)[0].split("#", 1)[0]
+                    if not _ref or _ref.startswith(("http://", "https://", "data:", "mailto:", "javascript:", "//")):
+                        continue
+                    _target = (_html_dir / _ref).resolve()
+                    if not _target.exists():
+                        _hint = ""
+                        _bname = Path(_ref).name
+                        if _bname:
+                            _found = [str(p.relative_to(ws)) for p in ws.rglob(_bname) if p.is_file()][:2]
+                            if _found:
+                                _hint = f" (found at: {', '.join(_found)})"
+                        _missing_refs.append(f"{_ref}{_hint}")
+                if _missing_refs:
+                    _wres["path_warning"] = (
+                        f"WARNING: '{_rel_fp}' references local asset(s) not found relative to its folder: "
+                        f"{'; '.join(_missing_refs[:5])}. Make sure the file exists at that exact relative path or fix src/href."
+                    )
+            except Exception:
+                pass
         return _wres
     if tool_name == "replace_in_file":
         return tool_replace_in_file(ws, args.get("file_path", ""), args.get("old_text", ""), args.get("new_text", ""))

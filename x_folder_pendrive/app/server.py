@@ -1536,6 +1536,72 @@ class EngineManager:
                     break
 
                 if not parsed_calls or mode == "ask":
+                    if mode in ("plan", "act") and not unresolved_failure and step_idx < max_steps:
+                        _rg_count = sum(
+                            1 for _m in messages
+                            if isinstance(_m, dict)
+                            and _m.get("role") == "user"
+                            and str(_m.get("content", "")).startswith("[RESEARCH GATE")
+                        )
+                        if _rg_count < 2:
+                            _ws_urls: List[str] = []
+                            _fetched_urls = set()
+                            _c7_resolved = False
+                            _c7_queried = False
+                            for _lg in task.tool_logs:
+                                if not isinstance(_lg, dict):
+                                    continue
+                                _lt = _lg.get("tool")
+                                _raw_lr = _lg.get("result")
+                                _lr: Dict[str, Any] = _raw_lr if isinstance(_raw_lr, dict) else {}
+                                _raw_la = _lg.get("args")
+                                _la: Dict[str, Any] = _raw_la if isinstance(_raw_la, dict) else {}
+                                if _lt == "web_search" and _lr.get("status") == "online":
+                                    _res_list = _lr.get("results")
+                                    if isinstance(_res_list, list):
+                                        for _it in _res_list:
+                                            if isinstance(_it, dict):
+                                                _u = str(_it.get("url") or "").strip()
+                                                if _u.startswith(("http://", "https://")) and _u not in _ws_urls:
+                                                    _ws_urls.append(_u)
+                                elif _lt == "fetch_webpage":
+                                    _fu = str(_la.get("url") or _lr.get("url") or "").strip()
+                                    if _fu:
+                                        _fetched_urls.add(_fu)
+                                elif _lt == "context7_resolve_library" and _lr.get("status") == "ok":
+                                    _c7_resolved = True
+                                elif _lt == "context7_query_docs":
+                                    _c7_queried = True
+
+                            _min_fetch = min(3, len(_ws_urls))
+                            _pending_urls = [u for u in _ws_urls if u not in _fetched_urls]
+                            if _min_fetch > 0 and len(_fetched_urls) < _min_fetch and _pending_urls:
+                                _need_n = _min_fetch - len(_fetched_urls)
+                                _pick_list = "\n".join(f"- {u}" for u in _pending_urls[:4])
+                                if parsed_text:
+                                    messages.append({"role": "assistant", "content": parsed_text})
+                                messages.append({
+                                    "role": "user",
+                                    "content": (
+                                        f"[RESEARCH GATE {_rg_count + 1}/2] You ran `web_search` (online) and fetched only "
+                                        f"{len(_fetched_urls)}/{_min_fetch} pages so far. Do NOT answer from search snippets alone. "
+                                        f"Call `fetch_webpage` on at least {_need_n} more URL(s) from the verified results below RIGHT NOW:\n"
+                                        f"{_pick_list}"
+                                    ),
+                                })
+                                continue
+                            if _c7_resolved and not _c7_queried:
+                                if parsed_text:
+                                    messages.append({"role": "assistant", "content": parsed_text})
+                                messages.append({
+                                    "role": "user",
+                                    "content": (
+                                        f"[RESEARCH GATE {_rg_count + 1}/2] You called `context7_resolve_library` and obtained a library ID, "
+                                        "but you have NOT called `context7_query_docs` yet. "
+                                        "Call `context7_query_docs` with the resolved `library_id` (e.g., `/org/project`) and a specific query RIGHT NOW before answering."
+                                    ),
+                                })
+                                continue
                     if (
                         mode == "act"
                         and not unresolved_failure
