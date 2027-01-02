@@ -255,15 +255,23 @@ async def tool_web_search(query: str, max_results: int = 5, max_chars: int = MAX
                 pass
 
         # Utama: ddgs (berasingan di thread supaya tidak menyekat FastAPI)
+        net_errors: List[str] = []
         try:
             ddgs_items = await asyncio.to_thread(_ddgs_search_sync, q, limit)
+            if not ddgs_items and len(q.split()) > 5:
+                short_q = " ".join(q.split()[:5])
+                ddgs_items = await asyncio.to_thread(_ddgs_search_sync, short_q, limit)
             for item in ddgs_items[:limit]:
                 results.append({
                     "title": item["title"],
                     "url": item["url"],
                     "snippet": item["snippet"][:per_snip],
                 })
-        except Exception:
+        except Exception as e1:
+            net_errors.append(str(e1))
+
+        # Sandaran online kedua jika ddgs kosong atau ralat (masih utamakan internet sebenar)
+        if not results:
             engine_used = "httpx_ddg_lite"
             async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
                 url = f"https://lite.duckduckgo.com/lite/?q={quote_plus(q)}"
@@ -310,9 +318,10 @@ async def tool_web_search(query: str, max_results: int = 5, max_chars: int = MAX
             q,
             re.IGNORECASE,
         ))
-        if not is_live_query:
+        if net_errors and not is_live_query:
             offline_res = search_offline_docs(q, max_chars=char_budget)
             if offline_res.get("results"):
+                offline_res["network_note"] = f"Offline fallback aktif ({net_errors[0]})"
                 return offline_res
         return {
             "status": "online_no_results",
