@@ -1,90 +1,72 @@
 {
-  "model": "PocketCore-X1",
   "short_name": "PocketCore-X1",
+  "think_tag": "<|think|>",
   "is_cloud_hybrid": true,
   "supports_thinking": true,
+  "supports_vision": true,
+  "supports_mtp": true,
   "max_ctx": 32768,
-  "default_runtime": {
-    "ctx_size": 32768,
-    "use_vision": true,
-    "use_mtp": true,
-    "cloud_mode": "model"
-  },
-  "default_params": {
-    "temperature": 0.4,
-    "top_p": 0.9,
-    "top_k": 40,
-    "max_tokens": 4096,
-    "repeat_penalty": 1.02,
-    "presence_penalty": 0.0,
-    "enable_thinking": true
-  },
-  "presets": [
-    {
-      "id": "pc_koding_laju",
+  "default_preset": "pc_koding_laju",
+  "presets": {
+    "pc_koding_laju": {
       "label": "Koding Laju (0.2)",
       "temperature": 0.2,
       "top_p": 0.85,
       "top_k": 20,
-      "max_tokens": 4096,
       "repeat_penalty": 1.02,
       "presence_penalty": 0.0,
-      "enable_thinking": true
+      "max_tokens": 4096,
+      "thinking_mode": true
     },
-    {
-      "id": "pc_kod_ketat",
+    "pc_kod_ketat": {
       "label": "Kod Ketat (0.1)",
       "temperature": 0.1,
       "top_p": 0.8,
       "top_k": 15,
-      "max_tokens": 4096,
       "repeat_penalty": 1.02,
       "presence_penalty": 0.0,
-      "enable_thinking": true
+      "max_tokens": 4096,
+      "thinking_mode": true
     },
-    {
-      "id": "pc_soal_jawab",
+    "pc_soal_jawab": {
       "label": "Soal Jawab (0.4)",
       "temperature": 0.4,
       "top_p": 0.9,
       "top_k": 40,
-      "max_tokens": 2048,
       "repeat_penalty": 1.02,
       "presence_penalty": 0.0,
-      "enable_thinking": false
+      "max_tokens": 2048,
+      "thinking_mode": false
     },
-    {
-      "id": "pc_teks_think",
+    "pc_teks_think": {
       "label": "Analisis Think (0.7)",
       "temperature": 0.7,
       "top_p": 0.95,
       "top_k": 64,
-      "max_tokens": 4096,
       "repeat_penalty": 1.02,
       "presence_penalty": 0.0,
-      "enable_thinking": true
+      "max_tokens": 4096,
+      "thinking_mode": true
     },
-    {
-      "id": "pc_vlm_ocr",
+    "pc_vlm_ocr": {
       "label": "VLM / OCR (0.15)",
       "temperature": 0.15,
       "top_p": 0.85,
       "top_k": 20,
-      "max_tokens": 2048,
       "repeat_penalty": 1.02,
       "presence_penalty": 0.0,
-      "enable_thinking": false
+      "max_tokens": 2048,
+      "thinking_mode": false
     },
-    {
-      "id": "pc_ceria",
+    "pc_ceria": {
       "label": "Sembang Ceria (0.9)",
       "temperature": 0.9,
       "top_p": 0.95,
       "top_k": 64,
-      "max_tokens": 2048,
       "repeat_penalty": 1.03,
       "presence_penalty": 0.2,
-      "enable_thinking": false
+      "max_tokens": 2048,
+      "thinking_mode": false
     }
-  ]
+  }
 }

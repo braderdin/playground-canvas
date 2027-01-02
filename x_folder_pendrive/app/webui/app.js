@@ -180,14 +180,20 @@ function renderModelPresetButtons(modelObj) {
     btn.className = "preset-btn";
     btn.dataset.preset = key;
     btn.textContent = String(/** @type {any} */ (cfg).label || key);
-    btn.addEventListener("click", () => applyParamPreset(key));
+    btn.addEventListener("click", () => applyParamPreset(key, modelObj));
     box.appendChild(btn);
   });
 }
 
-/** @param {string} presetKey */
-function applyParamPreset(presetKey) {
-  const pmap = getActiveModelPresetsMap();
+/**
+ * @param {string} presetKey
+ * @param {any} [modelObj]
+ */
+function applyParamPreset(presetKey, modelObj) {
+  const targetModel = modelObj || (state.activeEngineTab === "cloud"
+    ? state.models.find((/** @type {any} */ x) => x.is_cloud_hybrid)
+    : undefined);
+  const pmap = getActiveModelPresetsMap(targetModel);
   const p = pmap[presetKey];
   if (!p) return;
   $("tempInput").value = String(p.temperature);
@@ -1240,8 +1246,8 @@ async function refreshStatus() {
         const ms = cloudModel.model_server;
         const okUsb = ms.license_state === "USB_LICENSE_VERIFIED";
         pcBadge.textContent = okUsb
-          ? `🔑 Lesen USB Sah (${ms.license_id_short || "OK"})`
-          : `🔑 Mod Ujian (${ms.license_id_short || "DEV"})`;
+          ? "🛡️ Sambungan Disulitkan • Enjin Awan Rasmi"
+          : "🛡️ Mod Pembangunan • Enjin Awan Rasmi";
       }
       const lowHint = $("lowSpecCloudHint");
       if (lowHint && cloudModel) {
@@ -1638,6 +1644,7 @@ async function stopModel() {
 
 /** @param {"offline"|"cloud"} tabName */
 function switchEngineTab(tabName) {
+  state.activeEngineTab = tabName;
   const isCloud = tabName === "cloud";
   if ($("tabEngineOffline")) $("tabEngineOffline").classList.toggle("active", !isCloud);
   if ($("tabEngineCloud")) $("tabEngineCloud").classList.toggle("active", isCloud);
