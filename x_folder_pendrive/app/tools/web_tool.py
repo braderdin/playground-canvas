@@ -345,7 +345,7 @@ async def tool_web_search(query: str, max_results: int = 5, max_chars: int = MAX
                 "results": trimmed,
                 "next_step_hint": (
                     "MANDATORY: Do NOT stop after web_search snippets alone. "
-                    "Call fetch_webpage on 3 to 5 of the https:// URLs above to read full page content before answering."
+                    "Call fetch_webpage on 3 to 5 of the https:// URLs above (aiming for 5 to 10 total web_search + fetch_webpage checks across ALL topics requested by the user) before answering."
                 ),
             }
 

@@ -1028,7 +1028,7 @@ class EngineManager:
                 "- MODE LOCK CONFIRMATION: You are currently locked in PLAN MODE (read-only). You are NOT in ACT mode, even if the user explicitly asks to create, write, build, edit, fix, refactor, or run a new file. Write/create/edit tools (`write_file`, `replace_in_file`, `edit_lines`, `create_directory`, `move_or_delete_file`, `run_python_eval`) DO NOT EXIST in PLAN mode and are strictly blocked.\n"
                 "- ALLOWED READ-ONLY TOOLS IN PLAN MODE (14 built-in, 16 with MCP Context7): `list_dir`, `file_search`, `read_file`, `grep_search`, `run_terminal` (read-only diagnostics/version/listing only — file writes/deletes are blocked), `search_offline_docs`, `web_search`, `fetch_webpage`, `code_outline_and_check`, `inspect_workspace_image`, `manage_todo_list`, `save_verified_skill`, `read_document_markdown`, `memory_note` (+ `context7_resolve_library`, `context7_query_docs` when MCP is active).\n"
                 "- If the user mentions `@filename` (e.g., `@dashboard.html`), inspect it using `read_file` or read any preloaded `@filename` block below.\n"
-                "- MANDATORY DEEP RESEARCH FIRST (ONLINE vs OFFLINE vs MCP): Distinguish sources clearly — `search_offline_docs` queries local `docs_offline/docs_index.sqlite`, `context7_resolve_library`/`context7_query_docs` queries online library docs via MCP Context7, and `web_search` + `fetch_webpage` searches the live internet. Whenever the user asks for online/web research, fresh ideas, comparisons, or up-to-date references, you MUST perform thorough online verification FIRST: run `web_search` (1-2 focused queries if needed) AND ALWAYS follow up by calling `fetch_webpage` on 3 to 5 distinct relevant URLs returned by `web_search` so your sources and ideas are broad and well-grounded BEFORE presenting your answer or plan. NEVER stop at search snippets alone, and NEVER write 'I will check...' without actually emitting the tool calls.\n"
+                "- MANDATORY DEEP RESEARCH FIRST (ONLINE vs OFFLINE vs MCP): Distinguish sources clearly — `search_offline_docs` queries local `docs_offline/docs_index.sqlite`, `context7_resolve_library`/`context7_query_docs` queries online library docs via MCP Context7, and `web_search` + `fetch_webpage` searches the live internet. Whenever the user asks for online/web research, fresh ideas, comparisons, or up-to-date references, you MUST perform thorough online verification FIRST: perform 5 to 10 total `web_search` + `fetch_webpage` checks (1-3 focused `web_search` queries covering EVERY distinct topic asked, followed by `fetch_webpage` on at least 2 to 3 distinct relevant URLs PER topic — minimum 5 full pages read in total) so every single question and detail is thoroughly verified BEFORE presenting your answer or plan. NEVER stop at search snippets alone, and NEVER write 'I will check...' without actually emitting the tool calls.\n"
                 f"- Active Agent Terminal Shell: {shell_env_note}. Match every `run_terminal` command to this exact shell.\n"
                 "- STRICT ANTI-HALLUCINATION & READ-ONLY RULE: NEVER call `mkdir`, `touch`, `rm`, `write_file`, `replace_in_file`, `edit_lines`, or `create_directory` in PLAN mode. NEVER try to execute or search repeatedly for a brand-new file that does not exist yet (e.g., `python new_script.py`). NEVER claim any file or folder has already been created or edited in PLAN mode.\n"
                 "- SMART INTENT ROUTING (CHOOSE EXACTLY ONE PATH BASED ON THE USER'S REQUEST):\n"
@@ -1543,9 +1543,11 @@ class EngineManager:
                             and _m.get("role") == "user"
                             and str(_m.get("content", "")).startswith("[RESEARCH GATE")
                         )
-                        if _rg_count < 2:
-                            _ws_urls: List[str] = []
-                            _fetched_urls = set()
+                        if _rg_count < 4:
+                            _ws_groups: List[Dict[str, Any]] = []
+                            _all_ws_urls: List[str] = []
+                            _fetched_urls: set[str] = set()
+                            _had_empty_ws = False
                             _c7_resolved = False
                             _c7_queried = False
                             for _lg in task.tool_logs:
@@ -1556,14 +1558,24 @@ class EngineManager:
                                 _lr: Dict[str, Any] = _raw_lr if isinstance(_raw_lr, dict) else {}
                                 _raw_la = _lg.get("args")
                                 _la: Dict[str, Any] = _raw_la if isinstance(_raw_la, dict) else {}
-                                if _lt == "web_search" and _lr.get("status") == "online":
-                                    _res_list = _lr.get("results")
-                                    if isinstance(_res_list, list):
-                                        for _it in _res_list:
-                                            if isinstance(_it, dict):
-                                                _u = str(_it.get("url") or "").strip()
-                                                if _u.startswith(("http://", "https://")) and _u not in _ws_urls:
-                                                    _ws_urls.append(_u)
+                                if _lt == "web_search":
+                                    if _lr.get("status") == "online":
+                                        _grp_q = str(_la.get("query") or _lr.get("query") or "web").strip()
+                                        _grp_urls: List[str] = []
+                                        _res_list = _lr.get("results")
+                                        if isinstance(_res_list, list):
+                                            for _it in _res_list:
+                                                if isinstance(_it, dict):
+                                                    _u = str(_it.get("url") or "").strip()
+                                                    if _u.startswith(("http://", "https://")):
+                                                        if _u not in _grp_urls:
+                                                            _grp_urls.append(_u)
+                                                        if _u not in _all_ws_urls:
+                                                            _all_ws_urls.append(_u)
+                                        if _grp_urls:
+                                            _ws_groups.append({"query": _grp_q, "urls": _grp_urls})
+                                    elif _lr.get("status") == "online_no_results":
+                                        _had_empty_ws = True
                                 elif _lt == "fetch_webpage":
                                     _fu = str(_la.get("url") or _lr.get("url") or "").strip()
                                     if _fu:
@@ -1573,20 +1585,61 @@ class EngineManager:
                                 elif _lt == "context7_query_docs":
                                     _c7_queried = True
 
-                            _min_fetch = min(3, len(_ws_urls))
-                            _pending_urls = [u for u in _ws_urls if u not in _fetched_urls]
-                            if _min_fetch > 0 and len(_fetched_urls) < _min_fetch and _pending_urls:
-                                _need_n = _min_fetch - len(_fetched_urls)
-                                _pick_list = "\n".join(f"- {u}" for u in _pending_urls[:4])
+                            _per_topic_min = 3 if len(_ws_groups) == 1 else 2
+                            _total_target = min(max(5, len(_ws_groups) * 2), len(_all_ws_urls))
+                            _uncovered_topics: List[str] = []
+                            _prioritized_picks: List[str] = []
+                            _seen_picks: set[str] = set()
+
+                            # Utamakan topik yang belum mencapai minimum fetch (susunan round-robin supaya tiada topik tertinggal)
+                            for _rank_i in range(4):
+                                for _grp in _ws_groups:
+                                    _g_urls: List[str] = _grp["urls"]
+                                    _g_q = str(_grp["query"])
+                                    _g_fetched = sum(1 for _u in _g_urls if _u in _fetched_urls)
+                                    _g_need = min(_per_topic_min, len(_g_urls))
+                                    if _g_fetched < _g_need:
+                                        if _g_q not in _uncovered_topics:
+                                            _uncovered_topics.append(f"{_g_q} ({_g_fetched}/{_g_need})")
+                                        _g_rem = [_u for _u in _g_urls if _u not in _fetched_urls and _u not in _seen_picks]
+                                        if _rank_i < len(_g_rem):
+                                            _u_pick = _g_rem[_rank_i]
+                                            _seen_picks.add(_u_pick)
+                                            _prioritized_picks.append(f"- [{_g_q}] {_u_pick}")
+
+                            # Tambah baki URL jika jumlah keseluruhan halaman dibaca masih di bawah sasaran
+                            if len(_fetched_urls) < _total_target:
+                                for _grp in _ws_groups:
+                                    _g_q = str(_grp["query"])
+                                    for _u in _grp["urls"]:
+                                        if _u not in _fetched_urls and _u not in _seen_picks:
+                                            _seen_picks.add(_u)
+                                            _prioritized_picks.append(f"- [{_g_q}] {_u}")
+
+                            if _prioritized_picks and (_uncovered_topics or len(_fetched_urls) < _total_target):
+                                _pick_list = "\n".join(_prioritized_picks[:5])
+                                _gap_note = f" Uncovered topic(s): {', '.join(_uncovered_topics)}." if _uncovered_topics else ""
                                 if parsed_text:
                                     messages.append({"role": "assistant", "content": parsed_text})
                                 messages.append({
                                     "role": "user",
                                     "content": (
-                                        f"[RESEARCH GATE {_rg_count + 1}/2] You ran `web_search` (online) and fetched only "
-                                        f"{len(_fetched_urls)}/{_min_fetch} pages so far. Do NOT answer from search snippets alone. "
-                                        f"Call `fetch_webpage` on at least {_need_n} more URL(s) from the verified results below RIGHT NOW:\n"
+                                        f"[RESEARCH GATE {_rg_count + 1}/4] Your online research is incomplete "
+                                        f"({len(_fetched_urls)}/{_total_target} pages fetched).{_gap_note} "
+                                        "Do NOT answer from search snippets or skip any requested topic. "
+                                        "Call `fetch_webpage` on the prioritized URLs below RIGHT NOW (you may call 2-3 in parallel):\n"
                                         f"{_pick_list}"
+                                    ),
+                                })
+                                continue
+                            if not _ws_groups and _had_empty_ws and _rg_count < 2:
+                                if parsed_text:
+                                    messages.append({"role": "assistant", "content": parsed_text})
+                                messages.append({
+                                    "role": "user",
+                                    "content": (
+                                        f"[RESEARCH GATE {_rg_count + 1}/4] Your previous `web_search` returned 0 results because the query was too long or specific. "
+                                        "Retry `web_search` RIGHT NOW using shorter, simpler 3 to 4 word keywords, then fetch the returned pages with `fetch_webpage`."
                                     ),
                                 })
                                 continue
@@ -1596,7 +1649,7 @@ class EngineManager:
                                 messages.append({
                                     "role": "user",
                                     "content": (
-                                        f"[RESEARCH GATE {_rg_count + 1}/2] You called `context7_resolve_library` and obtained a library ID, "
+                                        f"[RESEARCH GATE {_rg_count + 1}/4] You called `context7_resolve_library` and obtained a library ID, "
                                         "but you have NOT called `context7_query_docs` yet. "
                                         "Call `context7_query_docs` with the resolved `library_id` (e.g., `/org/project`) and a specific query RIGHT NOW before answering."
                                     ),

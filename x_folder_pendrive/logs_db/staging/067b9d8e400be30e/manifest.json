@@ -1,0 +1,29 @@
+{
+  "workspace": "/home/braderdin/playground-canvas/temp/tool_call_exp/sandbox_ws",
+  "files": {
+    "demo.py": {
+      "rel_path": "demo.py",
+      "status": "created",
+      "orig_exists": false,
+      "orig_size": 0,
+      "snap_file": null,
+      "ts": 1798884804.9038389
+    },
+    "index.html": {
+      "rel_path": "index.html",
+      "status": "created",
+      "orig_exists": false,
+      "orig_size": 0,
+      "snap_file": null,
+      "ts": 1798884804.905048
+    },
+    "tmp_a.txt": {
+      "rel_path": "tmp_a.txt",
+      "status": "deleted",
+      "orig_exists": true,
+      "orig_size": 2,
+      "snap_file": "snap_9e288adfa507880de3766dda.bin",
+      "ts": 1798884804.910364
+    }
+  }
+}
