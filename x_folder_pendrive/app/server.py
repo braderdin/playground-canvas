@@ -1543,10 +1543,11 @@ class EngineManager:
                             and _m.get("role") == "user"
                             and str(_m.get("content", "")).startswith("[RESEARCH GATE")
                         )
-                        if _rg_count < 4:
+                        if _rg_count < 2:
                             _ws_groups: List[Dict[str, Any]] = []
                             _all_ws_urls: List[str] = []
                             _fetched_urls: set[str] = set()
+                            _fetch_ok_calls = 0
                             _had_empty_ws = False
                             _c7_resolved = False
                             _c7_queried = False
@@ -1580,6 +1581,8 @@ class EngineManager:
                                     _fu = str(_la.get("url") or _lr.get("url") or "").strip()
                                     if _fu:
                                         _fetched_urls.add(_fu)
+                                    if _lr.get("status") == "ok":
+                                        _fetch_ok_calls += 1
                                 elif _lt == "context7_resolve_library" and _lr.get("status") == "ok":
                                     _c7_resolved = True
                                 elif _lt == "context7_query_docs":
@@ -1597,13 +1600,14 @@ class EngineManager:
                             )
 
                             # Gerbang 1: Pengguna minta carian online tetapi model belum panggil web_search/fetch/context7 langsung
-                            if _wants_online and not _ws_groups and not _had_empty_ws and not _fetched_urls and not _c7_queried and _rg_count < 2:
+                            if _wants_online and not _ws_groups and not _had_empty_ws and not _fetched_urls and not _c7_queried:
+                                task.answer = "⏳ Sedang menjalankan carian internet rasmi..."
                                 if parsed_text:
                                     messages.append({"role": "assistant", "content": parsed_text})
                                 messages.append({
                                     "role": "user",
                                     "content": (
-                                        f"[RESEARCH GATE {_rg_count + 1}/4] STOP: You answered from memory WITHOUT calling `web_search` or `fetch_webpage`! "
+                                        f"[RESEARCH GATE {_rg_count + 1}/2] STOP: You answered from memory WITHOUT calling `web_search` or `fetch_webpage`! "
                                         "Never claim you verified online when 0 web tools were called. "
                                         "Call `web_search` RIGHT NOW with short English queries (emit ONE separate `web_search` call per distinct service/topic asked by the user), "
                                         "then read the returned official pages with `fetch_webpage` before writing your final answer."
@@ -1612,7 +1616,8 @@ class EngineManager:
                                 continue
 
                             # Gerbang 2: Pengguna tanya 2+ topik tetapi model baru cari 1 topik sahaja
-                            if _wants_online and _multi_topic and len(_ws_groups) == 1 and _rg_count < 2:
+                            if _wants_online and _multi_topic and len(_ws_groups) == 1 and _rg_count == 0:
+                                task.answer = "⏳ Sedang menyemak topik kedua secara online..."
                                 _only_q = str(_ws_groups[0]["query"])
                                 _rem_first = [_u for _u in _ws_groups[0]["urls"] if _u not in _fetched_urls][:2]
                                 _extra_u = ("\nYou can also fetch these pages in parallel:\n" + "\n".join(f"- {_u}" for _u in _rem_first)) if _rem_first else ""
@@ -1621,26 +1626,29 @@ class EngineManager:
                                 messages.append({
                                     "role": "user",
                                     "content": (
-                                        f"[RESEARCH GATE {_rg_count + 1}/4] The user asked about MULTIPLE topics, but you only ran `web_search` for ONE topic (`{_only_q}`). "
+                                        f"[RESEARCH GATE {_rg_count + 1}/2] The user asked about MULTIPLE topics, but you only ran `web_search` for ONE topic (`{_only_q}`). "
                                         "Do NOT answer the other topic(s) from memory! "
                                         f"Call `web_search` RIGHT NOW for the remaining unsearched topic(s) from the user's prompt.{_extra_u}"
                                     ),
                                 })
                                 continue
 
-                            # Gerbang 3: Wajib baca halaman penuh ikut topik (round-robin, tiada duplikasi label)
-                            _per_topic_min = 3 if len(_ws_groups) == 1 else 2
-                            _total_target = min(max(5, len(_ws_groups) * 2), len(_all_ws_urls))
+                            # Gerbang 3: Wajib baca sekurang-kurangnya 2 halaman per topik (kira juga bacaan offset penuh) dan tamat pantas bila cukup
+                            _per_topic_min = 2
+                            _total_target = min(max(2, len(_ws_groups) * 2), len(_all_ws_urls))
                             _uncovered_topics: List[str] = []
                             _seen_uncov_q: set[str] = set()
                             _prioritized_picks: List[str] = []
                             _seen_picks: set[str] = set()
 
-                            for _rank_i in range(4):
+                            for _rank_i in range(3):
                                 for _grp in _ws_groups:
                                     _g_urls: List[str] = _grp["urls"]
                                     _g_q = str(_grp["query"])
                                     _g_fetched = sum(1 for _u in _g_urls if _u in _fetched_urls)
+                                    # Jika 1 topik sahaja dan sudah buat >=2 panggilan fetch_webpage berjaya (cth. baca offset 0 + offset 3892), anggap cukup
+                                    if len(_ws_groups) == 1 and _fetch_ok_calls >= 2:
+                                        _g_fetched = max(_g_fetched, 2)
                                     _g_need = min(_per_topic_min, len(_g_urls))
                                     if _g_fetched < _g_need:
                                         if _g_q not in _seen_uncov_q:
@@ -1652,48 +1660,43 @@ class EngineManager:
                                             _seen_picks.add(_u_pick)
                                             _prioritized_picks.append(f"- [{_g_q}] {_u_pick}")
 
-                            if len(_fetched_urls) < _total_target:
-                                for _grp in _ws_groups:
-                                    _g_q = str(_grp["query"])
-                                    for _u in _grp["urls"]:
-                                        if _u not in _fetched_urls and _u not in _seen_picks:
-                                            _seen_picks.add(_u)
-                                            _prioritized_picks.append(f"- [{_g_q}] {_u}")
-
-                            if _prioritized_picks and (_uncovered_topics or len(_fetched_urls) < _total_target):
-                                _pick_list = "\n".join(_prioritized_picks[:5])
+                            _effective_fetched = max(len(_fetched_urls), _fetch_ok_calls) if len(_ws_groups) == 1 else len(_fetched_urls)
+                            if _prioritized_picks and (_uncovered_topics or _effective_fetched < _total_target):
+                                task.answer = "⏳ Sedang membaca halaman rujukan rasmi untuk melengkapkan jawapan..."
+                                _pick_list = "\n".join(_prioritized_picks[:4])
                                 _gap_note = f" Uncovered topic(s): {', '.join(_uncovered_topics)}." if _uncovered_topics else ""
                                 if parsed_text:
                                     messages.append({"role": "assistant", "content": parsed_text})
                                 messages.append({
                                     "role": "user",
                                     "content": (
-                                        f"[RESEARCH GATE {_rg_count + 1}/4] Your online research is incomplete "
-                                        f"({len(_fetched_urls)}/{_total_target} pages fetched).{_gap_note} "
-                                        "Do NOT answer from search snippets or skip any requested topic. "
-                                        "Call `fetch_webpage` on the prioritized URLs below RIGHT NOW (you may call 2-3 in parallel):\n"
+                                        f"[RESEARCH GATE {_rg_count + 1}/2] Your online research is incomplete "
+                                        f"({_effective_fetched}/{_total_target} pages fetched).{_gap_note} "
+                                        "Call `fetch_webpage` on the prioritized URLs below RIGHT NOW (2-3 in parallel), then write your final complete answer:\n"
                                         f"{_pick_list}"
                                     ),
                                 })
                                 continue
-                            if not _ws_groups and _had_empty_ws and _rg_count < 2:
+                            if not _ws_groups and _had_empty_ws and _rg_count == 0:
+                                task.answer = "⏳ Cuba semula carian internet dengan kata kunci lebih ringkas..."
                                 if parsed_text:
                                     messages.append({"role": "assistant", "content": parsed_text})
                                 messages.append({
                                     "role": "user",
                                     "content": (
-                                        f"[RESEARCH GATE {_rg_count + 1}/4] Your previous `web_search` returned 0 results because the query was too long or specific. "
+                                        f"[RESEARCH GATE {_rg_count + 1}/2] Your previous `web_search` returned 0 results because the query was too long or specific. "
                                         "Retry `web_search` RIGHT NOW using shorter, simpler 3 to 4 word keywords, then fetch the returned pages with `fetch_webpage`."
                                     ),
                                 })
                                 continue
                             if _c7_resolved and not _c7_queried:
+                                task.answer = "⏳ Sedang mengambil dokumentasi penuh melalui MCP Context7..."
                                 if parsed_text:
                                     messages.append({"role": "assistant", "content": parsed_text})
                                 messages.append({
                                     "role": "user",
                                     "content": (
-                                        f"[RESEARCH GATE {_rg_count + 1}/4] You called `context7_resolve_library` and obtained a library ID, "
+                                        f"[RESEARCH GATE {_rg_count + 1}/2] You called `context7_resolve_library` and obtained a library ID, "
                                         "but you have NOT called `context7_query_docs` yet. "
                                         "Call `context7_query_docs` with the resolved `library_id` (e.g., `/org/project`) and a specific query RIGHT NOW before answering."
                                     ),

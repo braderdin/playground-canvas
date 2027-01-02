@@ -916,6 +916,13 @@ function renderWorkspaceTree(treeItems, wsPath) {
     const btnCol = document.getElementById("btnCollapseAllDirs");
     if (filterEl) {
       filterEl.value = "";
+      filterEl.readOnly = true;
+      const unlockFilter = () => { filterEl.readOnly = false; };
+      filterEl.addEventListener("pointerdown", unlockFilter);
+      filterEl.addEventListener("focus", unlockFilter);
+      filterEl.addEventListener("blur", () => {
+        if (!filterEl.value.trim()) filterEl.readOnly = true;
+      });
       filterEl.addEventListener("input", () => {
         if (wsLastRootPath) renderWorkspaceTree(wsLastTreeItems, wsLastRootPath);
       });
@@ -3066,7 +3073,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (items.length === 0) return;
         const target = items.filter((it) => !it.done);
         const listToRun = target.length > 0 ? target : items;
-        const promptLines = listToRun.map((it) => `- [ ] ${it.text}`).join("\n");
+        const seenTodo = new Set();
+        const uniqueList = listToRun.filter((it) => {
+          const k = String(it.text || "").trim().toLowerCase();
+          if (!k || seenTodo.has(k)) return false;
+          seenTodo.add(k);
+          return true;
+        });
+        const promptLines = uniqueList.map((it) => `- [ ] ${it.text}`).join("\n");
         if (typeof setAgentMode === "function") setAgentMode("act");
         const input = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("promptInput"));
         if (input) {
