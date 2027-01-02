@@ -157,7 +157,7 @@ class ModelServer(BaseModelServer):
         stream_body["variant"] = "qat"
         stream_body["cloud_mode"] = cloud_mode if cloud_mode in ("model", "mtp", "mmproj", "full") else "model"
         stream_body["n_ctx"] = 32768
-        stream_body["draft_n_max"] = 8 if stream_body["cloud_mode"] in ("mtp", "full") else 0
+        stream_body["draft_n_max"] = 4 if stream_body["cloud_mode"] in ("mtp", "full") else 0
         stream_body["cache_prompt"] = True
         stream_body["stream"] = True
         stream_body["stream_options"] = {"include_usage": True}

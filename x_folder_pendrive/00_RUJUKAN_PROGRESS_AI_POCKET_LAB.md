@@ -248,3 +248,22 @@
 3. **4 Jurang Keselamatan Komersial (`app/security_gate.py` — Ditangguh):** (1) asingkan *keygen* supaya tidak boleh *self-activate* jika `pocket_license.lic` dipadam, (2) tutup pintasan `hardware_tag` kosong, (3) sahkan semula `binding_proof` ketika pelancaran semula, (4) ketatkan semakan `is_usb` Linux & buang `WSL-DEV-SANDBOX-001` pada binaan produksi.
 4. **Kompilasi akhir & perlindungan USB:** Nuitka `.pyd`/`.so` (**tiada `.exe`**) ke atas semua kod Python & fail projek — **kecuali** 4 folder (`runtime/`, `models/`, `docs_offline/sources/`, `engines/`) serta fail data unik per-pendrive (`logs_db/pocket_license.lic`, `skills/skills.sqlite`).
 5. **Pilihan lanjutan:** Penilaian semula model simpanan (`Qwen3.5-4B-MTP` / `Qwen3.5-0.8B-MTP`), ujian model `<= 7B` baharu, dan pakej ringan `pypdf` (~300 KB).
+
+<!-- BENCHMARK_MTP_FINAL_20270103 -->
+## Penanda Aras Akhir MTP `PocketCore-X1` (`draft_n_max`: 4 → 6 → 8 → 12 → 16)
+
+- **Tarikh Ujian:** 2027-01-03 (melalui Cloudflare Worker `pocketcore-x1-gate.braderdinstudio.workers.dev/v1/stream/chat`, `variant=qat`, `n_ctx=32768`, `max_tokens=512`, `temp=0.2`, `enable_thinking=False`).
+- **Pembaikan Penting pada HF Space (`braderdin007/mini-engine`):**
+  1. Had `self.draft_n_max` baris 1040 dinaikkan `min(8)` → `min(16)` (commit `10c3f59f`) untuk membolehkan ujian sebenar sehingga `16`.
+  2. Fungsi `Gemma4WorkerSlot.matches()` (baris 1115) & `acquire_worker()` (baris 1196) dibaiki supaya menyemak `draft_n_max` apabila `use_mtp=True`. Sebelum pembaikan ini, semua panggilan (`8`/`12`/`16`) berkongsi slot panas `draft=8` yang sama.
+- **Keputusan Ujian Panas (slot terpisah disahkan melalui *cold start* `~4.4s–5.8s` setiap nilai):**
+
+| `draft_n_max` | Bil. Ujian | Purata Masa | Purata `Wall` (Worker) | Purata `Server` | Draf Diterima / Dijana | Kadar Penerimaan |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`draft = 4` (Pemenang)** | 2 | **6.58s** | **78.38 tok/s** | **90.32 tok/s** | `360–370 / 561–600` | **60.0%–66.0%** |
+| `draft = 6` | 2 | 7.00s | 73.25 tok/s | 78.64 tok/s | `387–400 / 666–732` | 52.9%–60.1% |
+| `draft = 8` | 4 | 7.08s | 72.87 tok/s | 85.28 tok/s | `400–408 / 818–878` | 45.6%–49.9% |
+| `draft = 12` | 2 | 8.25s | 63.19 tok/s | 69.27 tok/s | `406–410 / 1,193–1,241` | 32.7%–34.4% |
+| `draft = 16` | 2 | 8.88s | 57.72 tok/s | 63.72 tok/s | `418–420 / 1,427–1,447` | 28.9%–29.4% |
+
+- **Keputusan Muktamad:** Gunakan **`draft_n_max = 4`** sebagai nilai *default* tunggal (selari dengan `DEFAULT_GEMMA4_DRAFT_N_MAX = 4`). Ia paling pantas, paling jimat CPU di bawah had `max_concurrent=3`, dan 100% *lossless* merentasi mod `ASK`, `PLAN`, dan `ACT`.
