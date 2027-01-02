@@ -37,5 +37,7 @@ def parse_tool_calls(
         except Exception:
             continue
 
-    clean_text = TOOL_CALL_TAG_RE.sub("", txt).strip()
+    clean_text = TOOL_CALL_TAG_RE.sub("", txt)
+    clean_text = re.sub(r"<\|\"\|>.*", "", clean_text, flags=re.DOTALL)
+    clean_text = re.sub(r"<tool_call>\s*$", "", clean_text).strip()
     return calls, clean_text

@@ -1037,7 +1037,7 @@ class Gemma4WorkerSlot:
         self.use_mtp = bool(use_mtp)
         self.threads = threads
         self.n_ctx = n_ctx
-        self.draft_n_max = max(1, min(8, int(draft_n_max)))
+        self.draft_n_max = max(1, min(16, int(draft_n_max)))
         self.in_use = True
         self.last_used = time.time()
         self.kv_cache_type = "q8_0"
@@ -1112,12 +1112,21 @@ class Gemma4WorkerSlot:
             self.close()
             raise RuntimeError(f"llama-server Gemma 4 timeout menunggu /health di port {self.port}.")
 
-    def matches(self, variant: str, use_mmproj: bool, use_mtp: bool, n_ctx: int) -> bool:
+    def matches(
+        self,
+        variant: str,
+        use_mmproj: bool,
+        use_mtp: bool,
+        n_ctx: int,
+        draft_n_max: int = DEFAULT_GEMMA4_DRAFT_N_MAX,
+    ) -> bool:
+        draft_ok = (not bool(use_mtp)) or (self.draft_n_max == max(1, min(16, int(draft_n_max))))
         return (
             self.variant == variant
             and self.use_mmproj == bool(use_mmproj)
             and self.use_mtp == bool(use_mtp)
             and self.n_ctx == n_ctx
+            and draft_ok
         )
 
     def close(self) -> None:
@@ -1193,7 +1202,7 @@ class Gemma4PoolManager:
                 active_now = self._active_calls
 
                 for w in self._workers:
-                    if not w.in_use and w.matches(norm_var, use_mmproj, use_mtp, n_ctx):
+                    if not w.in_use and w.matches(norm_var, use_mmproj, use_mtp, n_ctx, draft_n_max):
                         if w.proc is not None and w.proc.poll() is None:
                             w.in_use = True
                             w.last_used = time.time()

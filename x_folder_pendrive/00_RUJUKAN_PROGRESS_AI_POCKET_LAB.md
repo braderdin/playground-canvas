@@ -121,11 +121,11 @@
 
 # 00 RUJUKAN PROGRESS — AI POCKET LAB (DOKUMEN INDUK)
 
-> **Tarikh Kemas Kini:** 2026-12-30  
+> **Tarikh Kemas Kini:** 2027-01-03  
 > **Lokasi Sumber (WSL2):** `/home/braderdin/playground-canvas/x_folder_pendrive`  
 > **Lokasi Pendrive (USB):** `F:\AI_Pocket_Lab` (mount `/mnt/f` melalui `drvfs`)  
 > **Cache Model HF (WSL2):** `/home/braderdin/X-HF-model-gguf/`  
-> **Prinsip Produk:** **100% LLM Tempatan / Offline-First — TIADA mod BYOK / API key awan.**  
+> **Prinsip Produk:** **Offline-First (8 Model GGUF Tempatan) + Pilihan Cloud-Hybrid Ikonik (`PocketCore-X1`, 0 MB VRAM) melalui Cloudflare Worker — TIADA `HF_TOKEN` atau API key awan di dalam pendrive.**  
 > **Enjin Universal:** Direka untuk pelbagai PC/laptop generasi lama & baharu (bukan dikunci pada satu PC sahaja).
 
 ---
@@ -140,7 +140,7 @@
 ## 2. Peraturan Keras Pembangunan & Segerak
 1. **Tiada kod tanpa pengesahan** (perbincangan/pelan = penjelasan sahaja).
 2. **Tampalan tepat bersasar sahaja** (semak baris dahulu, guna `assert` padanan).
-3. **Konfigurasi 100% terasing per model** (`model_presets/`, `prompt_templates/`, `tool_parsers/`).
+3. **Konfigurasi 100% terasing per model — 4 folder 1-to-1** (`model_presets/`, `prompt_templates/`, `tool_parsers/`, `model_servers/server_<model_stem>.py`).
 4. **Tiada fail `.bak` atau klon tidak diminta.**
 5. **Had saiz pangkalan data:** `skills.sqlite` (200 baris), `project_notes.sqlite` (150 nota), `custom_prompts.sqlite` (10 templat), `mcp_config.sqlite` (10 MB), `docs_index.sqlite` (300 MB had keras).
 6. **Semakan wajib sebelum segerak:** `py_compile` (Python), `node --check` (JS), `json.tool` (JSON), kemudian salin menggunakan **`cp -f` + pengesahan `sha256sum`** (elak ralat `mkstemp Operation not permitted` oleh `rsync -av` di atas `drvfs`) dan akhiri dengan `sync && sudo umount /mnt/f`. **JANGAN** timpa `F:\AI_Pocket_Lab\skills\skills.sqlite` dengan salinan WSL2 (pendrive menyimpan 8 rekod hidup vs 4 rekod *starter* di WSL2).
@@ -148,7 +148,7 @@
 
 ---
 
-## 3. Senarai 8 Model Aktif (`F:\AI_Pocket_Lab\models\`) & Penanda Aras Sebenar
+## 3. Senarai 9 Pemacu Model Aktif (8 GGUF Tempatan + 1 Cloud-Hybrid) & Penanda Aras Sebenar
 *(Semua diuji pada GTX 1650 SUPER 4.0 GB VRAM)*
 
 | # | Model (`.gguf`) | Saiz + Aset | Jenis MTP | Penanda Aras Disahkan | Status / Peranan |
@@ -161,6 +161,7 @@
 | 6 | `Qwen2.5-Coder-1.5B-Instruct-Q4_K_M` | 940.4 MB | None | Teks/Kod sahaja (tanpa `<think>`) | Koding pantas laptop lama |
 | 7 | `Qwen2.5-Coder-3B-Instruct-Q4_K_M` | 1840.5 MB | None | Teks/Kod sahaja (tanpa `<think>`) | Koding seimbang |
 | 8 | `Qwen2.5-Coder-7B-Instruct-Q4_K_M` | 4466.1 MB | None | Teks/Kod sahaja (tanpa `<think>`) | Untuk GPU 6–8 GB+ / RAM besar |
+| 9 | **`PocketCore-X1`** *(Cloud-Hybrid)* | **0 MB VRAM** (HF Space `braderdin007/mini-engine`) | Cloud (`model`/`mtp`/`full`) | **44.59 tok/s** ASK (Gradio), **33.94 tok/s** ASK (SSE strim), **24.17 tok/s** PLAN (`web_search`+`fetch_webpage`), **58.62 tok/s** Worker | **Flagship Ikonik PC Lama (Tab Khas)** |
 
 ---
 
@@ -223,9 +224,27 @@
 
 ---
 
+### Naik Taraf Sesi 2027-01-02 / 2027-01-03 (Selesai & Disahkan)
+- **Pemisahan 4-Folder 1-to-1 (`model_servers/`):**
+  - `app/server.py` dipecah menjadi teras agnostik model + `model_servers/server_base.py`, `__init__.py` (pemuat `importlib` dinamik dengan cache `mtime`), dan **9 pemacu terasing** (`8 GGUF` + `server_PocketCore-X1.py`).
+  - Research Gate diasingkan eksklusif ke `server_gemma-4-E2B-it-qat-UD-Q4_K_XL.py` sahaja. Pylance **0 Problems**, `WIN PENDRIVE IMPORT: PASS`.
+- **Baiki Pepijat Teras & `Qwen3.5-2B`:**
+  - `app/tools/web_tool.py`: Baiki ralat SQLite FTS5 `detail!=full` pada `search_offline_docs` (buang `_` daripada regex token + tapis kata kunci `AND/OR/NOT/NEAR`).
+  - `model_servers/server_Qwen3.5-2B-UD-Q4_K_XL.py`: Pemulihan jawapan kosong 1-shot (`force_disable_thinking=True`), hentikan gelung `memory_note` (`fail_streak >= 2`), dan tambah disiplin PLAN.
+  - `server_base.py`: Cangkuk `build_mode_tool_guidance()` / `augment_tool_error()` menyuntik mod aktif (`ASK`/`PLAN`/`ACT`) + senarai alat sah apabila model tersalah guna alat.
+- **Flagship Cloud-Hybrid `PocketCore-X1` (Tab Khas, Bukan Dropdown GGUF):**
+  - **4 Fail Terasing:** `model_servers/server_PocketCore-X1.py` (kunci dalaman ditanam secara XOR terpecah, `User-Agent: PocketCore-X1-Client/1.0`, baca `logs_db/pocket_license.lic` secara **READ-ONLY** -> `X-Pocket-Lic` 24-hex), `model_presets/PocketCore-X1.json` (6 preset format `dict` dengan `thinking_mode`), `prompt_templates/PocketCore-X1.txt` (4 templat penuh: `LLM_GENERAL`, `LLM_CODING_AGENT`, `VLM_OCR_EXTRACT`, `VLM_SCENE_DETAIL`), `tool_parsers/PocketCore-X1.py`.
+  - **Antaramuka (`index.html`, `style.css`, `app.js`):** Penukar 2-Tab di atas Panel 1 (`💾 USB Offline` | `⚡ PocketCore-X1`), kad `0 MB VRAM` tanpa paparan nombor lesen (`🛡️ Sambungan Disulitkan • Enjin Awan Rasmi`), mod prestasi `Seimbang (QAT)` / `Turbo (MTP)` / `VLM Full`, serta cadangan pintar untuk PC spek rendah (`<= 9 GB RAM` / tiada GPU).
+  - **Cloudflare Worker (`https://pocketcore-x1-gate.braderdinstudio.workers.dev/`):** 1 Worker dikongsi merentas semua pendrive tanpa daftar ID satu-satu. Hanya **2 Secret wajib** (`HF_TOKEN`, `POCKETCORE_APP_SECRET`) + opsyenal `REVOKED_LIC_IDS` sebagai *kill-switch*. Keselamatan `HMAC-SHA256` + *anti-replay* 60s + *zero-copy SSE passthrough* (~0.5–1.5 ms CPU per permintaan; 0 ms CPU semasa menunggu I/O). Semua 4 serangan luar disekat (`404` / `401`).
+  - **Penstriman SSE Masa Nyata (HF Space `braderdin007/mini-engine` commit `33aae520`):** Folder terasing `pocketcore_proxy/` (`POST /v1/pocketcore/chat/completions`) meminjam slot `GEMMA4_POOL_MANAGER` (`max_concurrent=3`, `max_queue=40`) dengan `release_worker` dalam `finally:`. Dilalukan melalui Worker `POST /v1/stream/chat` ke `build_cloud_stream_request()` dalam `server_PocketCore-X1.py`.
+  - **Pengesahan Langsung:** `WIN PENDRIVE STREAM CHECK: PASS | signed = True`, `POCKETCORE-X1 USB LICENSE: USB_LICENSE_VERIFIED`, `Proses Berfikir (Langsung)` mengalir huruf demi huruf, **ASK** `33.94 tok/s` (`job_4299ea2a`), **PLAN** `24.17 tok/s` (`job_caf6da47`, `web_search` + `fetch_webpage`).
+  - **Nota Prestasi MTP vs No-MTP:** `Turbo (MTP)` paling laju untuk koding/`ACT`/JSON/tool calling pada *temperature* rendah (`0.1–0.4`); `Seimbang (No-MTP)` lebih stabil untuk penulisan kreatif/*temperature* tinggi (`0.7–1.0`) atau beban ramai pengguna serentak.
+
+---
+
 ## 5. Pelan Seterusnya (Roadmap)
 1. **MCP Kedua (Dalam Talian):** Tambah **DeepWiki MCP** sebagai pasangan kepada Context7 untuk rujukan seni bina & kod repositori GitHub secara langsung.
 2. **Peningkatan *Offline* Jangka Panjang:** Indeks kod AST menggunakan **Tree-sitter** supaya pemahaman kod pelbagai bahasa lebih tepat tanpa internet.
 3. **4 Jurang Keselamatan Komersial (`app/security_gate.py` — Ditangguh):** (1) asingkan *keygen* supaya tidak boleh *self-activate* jika `pocket_license.lic` dipadam, (2) tutup pintasan `hardware_tag` kosong, (3) sahkan semula `binding_proof` ketika pelancaran semula, (4) ketatkan semakan `is_usb` Linux & buang `WSL-DEV-SANDBOX-001` pada binaan produksi.
-4. **Kompilasi akhir & perlindungan USB:** Nuitka/Cython `.pyd`/`.so` (**tiada `.exe`**, kecualikan `models/`, `docs_offline/sources/`, `runtime/`, `engines/`) + kunci lesen USB `pocket_license.lic`.
+4. **Kompilasi akhir & perlindungan USB:** Nuitka `.pyd`/`.so` (**tiada `.exe`**) ke atas semua kod Python & fail projek — **kecuali** 4 folder (`runtime/`, `models/`, `docs_offline/sources/`, `engines/`) serta fail data unik per-pendrive (`logs_db/pocket_license.lic`, `skills/skills.sqlite`).
 5. **Pilihan lanjutan:** Penilaian semula model simpanan (`Qwen3.5-4B-MTP` / `Qwen3.5-0.8B-MTP`), ujian model `<= 7B` baharu, dan pakej ringan `pypdf` (~300 KB).
